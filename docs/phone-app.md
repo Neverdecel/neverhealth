@@ -11,7 +11,8 @@ different firmware can operate differently.
 
 - The automatic cleanup of the band (version 0.17.0) has unit tests, but no test with a real band yet (see
   "Clean the band").
-- The app does not update the firmware of the band. Polar Flow does this. The Polar SDK can do it.
+- The app does not update the firmware of the band. Polar Flow does this. The app shows the version (see
+  "The firmware version of the band").
 - The day totals can be too low after a reset of the band (see "Day totals after a reset").
 - The app gets the body data for the setup of the band from Polar (`physical_info`). Without this data,
   the app cannot set up a band after a factory reset (see "Settings").
@@ -469,6 +470,55 @@ After each read without a failure, the app examines the battery (`BandBattery.kt
 - It gives no notification from 22:00 to 08:00. The first read of the day gives it.
 - A level ends when the battery is 5% above its limit. Then the app can warn again.
 - The notification goes away at the first read after a charge.
+
+### The firmware version of the band
+
+The Loop tab shows the firmware version of the band, and the date on which the app read it. The phone state has
+the same data (`status.band_firmware`), thus `neverhealth phone-log` shows it. The app does not ask a server for a
+newer version, and it gives no notification.
+
+To examine if the band has the newest version:
+
+1. Open the Loop tab, or run `uv run neverhealth phone-log`. Find the version.
+2. Open the release page of Polar: <https://support.polar.com/en/updates>. Select *Polar Loop* in the list of
+   products.
+3. Find the newest *firmware update* of the Polar Loop. Ignore the versions of the Polar Flow app.
+4. Compare the numbers from left to right. The first number that is different tells which version is newer.
+   Example: 1.10.0 is newer than 1.9.5.
+
+How the app reads the version (`BandFirmware.kt`):
+
+- The band has a small file with its version: `/DEVICE.BPB`. The update check of the SDK uses the same file and
+  the same field (`device_version`). The app gets the file with `getFile`, the function that the cleanup also uses.
+- It reads the file one time in each read of the band, after the data and the cleanup. It stops after 5
+  seconds. The SDK can then need a maximum of 7 seconds more to end the transfer. The live data and a training
+  do not read it.
+- A failure gives one line in the app log: `Firmwareversie van de Loop niet gelezen`. It is not a read error. It
+  has no effect on the days of the next read or on the cleanup. The last version stays, with its date.
+- When Android stops the job during this file, the data of the read is already complete, and it counts.
+- The app uses only the version from the file. It writes no other field, and no error text, to the app log.
+
+A lost connection cannot stop the app through this read. The app does not ask for `FEATURE_DEVICE_INFO`, thus
+the SDK does not start its monitors of the device information (see "A crash when the connection drops").
+`getFile` starts no monitor. It runs in the coroutine of the read, and the SDK throws the lost connection to its
+caller. There, `BandFirmware.read` catches each exception.
+
+#### Why the app does not update the band
+
+The SDK has the function `updateFirmware`. These facts come from the source of SDK 9.0.0 (`BDBleApiImpl.kt` and
+`PolarBackupManager.kt`). We did not run the function.
+
+1. It does a factory reset of the band before it writes the firmware. After the reset, a failure can leave a band
+   without its settings.
+2. It does not check the battery of the band. The band has an error code for a low battery
+   (`BATTERY_TOO_LOW`), but an answer to the write comes after the reset.
+3. It keeps the backup of the settings only in the memory of the app. When Android stops the app after the reset,
+   the backup is lost. The function also continues when it cannot save or restore a file: it only writes a line to
+   its log.
+4. It ignores a lost connection during the write, because the band also disconnects when it starts again. It then
+   connects again and reports a successful update. It does not read the version again.
+
+Polar Flow can update the band. Read "Next to Polar Flow" first: Flow deletes data from the band after it reads it.
 
 ### Presence
 

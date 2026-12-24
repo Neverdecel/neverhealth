@@ -73,6 +73,10 @@ class Status(ctx: Context) {
     var bandBattery: Int?
         get() = prefs.getInt("band_battery", -1).takeIf { it >= 0 }
         set(v) = prefs.edit().putInt("band_battery", v ?: -1).apply()
+    /** The last firmware version that the band gave. A failed read keeps it, with its date. */
+    var bandFirmware: BandFirmware?
+        get() = BandFirmware.stored(prefs.getString("band_firmware", null))
+        set(v) = prefs.edit().putString("band_firmware", v?.toString()).apply()
     /** The level of the last battery warning ([BandBattery]); null: no warning since the last charge. */
     var batteryWarned: Int?
         get() = prefs.getInt("battery_warned", -1).takeIf { it >= 0 }
@@ -217,6 +221,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                     val free = summary.freeBytes
                     val total = summary.totalBytes
                     if (free != null && total != null) status.bandStorage = free to total
+                    summary.firmware?.let { status.bandFirmware = it }
                     // "Last read" on the screen means: data came in. A read in which all types failed is a failure.
                     if (summary.read) status.lastLoopSync = Instant.now().toString()
                     else {

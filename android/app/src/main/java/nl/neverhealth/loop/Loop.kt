@@ -301,6 +301,7 @@ object Loop {
                     val seconds = (System.nanoTime() - clock) / 1_000_000_000
                     if (seconds > 0) log("Opruimen: $seconds s van deze uitlezing")
                 }
+                summary.firmware = BandFirmware.read(log) { api.getFile(deviceId, BandFirmware.PATH) }
             } finally {
                 if (control) runCatching { api.sendTerminateAndStopSyncNotifications(deviceId) }
             }
@@ -676,6 +677,8 @@ data class SyncSummary(
     var liveTested: Boolean = false,
     /** The wrist is back as the wear location (see [Loop.sync] restoreLocation). */
     var locationRestored: Boolean = false,
+    /** Null after a failure, which is not an error of the read ([BandFirmware.read]). */
+    var firmware: BandFirmware? = null,
 ) {
     /** The finished days of this read are final ([ReadPlan.from]). */
     val complete: Boolean get() = errors == 0 && open == 0

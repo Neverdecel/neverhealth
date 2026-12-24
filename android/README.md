@@ -160,7 +160,7 @@ encrypts them the same as the band data. On the laptop, `uv run neverhealth phon
 
 | Kind | Key | Content |
 |---|---|---|
-| `_phone_state` | date | A snapshot of the app and the phone: permissions, Bluetooth, pairing, wizard steps, last sync result, background jobs, and why Android stopped the app. It also counts the records of the local copy, for each kind. The last snapshot of a day replaces the earlier ones. |
+| `_phone_state` | date | A snapshot of the app and the phone: permissions, Bluetooth, pairing, wizard steps, last sync result, firmware version of the band, background jobs, and why Android stopped the app. It also counts the records of the local copy, for each kind. The last snapshot of a day replaces the earlier ones. |
 | `_phone_log` | date | The app log of that day. A crash goes into this log. The next sync sends it. |
 | `_phone_sdklog` | date | The Bluetooth log of the Polar SDK for that day. The app limits it to 2 MB for each day, and keeps the newest lines. |
 

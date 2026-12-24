@@ -89,6 +89,7 @@ object Diagnostics {
                 ),
                 "band_storage" to status.bandStorage?.let { obj("free" to it.first, "total" to it.second) },
                 "band_battery" to status.bandBattery,
+                "band_firmware" to status.bandFirmware?.state(),
             ),
             "checks" to obj(
                 "bluetooth_permission" to setup.bluetoothPermission(),
