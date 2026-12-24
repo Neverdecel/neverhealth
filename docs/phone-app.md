@@ -9,7 +9,7 @@ different firmware can operate differently.
 
 ## Known limits
 
-- The automatic cleanup of the band (version 0.17.0) has unit tests, but no test with a real band yet (see
+- The automatic cleanup of the band (made for version 0.17.0) has unit tests, but no test with a real band yet (see
   "Clean the band").
 - The app does not update the firmware of the band. Polar Flow does this. The app shows the version (see
   "The firmware version of the band").
@@ -278,6 +278,8 @@ collected stays in `data/raw/` and in R2.
 
 ### Clean the band (version 0.17.0)
 
+Version 0.17.0 was never installed on a phone. Version 0.18.0 is the first version that runs this cleanup.
+
 The band has 15 MB of storage. Without Polar Flow, nothing deletes old data from the band. The app
 deletes the 24/7 heart rate and beat-to-beat files (`/U/0/AUTOS/`) of old days. These files fill the
 band: approximately 0.5 MB each day. The app never deletes sleep, activity, day totals, Nightly
@@ -471,7 +473,7 @@ After each read without a failure, the app examines the battery (`BandBattery.kt
 - A level ends when the battery is 5% above its limit. Then the app can warn again.
 - The notification goes away at the first read after a charge.
 
-### The firmware version of the band
+### The firmware version of the band (version 0.18.0)
 
 The Loop tab shows the firmware version of the band, and the date on which the app read it. The phone state has
 the same data (`status.band_firmware`), thus `neverhealth phone-log` shows it. The app does not ask a server for a
@@ -800,8 +802,17 @@ Version 0.13.1 changes no screen and no score.
 - A failure that the app does not know shows on the screen as "an unexpected error". Before this
   version, the screen showed the Dutch text of the app log.
 
-The version after 0.17.0 splits the battery on the Energy screen. No score changes. See "The split of the
-battery".
+Version 0.17.0 adds the automatic cleanup of the band. It was never installed on a phone.
+
+Version 0.18.0 changes no score. It has these changes:
+
+- The Energy screen shows what used the battery, and compares the day with your earlier days. See "The split of
+  the battery" and "The headline".
+- A past day on the Energy screen and on the Today screen ends before the sleep of the next night. A past day
+  without data after the wake-up has no battery value.
+- The Loop tab shows the firmware version of the band. See "The firmware version of the band".
+- It also contains the automatic cleanup of version 0.17.0. Thus the first read after the update can delete old
+  24/7 files from the band, when all conditions are true. See "Clean the band".
 
 ### The split of the battery
 

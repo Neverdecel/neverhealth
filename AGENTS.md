@@ -74,8 +74,8 @@ Polar Loop ──BLE──► neverhealth app (phone) ──encrypted──► R
 
 Open work:
 
-1. A test of the automatic cleanup with a real band (docs/phone-app.md, "Clean the band"). Version 0.17.0
-   has only unit tests for it.
+1. A test of the automatic cleanup with a real band (docs/phone-app.md, "Clean the band"). It has only
+   unit tests. Version 0.17.0 was never installed, thus 0.18.0 is the first version that runs it.
 2. Firmware updates of the band. The app shows the version, but it does not update the band. The update function
    of the Polar SDK 9.0.0 has risks (docs/phone-app.md, "Why the app does not update the band").
 3. Day totals after a reset of the band (docs/phone-app.md, "Day totals after a reset").
