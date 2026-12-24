@@ -217,7 +217,7 @@ class ScreenshotTest {
             androidx.compose.foundation.layout.Column {
                 androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(1f)) {
                     LoopScreen(LoopState("TESTDEV1", sync, 64, marks, 30, 3, storage = 11_900_000L to 15_000_000L, flowInstalled = false, footer = footer,
-                        cleanup = BandCleanup.notice(state))) {}
+                        cleanup = BandCleanup.notice(state), firmware = BandFirmware("1.2.3", now))) {}
                 }
                 BottomBar(Tab.LOOP) {}
             }

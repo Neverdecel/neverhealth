@@ -288,19 +288,22 @@ object Loop {
             try {
                 BandRead(outbox, local, retries, summary, { connected.value }, log)
                     .days(SdkFiles(deviceId), fromDate, started.toLocalDate()) { days, kind -> progress.value = "$days · ${LABELS[kind] ?: kind}" }
+                val openExercise = stopExercise && !exerciseStopped
+                val bandBusy = { gate.busy(openExercise, waiting.value, TrainingState.running.value, LiveBand.wanted) }
                 if (own && control && local != null) {
                     progress.value = "Cleaning the Loop…"
                     val clock = System.nanoTime()
-                    val openExercise = stopExercise && !exerciseStopped
                     withTimeoutOrNull(CLEANUP_MAX_MS) {
                         BandCleaner(
                             SdkAutoFiles(deviceId), local, cleanup, retries::ids, outbox, gate::level,
-                            busy = { gate.busy(openExercise, waiting.value, TrainingState.running.value, LiveBand.wanted) }, { connected.value }, log,
+                            bandBusy, { connected.value }, log,
                         ).run(started, summary)
                     } ?: log("Opruimen: duurde te lang, afgebroken")
                     val seconds = (System.nanoTime() - clock) / 1_000_000_000
                     if (seconds > 0) log("Opruimen: $seconds s van deze uitlezing")
                 }
+                // Not when something waits for the band: the next read gets it.
+                if (!bandBusy()) summary.firmware = BandFirmware.read(log) { api.getFile(deviceId, BandFirmware.PATH) }
             } finally {
                 if (control) runCatching { api.sendTerminateAndStopSyncNotifications(deviceId) }
             }
@@ -676,6 +679,8 @@ data class SyncSummary(
     var liveTested: Boolean = false,
     /** The wrist is back as the wear location (see [Loop.sync] restoreLocation). */
     var locationRestored: Boolean = false,
+    /** Null after a failure, which is not an error of the read ([BandFirmware.read]). */
+    var firmware: BandFirmware? = null,
 ) {
     /** The finished days of this read are final ([ReadPlan.from]). */
     val complete: Boolean get() = errors == 0 && open == 0

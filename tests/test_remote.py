@@ -185,7 +185,8 @@ def test_phone_log(tmp_path, capsys):
     data = tmp_path / "data"
     store = RawStore(data / "raw")
     store.put("_phone_state", "2026-11-09", {
-        "taken_at": "2026-11-09T11:00:00Z", "status": {"last_result": "9 nov 12:00: ok, 12 geüpload"},
+        "taken_at": "2026-11-09T11:00:00Z", "status": {"last_result": "9 nov 12:00: ok, 12 geüpload",
+        "band_firmware": {"version": "1.2.3", "read_at": "2026-11-09T12:00:00"}},
         "checks": {"bluetooth_on": True, "associated": False}}, source="neverhealth-app")
     store.put("_phone_log", "2026-11-08", {"date": "2026-11-08", "lines": ["10:00:00 oud"]}, source="neverhealth-app")
     store.put("_phone_log", "2026-11-09", {"date": "2026-11-09", "lines": [
@@ -194,7 +195,7 @@ def test_phone_log(tmp_path, capsys):
 
     main(["--data-dir", str(data), "phone-log", "--no-sync"])
     out = capsys.readouterr().out
-    assert '"associated": false' in out and "Sync vanaf 2026-11-08" in out and "oud" not in out
+    assert '"version": "1.2.3"' in out and '"associated": false' in out and "Sync vanaf 2026-11-08" in out and "oud" not in out
 
     main(["--data-dir", str(data), "phone-log", "--no-sync", "--sdk", "--log-only"])
     out = capsys.readouterr().out

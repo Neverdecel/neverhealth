@@ -521,6 +521,7 @@ class MainActivity : ComponentActivity() {
                             val live by Loop.battery.collectAsState()
                             val battery = live ?: remember(tick / 10) { status.bandBattery }
                             val storage = remember(last, tick / 10) { status.bandStorage }
+                            val firmware = remember(last, tick / 10) { status.bandFirmware }
                             val files by produceState(Triple(emptyList<SyncMark>(), 0, 0), last, running, tick / 10) {
                                 value = withContext(Dispatchers.IO) {
                                     runCatching {
@@ -532,7 +533,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                             val cleanup = remember(last, tick / 10) { BandCleanup.notice(CleanupState.get(this@MainActivity).data) }
-                            LoopScreen(LoopState(cfg.deviceId, sync, battery, files.first, files.second, files.third, storage, flow, footer, cleanup)) { fixBluetooth() }
+                            LoopScreen(LoopState(cfg.deviceId, sync, battery, files.first, files.second, files.third, storage, flow, footer, cleanup, firmware)) { fixBluetooth() }
                         }
                     }
                 }

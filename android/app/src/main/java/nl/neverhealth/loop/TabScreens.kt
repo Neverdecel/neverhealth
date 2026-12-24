@@ -228,6 +228,8 @@ data class LoopState(
     val footer: String,
     /** Why old data stays on the band ([BandCleanup.notice]); normally null. */
     val cleanup: String? = null,
+    /** The last firmware version that the band gave; null: not read yet. */
+    val firmware: BandFirmware? = null,
 ) {
     companion object {
         private val SYNC = Regex("""^(\d{2}:\d{2}):\d{2} (Sync vanaf .*: \d+ nieuw.*?(\d+) fouten|Uitlezen mislukt)""")
@@ -266,6 +268,7 @@ fun LoopScreen(state: LoopState, onFix: () -> Unit) {
                             Text("$b%", fontSize = 12.sp, color = Dk.ink2, modifier = Modifier.padding(start = 8.dp))
                         }
                     }
+                    state.firmware?.let { Text(it.line(), fontSize = 12.sp, color = Dk.ink2, modifier = Modifier.padding(top = 8.dp)) }
                 }
             }
             if (state.sync.blocked) {

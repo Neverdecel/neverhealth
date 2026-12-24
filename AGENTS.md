@@ -76,7 +76,8 @@ Open work:
 
 1. A test of the automatic cleanup with a real band (docs/phone-app.md, "Clean the band"). Version 0.17.0
    has only unit tests for it.
-2. Firmware updates of the band. The Polar SDK can do them.
+2. Firmware updates of the band. The app shows the version, but it does not update the band. The update function
+   of the Polar SDK 9.0.0 has risks (docs/phone-app.md, "Why the app does not update the band").
 3. Day totals after a reset of the band (docs/phone-app.md, "Day totals after a reset").
 4. Body data without a Polar account. Now the base comes only from `physical_info`
    (docs/scores.md, "Body settings").
