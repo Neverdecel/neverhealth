@@ -14,6 +14,8 @@ object EnergyUsual {
     const val FLOOR = 2.0
     /** The samples must cover this part of the time since the wake-up. A reading aid, without a source. */
     const val COVERED = 0.9
+    /** 1 in 10: at most 10% of the days. */
+    private const val RARE = 10
     private const val DAY_MIN = 1440
     private const val MET_S = 60.0
     private const val HR_S = 600.0
@@ -43,10 +45,16 @@ object EnergyUsual {
     /** The date of the screen and the days before it. */
     class Days(val today: DayUse?, val earlier: List<DayUse>)
 
-    /** One value against its normal, in points of the battery. For the parts: the points that the part used. */
-    class Compared(val what: What, val value: Double, val usual: Scores.Base) {
-        val more get() = value > usual.high
-        val less get() = value < usual.low
+    /**
+     * One value against the [earlier] days, in points of the battery. For the parts: the points that the part used.
+     * Unusual: outside the normal range, and rare. Thus a training is not unusual only because most days have none.
+     */
+    class Compared(val what: What, val value: Double, val usual: Scores.Base, private val earlier: List<Double>) {
+        val more get() = value > usual.high && rare { it >= Scores.roundHalfUp(value) }
+        val less get() = value < usual.low && rare { it <= Scores.roundHalfUp(value) }
+
+        /** In whole points, as on the screen: an equal earlier day is a tie, and it counts. */
+        private fun rare(asExtreme: (Int) -> Boolean) = isRare(earlier.count { asExtreme(Scores.roundHalfUp(it)) }, earlier.size)
         val distance get() = abs(value - usual.median)
     }
 
@@ -56,6 +64,12 @@ object EnergyUsual {
      * of the date itself that is not known.
      */
     class Result(val unusual: List<Compared>, val complete: Boolean, val days: Int, val missing: What?)
+
+    /**
+     * At most 1 in [RARE] of all days is as extreme as this day. The day itself is one of these days. Thus 14 to 18
+     * earlier days permit no equal or more extreme day, and 19 to 28 earlier days permit one.
+     */
+    internal fun isRare(asExtreme: Int, earlier: Int) = (asExtreme + 1) * RARE <= earlier + 1
 
     fun compare(days: Days, minutes: Int): Result {
         val out = mutableListOf<Compared>()
@@ -67,7 +81,7 @@ object EnergyUsual {
             least = minOf(least, earlier.size)
             if (value == null && missing == null) missing = what
             val usual = Scores.normal(earlier, FLOOR)
-            if (value != null && usual != null) out.add(Compared(what, value, usual))
+            if (value != null && usual != null) out.add(Compared(what, value, usual, earlier))
         }
         return Result(out.filter { it.more || it.less }.sortedByDescending { it.distance }, out.size == What.entries.size, least, missing)
     }
@@ -139,6 +153,10 @@ object EnergyUsual {
         val inp = Energy.inputs(store) { null } // the readiness is not necessary here
         val vo2max = ScoreRows.vo2max(ftu)
         fun use(d: LocalDate) = runCatching { day(d, inp, rows[d], vo2max) }.getOrNull()
-        return Days(use(date), (1..Scores.WINDOW_DAYS).mapNotNull { use(date.minusDays(it)) })
+        return days(date, ::use)
     }
+
+    /** The date and the 28 days before it. The date itself is not one of its earlier days. */
+    internal fun days(date: LocalDate, use: (LocalDate) -> DayUse?) =
+        Days(use(date), (1..Scores.WINDOW_DAYS).mapNotNull { use(date.minusDays(it)) })
 }

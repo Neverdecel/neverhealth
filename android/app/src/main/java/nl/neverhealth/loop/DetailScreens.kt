@@ -662,9 +662,7 @@ private class UsedStep(val name: String, val text: String, val value: String, va
 @Composable
 private fun UsedCard(split: EnergySplit, s: EnergyShown, usual: EnergyUsual.Days?) = Card {
     Kicker(if (s.now) "What used your battery today" else "What used your battery this day")
-    // The effort is known up to the last read, thus the comparison is at that time.
-    val until = split.readTo?.takeIf { it.isBefore(s.point.ts) } ?: s.point.ts
-    val minutes = Duration.between(split.from, until).toMinutes().toInt()
+    val minutes = comparedMinutes(split, s.point.ts)
     val (title, text) = remember(split.start, split.end, usual, minutes, s.now) { headline(split, usual?.let { EnergyUsual.compare(it, minutes) }, s.now) }
     Text(title, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, color = Dk.ink, modifier = Modifier.padding(top = 4.dp))
     Text(text, fontSize = 12.sp, lineHeight = 16.sp, color = Dk.ink2, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp))
@@ -676,6 +674,10 @@ private fun UsedCard(split: EnergySplit, s: EnergyShown, usual: EnergyUsual.Days
         Formula("Movement and heart rate count up to ${it.format(HHMM)}, the last read of the Loop.")
     }
 }
+
+/** The minutes after the wake-up of the comparison. The effort is known up to the last read, thus not later than that. */
+internal fun comparedMinutes(split: EnergySplit, shown: LocalDateTime): Int =
+    Duration.between(split.from, split.readTo?.takeIf { it.isBefore(shown) } ?: shown).toMinutes().toInt()
 
 /** The headline and one line under it (docs/phone-app.md, "The headline"). [usual]: null while the app compares. */
 internal fun headline(split: EnergySplit, usual: EnergyUsual.Result?, now: Boolean): Pair<String, String> {
@@ -780,24 +782,55 @@ private fun StepRow(step: UsedStep, low: Int) {
 @Composable
 private fun StartCard(d: Detail, split: EnergySplit) = Card {
     Kicker("Why it started at ${split.start.coerceIn(0, 100)}%", Modifier.padding(bottom = 4.dp))
-    if (d.firstNight) {
+    val facts = startFacts(d)
+    if (facts == null) {
         Text("The app has no night before this one. The battery then starts full, also after a short night.",
             fontSize = 13.sp, lineHeight = 18.sp, color = Dk.ink)
         return@Card
     }
-    val night = d.energy?.night ?: return@Card
+    for ((name, text) in facts) FactRow(name, text)
+    Formula("These work together, thus they have no points of their own. The nights and days before count too.")
+}
+
+/** The facts of the night behind the start value. Null: the first night of a run, where the night has no effect. */
+internal fun startFacts(d: Detail): List<Pair<String, String>>? {
+    if (d.firstNight) return null
+    val night = d.energy?.night ?: return emptyList()
+    val out = mutableListOf<Pair<String, String>>()
     val asleep = d.night?.sleepS ?: night.asleep.sumOf { (a, b) -> Duration.between(a, b).seconds }
-    FactRow("Asleep", hm(asleep) + (d.row?.sleepNeedS?.let { ". You need ${hm(it.toLong())}" } ?: ""))
-    night.settle?.let { FactRow("Heart rate calm", "At ${it.format(HHMM)}. Half charge speed until then") }
+    out.add("Asleep" to hm(asleep) + (d.row?.sleepNeedS?.let { ". You need ${hm(it.toLong())}" } ?: ""))
+    val wakes = longWakes(night)
+    out.add("Awake in the night" to when (wakes) {
+        0 -> "Never for over 1 minute"
+        1 -> "1 time for over 1 minute. The charge then waits 5 minutes"
+        else -> "$wakes times for over 1 minute. The charge waits 5 minutes each time"
+    })
+    // Without a settle point in the night, the settle point is the end of the night (docs/scores.md, "The settle time").
+    night.settle?.let {
+        out.add("Heart rate calm" to if (it.isBefore(night.end)) "At ${it.format(HHMM)}. Half charge speed until then"
+            else "It did not settle in the night. Half charge speed all night")
+    }
     val q = Scores.roundHalfUp(Energy.fillFactor(d.row?.readinessR) * 100)
     val r = d.row?.readinessR
-    FactRow("Body signals", when {
+    out.add("Body signals" to when {
         r == null -> "Not known. Full charge speed"
         q >= 100 -> "Not below your normal. Full charge speed"
         r > -1 -> "A little below your normal. $q% charge speed"
         else -> "Below your normal. $q% charge speed"
     })
-    Formula("These work together, thus they have no points of their own. The nights and days before count too.")
+    return out
+}
+
+/** The wake moments longer than 1 minute between two stages of sleep: after each one, the charge waits 5 minutes. */
+internal fun longWakes(night: Energy.Night): Int {
+    var end: LocalDateTime? = null
+    var n = 0
+    for ((s, e) in night.asleep.sortedBy { it.first }) {
+        val last = end
+        if (last != null && Duration.between(last, s).toMillis() > Energy.SHORT_WAKE_S * 1000) n++
+        end = if (last == null) e else maxOf(last, e)
+    }
+    return n
 }
 
 @Composable
@@ -832,11 +865,19 @@ private fun MethodCard(d: Detail, s: EnergyShown, split: EnergySplit, startOpen:
     }
 }
 
+/** The heart rate from which an effort uses battery: the raised limit, or 24% of the reserve when that is higher. */
+internal fun heartFrom(row: ScoreRow?): Double? {
+    val limit = row?.hrRaisedLimit ?: return null
+    val rest = row.restDayHr ?: return null
+    val max = row.hrMax?.takeIf { it > rest } ?: return null
+    return maxOf(limit, rest + Energy.X_MIN * (max - rest))
+}
+
 private fun methodText(d: Detail, s: EnergyShown, split: EnergySplit): List<Pair<String, String>> {
     fun one(v: Double) = String.format(EN, "%.1f", v)
     fun two(v: Double) = String.format(EN, "%.2f", v)
     val p = s.point
-    val limit = d.row?.hrRaisedLimit?.let { "${it.roundToInt()} bpm" } ?: "your raised level"
+    val limit = heartFrom(d.row)?.let { "${it.roundToInt()} bpm" } ?: "your raised level and 24% of your heart rate reserve"
     // The parts of the physical load, in tenths of its own units: 30 units are the full battery. The heart rate part
     // is the remaining part, so that the two numbers add up to the load.
     val moved = split.part(EnergySplit.Kind.MOVEMENT).exact?.let { (abs(it) * 3).roundToInt() }
@@ -851,9 +892,9 @@ private fun methodText(d: Detail, s: EnergyShown, split: EnergySplit): List<Pair
         "Charge in the night" to "Nothing in the first 5 minutes asleep, and in the 5 minutes after a wake moment longer than 1 minute. " +
             "Half speed until your heart rate is calm. Slower when your body signals are below your normal.",
         "Physical load: ${if (moved == null) "not known" else one(p.load)}" to
-            "Movement ${tenths(moved)}, raised heart rate ${tenths(heart)}. An effort counts from 24% of your maximum (Wu and Wang 2002).",
+            "Movement ${tenths(moved)}, raised heart rate ${tenths(heart)}. An effort counts from 24% of your reserve (Wu and Wang 2002).",
         "Raised heart rate" to "It counts above $limit, and only for the effort that your movement does not explain. Sport, stress, heat or illness can be the cause." +
-            (d.row?.raisedHrMin?.let { " Raised while you sat still: ${it.roundToInt()} min." } ?: ""),
+            (d.row?.raisedHrMin?.let { " Above your raised level${d.row.hrRaisedLimit?.let { l -> " of ${l.roundToInt()} bpm" } ?: ""} while you sat still: ${it.roundToInt()} min." } ?: ""),
         "Not in the battery" to "How you feel, and the time of day. Alertness often has a dip after lunch and a lift in the early evening.",
         "Provisional" to "No study gives the weight of the physical load, the slower charge after low body signals, or the half speed before your heart rate is calm.",
     )
@@ -890,7 +931,7 @@ private fun StressCard(row: ScoreRow?) {
                     "${Stress.HR_MARGIN.roundToInt()} bpm above your calm level (${calmHr.roundToInt()} bpm) and your HRV is " +
                     "below ${(Stress.RMSSD_FACTOR * 100).roundToInt()}% of your calm level (${calmRmssd.roundToInt()} ms). " +
                     "The calm level is the calmest quarter of your still periods in 28 days. The amber marks on the curve " +
-                    "show when. These minutes do not drain the battery. A clearly raised heart rate can. The limits are provisional."
+                    "show when. Stress itself does not drain the battery. A clearly raised heart rate can. The limits are provisional."
             },
         )
     }

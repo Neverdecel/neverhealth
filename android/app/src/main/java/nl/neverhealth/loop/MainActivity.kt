@@ -470,8 +470,9 @@ class MainActivity : ComponentActivity() {
                         .getOrNull()
                 }
             }
-            // The comparison reads up to 28 earlier days. The screen does not wait for it.
-            val usual by produceState<EnergyUsual.Days?>(null, score, date, last) {
+            // The comparison reads up to 28 earlier days. The screen does not wait for it. [running]: the sync worker
+            // sets the time of the read before it writes the score rows, thus read again after its end.
+            val usual by produceState<EnergyUsual.Days?>(null, score, date, last, running) {
                 if (score == Score.ENERGY) value = withContext(Dispatchers.IO) {
                     runCatching { EnergyUsual.load(SharedLocal.get(this@MainActivity), SharedScores.get(this@MainActivity), date, cfg.ftuOn(date)) }
                         .onFailure { status.log("Vergelijking van Energy mislukt: ${it.javaClass.simpleName} ${it.message}") }

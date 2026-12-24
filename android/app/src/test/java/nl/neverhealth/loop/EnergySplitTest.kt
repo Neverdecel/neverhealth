@@ -5,7 +5,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlin.math.abs
@@ -13,6 +15,9 @@ import kotlin.random.Random
 
 /** The split of the battery adds up to the value of [Energy] for each minute, exact and in whole points. */
 class EnergySplitTest {
+    @get:Rule
+    val tmp = TemporaryFolder()
+
     private val day = LocalDate.of(2026, 11, 10)
     private val vo2 = 45.0
 
@@ -172,6 +177,102 @@ class EnergySplitTest {
         val e = energy()
         assertNull(e.split(6, 59))
         assertNotNull(e.split(7))
+    }
+
+    /** The part with the largest remainder gets the point, not the first or the smallest one. */
+    @Test
+    fun theNearestPartGetsThePoint() {
+        // The floors are -2, -3 and -4: two points remain.
+        assertEquals(listOf(-1, -3, -3), EnergySplit.whole(listOf(-1.2, -2.9, -3.4), -7))
+        assertEquals(listOf(-2, -2, -3), EnergySplit.whole(listOf(-1.9, -2.2, -3.4), -7))
+        assertEquals(listOf(-2, 0, -4), EnergySplit.whole(listOf(-1.6, 0.0, -4.4), -6))
+        // The start and the end get their rounding first, then the parts share the difference: 77.4 - 53.0 - 10.8 = 13.6.
+        assertEquals(listOf(-53, -10), EnergySplit.whole(listOf(-53.0, -10.8), Scores.roundHalfUp(13.6) - Scores.roundHalfUp(77.4)))
+    }
+
+    /** A past day ends before the sleep of the next night. The curve and the lowest value keep the end of the date. */
+    @Test
+    fun aPastDayEndsAtBedtime() {
+        val bed = day.atTime(21, 30)
+        val end = day.plusDays(1).atTime(6, 0)
+        val next = Energy.Night(day.plusDays(1), bed, end, listOf(bed to day.atTime(23, 15), day.atTime(23, 40) to end))
+        val e = energy(next = next)
+        val s = energyShown(e, day, null)!!
+        assertEquals(day.atTime(21, 29), s.point.ts)
+        assertEquals(day.atTime(23, 39), s.last.ts)
+        val split = EnergySplit.of(e, s.point, 190.0, vo2)!!
+        assertEquals(0, split.asleepMin)
+        assertEquals(s.value, split.shown)
+        assertTrue(s.value < Scores.roundHalfUp(s.last.energy))
+        // Today shows this minute, also in the next night.
+        assertEquals(day.atTime(23, 20), energyShown(e, day, day.atTime(23, 20))!!.point.ts)
+        // Without a next night before midnight, the day ends at the end of the curve.
+        assertEquals(day.atTime(23, 59), energyShown(energy(), day, null)!!.point.ts)
+    }
+
+    @Test
+    fun longWakeMoments() {
+        val t = day.atTime(0, 0)
+        fun night(vararg gaps: Long): Energy.Night {
+            val spans = mutableListOf<Interval>()
+            var at = t
+            for (g in gaps) { spans.add(at to at.plusMinutes(30)); at = at.plusMinutes(30).plusSeconds(g) }
+            spans.add(at to at.plusMinutes(30))
+            return Energy.Night(day, t, at.plusMinutes(30), spans)
+        }
+        assertEquals(0, longWakes(night()))
+        assertEquals(0, longWakes(night(0, 30, 60)))
+        assertEquals(2, longWakes(night(61, 60, 600)))
+        // The same moments stop the charge in Energy: 5 minutes for the sleep onset, and 5 after each long moment.
+        val n = night(90, 60, 600)
+        val points = Energy.curve(t.minusHours(8), listOf(n), n.end.minusMinutes(1))
+        val stopped = points.zipWithNext().count { (a, b) -> !b.awake && b.reservoir == a.reservoir }
+        assertEquals(5 * (1 + longWakes(n)), stopped)
+    }
+
+    private val row = ScoreRow("$day", hrMax = 190.0, restDayHr = 60.0, hrRaisedLimit = 78.0)
+
+    private fun detail(night: Energy.Night, first: Boolean) = Detail(day, row, emptyList(), null, emptyList(), emptyList(), null, emptyList(), emptyList(),
+        emptyList(), null, null, Energy.Result(night = night), vo2, first)
+
+    @Test
+    fun theFactsOfTheNight() {
+        val from = day.atTime(0, 0)
+        val to = day.atTime(6, 0)
+        val asleep = listOf(from to day.atTime(2, 0), day.atTime(2, 10) to to)
+        fun facts(settle: LocalDateTime?) = startFacts(detail(Energy.Night(day, from, to, asleep, settle), first = false))!!.toMap()
+        assertEquals("5:50", facts(null)["Asleep"])
+        assertEquals("1 time for over 1 minute. The charge then waits 5 minutes", facts(null)["Awake in the night"])
+        assertNull(facts(null)["Heart rate calm"])
+        assertEquals("At 01:15. Half charge speed until then", facts(day.atTime(1, 15))["Heart rate calm"])
+        // The settle point at the end of the night: the heart rate did not settle.
+        assertEquals("It did not settle in the night. Half charge speed all night", facts(to)["Heart rate calm"])
+        // The first night of a run has no facts: the battery starts full.
+        assertNull(startFacts(detail(Energy.Night(day, from, to, asleep), first = true)))
+    }
+
+    /** The first night of a run, from the local copy. */
+    @Test
+    fun theFirstNightStartsFull() {
+        fun load(before: Boolean): Detail {
+            val store = LocalStore(tmp.newFolder())
+            store.energyDay(EnergyDay.BAD_NIGHT, day, day.atTime(20, 0))
+            if (!before) for (kind in listOf("ble_sleep", "ble_activity_samples")) java.io.File(store.dir, "$kind/${day.minusDays(1)}.json").delete()
+            return Detail.load(store, ScoreStore(tmp.newFolder()), day, null, day)
+        }
+        load(before = true).let { assertTrue(!it.firstNight); assertNotNull(startFacts(it)) }
+        load(before = false).let { assertTrue(it.firstNight); assertNull(startFacts(it)) }
+    }
+
+    /** An effort needs the raised limit and 24% of the reserve. */
+    @Test
+    fun theHeartRateFromWhichAnEffortCounts() {
+        assertEquals(60 + 0.24 * 130, heartFrom(row)!!, 1e-9)
+        assertEquals(98.0, heartFrom(row.copy(hrRaisedLimit = 98.0))!!, 1e-9)
+        assertNull(heartFrom(row.copy(restDayHr = null)))
+        // Below it, the heart rate uses nothing; above it, it does. The test limit is 90 bpm.
+        assertEquals(0.0, energy(bpm = { 91f }).split(12)!!.part(Kind.HEART).exact!!, 1e-9)
+        assertTrue(energy(bpm = { 92f }).split(12)!!.part(Kind.HEART).exact!! < -1)
     }
 
     /** The rounding: the sum is exact, each number is less than 1 away, and a zero stays 0. */

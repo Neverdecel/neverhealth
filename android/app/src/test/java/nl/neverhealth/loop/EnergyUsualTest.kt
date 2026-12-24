@@ -88,6 +88,68 @@ class EnergyUsualTest {
         assertTrue(headline(split(), compare(null, usual), now = true).second.startsWith("Not compared"))
     }
 
+    /** Rare: the day itself counts, at most 10% of all days, and an equal value in whole points is a tie. */
+    @Test
+    fun anUnusualValueIsAlsoRare() {
+        for (n in 14..18) { assertTrue("$n", EnergyUsual.isRare(0, n)); assertTrue("$n", !EnergyUsual.isRare(1, n)) }
+        for (n in 19..28) { assertTrue("$n", EnergyUsual.isRare(1, n)); assertTrue("$n", !EnergyUsual.isRare(2, n)) }
+        fun unusual(value: Double, trainings: List<Double>, days: Int) =
+            compare(use(80.0, value, 0.0), List(days - trainings.size) { use(80.0, 0.0, 0.0) } + trainings.map { use(80.0, it, 0.0) }).unusual.isNotEmpty()
+        // 28 days: one equal or larger training is permitted, two are not.
+        assertTrue(unusual(20.0, listOf(25.0, 10.0, 10.0), 28))
+        assertTrue(!unusual(20.0, listOf(25.0, 22.0, 10.0), 28))
+        // 19.6 and 20.4 are both 20 points on the screen: a tie counts, also when it is a little smaller.
+        assertTrue(!unusual(20.4, listOf(19.6, 25.0), 28))
+        assertTrue(unusual(20.6, listOf(20.4, 25.0), 28))
+        // 14 days: no equal or larger training.
+        assertTrue(unusual(20.0, listOf(10.0), 14))
+        assertTrue(!unusual(20.0, listOf(20.0), 14))
+        // The same rule for a low value.
+        fun low(starts: List<Double>) = compare(use(50.0, 0.0, 0.0), List(28 - starts.size) { use(80.0, 0.0, 0.0) } + starts.map { use(it, 0.0, 0.0) }).unusual
+        assertEquals(listOf(What.START), low(listOf(50.0, 55.0)).map { it.what })
+        assertTrue(low(listOf(50.0, 40.0)).isEmpty())
+    }
+
+    /** One to three trainings each week with a random size, for 10 years: most training days are not unusual. */
+    @Test
+    fun mostTrainingDaysOfARegularPersonAreNotUnusual() {
+        val rnd = kotlin.random.Random(5)
+        for (weekdays in listOf(listOf(2), listOf(1, 4), listOf(0, 2, 5))) {
+            val points = List(3650) { if (it % 7 in weekdays) rnd.nextDouble(8.0, 40.0) else rnd.nextDouble(0.0, 1.0) }
+            val trainings = (28 until 3650).filter { it % 7 in weekdays }
+            val found = trainings.count { d ->
+                compare(use(80.0, points[d], 0.0), (1..28).map { use(80.0, points[d - it], 0.0) }).unusual.isNotEmpty()
+            }
+            val part = found.toDouble() / trainings.size
+            println("Trainings each week: ${weekdays.size}, unusual training days: $part")
+            assertTrue("${weekdays.size}: $part", part in 0.05..0.45)
+        }
+    }
+
+    /** The effort is known up to the last read, thus the earlier days count up to the same minute. */
+    @Test
+    fun theComparisonIsAtTheLastRead() {
+        fun at(readTo: LocalDateTime?) = EnergySplit(date.atTime(7, 0), 80, 40, emptyList(), 600, 0, readTo)
+        assertEquals(480, comparedMinutes(at(date.atTime(15, 0)), date.atTime(20, 0)))
+        assertEquals(780, comparedMinutes(at(date.atTime(23, 59)), date.atTime(20, 0)))
+        assertEquals(780, comparedMinutes(at(null), date.atTime(20, 0)))
+        // Each earlier day has its movement after 15:00. A read at 15:00 cannot show it yet for today.
+        val late = List(20) { EnergyUsual.DayUse(80.0, DoubleArray(1000) { k -> if (k > 480) 30.0 else 0.0 }, DoubleArray(1000)) }
+        val today = EnergyUsual.DayUse(80.0, DoubleArray(1000), DoubleArray(1000))
+        val split = at(date.atTime(15, 0))
+        val r = EnergyUsual.compare(EnergyUsual.Days(today, late), comparedMinutes(split, date.atTime(20, 0)))
+        assertEquals("A usual day so far", headline(split, r, now = true).first)
+    }
+
+    @Test
+    fun theDateIsNotOneOfItsEarlierDays() {
+        val asked = mutableListOf<LocalDate>()
+        val days = EnergyUsual.days(date) { asked.add(it); use(it.dayOfMonth.toDouble(), 0.0, 0.0) }
+        assertEquals(10.0, days.today!!.start!!, 0.0)
+        assertEquals((0L..28L).map { date.minusDays(it) }, asked)
+        assertEquals((1L..28L).map { date.minusDays(it).dayOfMonth.toDouble() }, days.earlier.map { it.start })
+    }
+
     // ── The use of one day ──────────────────────────────────────────────────
 
     private fun inputs(

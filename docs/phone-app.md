@@ -726,7 +726,7 @@ Version 0.13.0 adds method version 6: the stress while still. See
 
 - **Energy screen**: a card "Stress while still" under the parts of Energy, with the stress minutes
   and their part of the still time. Amber marks on the curve show the stress periods. The value is
-  information only. These minutes do not drain the battery. A clearly raised heart rate can.
+  information only. Stress itself does not drain the battery. A clearly raised heart rate can.
 - The app reads the beat-to-beat record (`ble_ppi247`, 10 to 20 MB each day) as a stream. It keeps
   the still periods of each date in the score row. Thus each update reads only the records of the
   dates that change.
@@ -761,10 +761,10 @@ The card "What used your battery today" goes from the start value to the present
 |---|---|
 | Start | The battery at the wake-up, as `energy` in the score row |
 | Time awake | The change of the reservoir in the minutes awake since the wake-up |
-| Asleep again | The change of the reservoir in the minutes asleep since the wake-up. The row shows only when the next night starts before midnight. |
+| Asleep again | The change of the reservoir in the minutes asleep since the wake-up. The row shows only for today, when the next night is already known. |
 | Movement | D × L, with the MET as the effort of each sample |
 | Raised heart rate | The remaining part of D × L. The heart rate can only make an effort larger (scores.md, "Load", step 4). |
-| Now | The battery of this minute. For a past date: of the last awake minute. |
+| Now | The battery of this minute. For a past date: of the last awake minute before the sleep of the next night. |
 
 Example with invented values: start 77%, time awake −53, movement −11, raised heart rate −6, now 7%.
 
@@ -797,16 +797,29 @@ score. It uses the rule of [scores.md](scores.md), "The personal normal".
 3. The earlier days are the 28 days before the date. Each value needs 14 earlier days.
 4. The normal range is the median ± 2 × spread. The spread is at least 2 points, as for the arc of a
    score. Thus a difference of 4 points or less is never unusual.
-5. A value counts only when its inputs are known. For the movement and the raised heart rate, the samples
+5. A value is unusual only when it is outside the normal range **and** rare. Rare: at most 10% of all days
+   have an equal or more extreme value in the same direction. The day itself is one of these days, thus the
+   test is (n + 1) / (days + 1) ≤ 10%, with n the number of such earlier days:
+
+   | Earlier days | Permitted equal or more extreme earlier days |
+   |---|---|
+   | 14 to 18 | 0 |
+   | 19 to 28 | 1 |
+
+   The comparison of rule 5 uses whole points, as on the screen. An equal value is a tie, and it counts as
+   an earlier day that is as extreme. The reason for this rule: a person who trains 1 to 3 times each week
+   has a median near 0, thus each training is outside the range. With this rule, only the largest trainings
+   are unusual. The 10% has no source. It is a reading aid.
+6. A value counts only when its inputs are known. For the movement and the raised heart rate, the samples
    must cover 90% of the time since the wake-up. A MET sample covers at most 60 seconds and a heart rate
    sample at most 10 minutes, as in the calculation. The 90% has no source. It is a reading aid.
-6. The start value of the first night of a run does not count, because the battery then always starts
+7. The start value of the first night of a run does not count, because the battery then always starts
    full.
 
 | Case | Headline | Line under it |
 |---|---|---|
-| One or more values are outside their normal range | The value with the largest distance from its median, in points. For example "Movement used more than usual" or "Started lower than usual" | The median of each unusual value |
-| The three values are inside their normal range | "A usual day so far", or "A usual day" for a past date | The number of earlier days |
+| One or more values are unusual | The value with the largest distance from its median, in points. For example "Movement used more than usual" or "Started lower than usual" | The median of each unusual value |
+| The three values are known, and none is unusual | "A usual day so far", or "A usual day" for a past date | The number of earlier days |
 | No unusual value, and a value has fewer than 14 earlier days | Neutral, for example "77% at the start, 7% now" | The number of complete days up to now |
 | No unusual value, and a value of the date itself is not known | Neutral | The start is not measured, or a part of this day is not known |
 
@@ -817,7 +830,8 @@ ready.
 ### The start value and the method
 
 The card "Why it started at …" gives facts of the last night: the time asleep and the sleep need, the
-time of the settle point, and the fill factor q. It gives no points for them, because they depend on each
+number of wake moments longer than 1 minute, the time of the settle point, and the fill factor q. When the
+heart rate did not settle in the night, the card tells that. It gives no points for them, because they depend on each
 other: q and the half speed multiply each other, they apply only to minutes asleep, and an emptier
 reservoir fills faster. The nights and days before also have an effect. The first night of a run always
 starts with a full reservoir. Then the card tells only that.

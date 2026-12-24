@@ -561,21 +561,27 @@ fun signedInt(v: Double): String {
     }
 }
 
-/** The Energy minute that a screen shows: this minute for today, else the last awake minute of the date. */
-internal class EnergyShown(val e: Energy.Result, val point: Energy.Point, val wake: LocalDateTime, val now: Boolean) {
+/**
+ * The Energy minute that a screen shows, [point]: this minute for today, else the last awake minute before the sleep of
+ * the next night. [last]: the end of the curve and of [low]: this minute, or the last awake minute of the date, which
+ * can be a wake moment in the next night.
+ */
+internal class EnergyShown(val e: Energy.Result, val point: Energy.Point, val last: Energy.Point, val wake: LocalDateTime, val now: Boolean) {
     val value: Int get() = Scores.roundHalfUp(point.energy)
 
-    /** The lowest awake value from the wake-up to the shown minute. */
+    /** The lowest awake value from the wake-up to [last]. */
     val low: Int?
-        get() = e.curve.filter { it.awake && !it.ts.isBefore(wake) && !it.ts.isAfter(point.ts) }.minOfOrNull { it.energy }?.let(Scores::roundHalfUp)
+        get() = e.curve.filter { it.awake && !it.ts.isBefore(wake) && !it.ts.isAfter(last.ts) }.minOfOrNull { it.energy }?.let(Scores::roundHalfUp)
 
     val time: String get() = if (now) "now" else "at ${point.ts.format(HHMM)}"
 }
 
 internal fun energyShown(e: Energy.Result?, date: LocalDate, now: LocalDateTime?): EnergyShown? {
     if (e == null) return null
-    val point = (if (now != null) e.curve.lastOrNull { !it.ts.isAfter(now) } else e.curve.lastOrNull { it.awake }) ?: return null
-    return EnergyShown(e, point, e.night?.end ?: date.atStartOfDay(), now != null)
+    val last = (if (now != null) e.curve.lastOrNull { !it.ts.isAfter(now) } else e.curve.lastOrNull { it.awake }) ?: return null
+    val wake = e.night?.end ?: date.atStartOfDay()
+    val day = if (now != null) emptyList() else e.curve.dropWhile { it.ts.isBefore(wake) }.takeWhile { it.awake }
+    return EnergyShown(e, day.lastOrNull() ?: last, last, wake, now != null)
 }
 
 /**
@@ -603,12 +609,12 @@ internal fun Battery(value: Int, widthDp: Int, modifier: Modifier = Modifier) {
     }
 }
 
-/** The Energy curve from the wake-up to the shown minute. [guides]: dashed lines at the limits of the words. */
+/** The Energy curve from the wake-up to [EnergyShown.last]. [guides]: dashed lines at the limits of the words. */
 @Composable
 internal fun EnergyCurve(s: EnergyShown, date: LocalDate, heightDp: Int, guides: Boolean = false, marks: List<LocalDateTime> = emptyList()) {
     val start = date.atStartOfDay()
     fun x(t: LocalDateTime, width: Float) = (Duration.between(start, t).seconds / 86400f).coerceIn(0f, 1f) * width
-    val pts = s.e.curve.filter { !it.ts.isBefore(s.wake) && !it.ts.isAfter(s.point.ts) }
+    val pts = s.e.curve.filter { !it.ts.isBefore(s.wake) && !it.ts.isAfter(s.last.ts) }
     // The battery scale: 0 to 100%.
     val bottom = 0.0
     Canvas(Modifier.fillMaxWidth().height(heightDp.dp).padding(top = 6.dp)) {
@@ -640,7 +646,7 @@ internal fun EnergyCurve(s: EnergyShown, date: LocalDate, heightDp: Int, guides:
             val w = maxOf(2.dp.toPx(), x(m.plusMinutes(Stress.PERIOD_MIN.toLong()), size.width) - x0)
             drawRoundRect(Dk.amber, Offset(x0, size.height - 5.dp.toPx()), Size(w, 5.dp.toPx()), CornerRadius(1.dp.toPx()))
         }
-        val dot = Offset(x(s.point.ts, size.width), y(s.point.energy))
+        val dot = Offset(x(s.last.ts, size.width), y(s.last.energy))
         drawCircle(Dk.card, 5.dp.toPx(), dot)
         drawCircle(Dk.energy, 3.5.dp.toPx(), dot)
     }

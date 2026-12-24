@@ -143,13 +143,20 @@ class ScreenshotTest {
         val first = store(EnergyDay.BAD_NIGHT, day.atTime(23, 30), history = 1)
         for (kind in listOf("ble_sleep", "ble_activity_samples")) File(first.dir, "$kind/${day.minusDays(1)}.json").delete()
         energyShot("energy-first-night", first, day, day.plusDays(1).atTime(9, 0), stress = true)
-        // A past day on which the next night starts at 21:30, with a wake period from 23:15 to 23:40.
+        // A day on which the next night starts at 21:30, with a wake period from 23:15 to 23:40.
         val again = store(EnergyDay.CALM, day.atTime(23, 59))
         val next = day.plusDays(1)
         again.raw("ble_sleep", "$next", """[{"date":"$next","result":{"sleepResultDate":"$next","sleepStartTime":"${day}T21:30:00+01:00",
             "sleepEndTime":"${next}T06:00:00+01:00","sleepWakePhases":[{"secondsFromSleepStart":0,"state":"NONREM12"},
             {"secondsFromSleepStart":6300,"state":"WAKE"},{"secondsFromSleepStart":7800,"state":"NONREM12"}]}}]""")
-        energyShot("energy-asleep-again", again, day, next.atTime(9, 0))
+        energyShot("energy-past-day", again, day, next.atTime(9, 0))
+        // The same evening, during the wake period: today shows this minute.
+        energyShot("energy-asleep-again", again, day, day.atTime(23, 30))
+        // The heart rate did not settle: the settle point is the end of the night.
+        val e = detail.energy!!
+        val unsettled = Energy.Result(e.energy, e.energyLow, e.physicalLoad, e.raisedHrMin, e.restDayHr, e.hrRaisedLimit, e.load, e.efforts, e.curve,
+            e.night!!.copy(settle = e.night!!.end))
+        shot("energy-not-settled") { DetailScreen(Score.ENERGY, detail.copy(energy = unsettled), now, usual = EnergyUsual.load(local, scores, day, ftu)) {} }
     }
 
     @Test

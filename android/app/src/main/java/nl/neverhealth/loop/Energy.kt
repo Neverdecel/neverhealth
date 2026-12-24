@@ -25,7 +25,7 @@ object Energy {
     /** Asleep minutes without recovery after the sleep onset and after a long wake period. */
     private const val DELAY_MIN = 5
     /** Provisional: a wake period up to this length does not start the delay again (method version 7). */
-    private const val SHORT_WAKE_S = 60.0
+    const val SHORT_WAKE_S = 60.0
     private const val P = 18.0
     private const val P2 = 3.0
     private const val BETA = 0.5
