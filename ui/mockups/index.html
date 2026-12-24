@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Afgelopen nacht · neverhealth</title>
+<link rel="stylesheet" href="nh.css">
+<style>
+.strip{height:clamp(320px,44vh,420px);margin-top:4px}
+.brow{display:grid;grid-template-columns:7.2em minmax(0,1fr) auto;gap:14px;align-items:center;padding-block:9px;border-bottom:1px solid var(--rule)}
+.brow:last-child{border-bottom:0}
+.brow .nm{font-size:14px}
+.brow .val{text-align:right;white-space:nowrap;font-size:14px;line-height:1.25}
+.brow .val b{font-weight:700}
+.brow .val small{display:block;font-size:13px;color:var(--ink2)}
+.trk{position:relative;height:22px}
+.trk::before{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:var(--rule)}
+.band{position:absolute;top:5px;bottom:5px;background:color-mix(in srgb,var(--ink) 9%,transparent);border-radius:4px}
+.mid{position:absolute;top:2px;bottom:2px;width:2px;margin-left:-1px;background:var(--ink2);border-radius:1px}
+.dot{position:absolute;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 2px var(--panel)}
+.dot.bad{background:var(--heart)}
+.pend{font-size:13px;color:var(--ink2)}
+.nrow{display:grid;grid-template-columns:5.4em minmax(0,1fr) 4.6em;gap:10px;align-items:center;width:100%;font:inherit;font-size:14px;color:var(--ink);background:none;border:0;border-radius:6px;padding:4px 6px;cursor:pointer;text-align:left}
+.nrow:hover{background:color-mix(in srgb,var(--ink) 5%,transparent)}
+.nrow[aria-pressed=true]{background:color-mix(in srgb,var(--sleep) 13%,transparent);font-weight:700}
+.nrow svg{width:100%;height:20px;display:block}
+.nrow .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.s0{fill:var(--wake)}.s1{fill:color-mix(in srgb,var(--sleep) 45%,var(--panel))}.s2{fill:color-mix(in srgb,var(--sleep) 70%,var(--panel))}.s3{fill:var(--sleep)}
+.ep{padding-block:12px;border-bottom:1px solid var(--rule)}
+.ep:last-child{border-bottom:0;padding-bottom:0}
+.ep header{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.ep header span{font-size:13px;color:var(--ink2);white-space:nowrap}
+.lnk{font:inherit;font-weight:700;color:var(--ink);background:none;border:0;padding:0;cursor:pointer;text-decoration:underline;text-decoration-color:var(--grid2);text-underline-offset:3px}
+.ep ul{list-style:none;margin:8px 0 0;padding:0;font-size:14px}
+.ep li{display:flex;gap:6px;flex-wrap:wrap;padding-block:2px}
+.ep li span{color:var(--ink2)}
+.said{margin:10px 0 0;font-size:14px}
+.ep .note{margin:10px 0 0}
+</style>
+</head>
+<body>
+<header class="top wrap">
+  <a class="brand" href="index.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 13h4l2.5-7 4 13 3-9 1.5 3H22"/></svg>neverhealth</a>
+  <nav><a href="index.html" aria-current="page">Afgelopen nacht</a><a href="rhythm.html">24-uursritme</a><a href="trends.html">Trends</a></nav>
+  <span class="src" id="src"></span>
+</header>
+<main id="main">
+  <section class="wrap head">
+    <div><h1 id="h1">Afgelopen nacht</h1><p class="sub" id="sub"></p></div>
+    <div class="figs" id="figs"></div>
+  </section>
+  <section class="wrap">
+    <div class="fig strip" id="strip" role="img" aria-label="De nacht als opname: slaapfase, hartslag en HRV op één tijdas">
+      <canvas></canvas><div id="stripAxis"></div><div class="tip" id="stripTip"></div>
+    </div>
+  </section>
+  <section class="wrap cols">
+    <div class="panel"><h2>Vergeleken met je normaal</h2><p class="note">Grijze band: je normale bereik, de 28 nachten ervoor ± 2× de spreiding. Streepje: je mediaan.</p><div id="base"></div></div>
+    <div class="panel"><h2>Laatste 14 nachten</h2><p class="note">Elke balk loopt van 20:00 tot 10:00. Klik om die nacht te bekijken.</p><div id="nights"></div></div>
+    <div class="panel"><h2>Viel op</h2><p class="note">Periodes waarin meerdere waarden tegelijk afweken.</p><div id="eps"></div></div>
+  </section>
+  <p class="wrap foot" id="foot"></p>
+</main>
+<script src="data.js"></script>
+<script src="nh.js"></script>
+<script>
+{
+const { D, esc } = nh;
+const main = document.getElementById('main');
+if (!D) nh.missing(main); else start();
+
+function start() {
+  nh.header();
+  const N = 1024;
+  const STAGE = ['Wakker', 'REM-slaap', 'Lichte slaap', 'Diepe slaap'];
+  const ROW = ['Wakker', 'REM', 'Licht', 'Diep'];
+  const nights = Object.keys(D.nights).filter(k => D.nights[k].stages.length).sort();
+  const $ = id => document.getElementById(id);
+  const fig = $('strip'), canvas = fig.querySelector('canvas'), axis = $('stripAxis'), tipEl = $('stripTip');
+  let sel = D.nights[location.hash.slice(1)] ? location.hash.slice(1) : nights.at(-1);
+  let night = null, geo = null, reveal = 1, hoverX = -1, dprNow = 1, anim = 0, colors = null;
+
+  // ---- night -> evenly sampled channels
+  function resample(pts, tAt, maxGap) {
+    const out = new Float32Array(N).fill(NaN);
+    let j = 0;
+    for (let i = 0; i < N; i++) {
+      const t = tAt(i);
+      while (j < pts.length - 2 && pts[j + 1][0] <= t) j++;
+      const a = pts[j], b = pts[j + 1];
+      if (a && b && a[0] <= t && t <= b[0] && b[0] - a[0] <= maxGap) out[i] = a[1] + (b[1] - a[1]) * (t - a[0]) / ((b[0] - a[0]) || 1);
+    }
+    return out;
+  }
+  function range(a, pad, step) {
+    const v = Array.from(a).filter(x => !Number.isNaN(x));
+    if (!v.length) return [0, step];
+    return [Math.floor((Math.min(...v) - pad) / step) * step, Math.ceil((Math.max(...v) + pad) / step) * step];
+  }
+  function prep(d) {
+    const n = D.nights[d], r = nh.byDate[d] || {};
+    const s0 = Math.min(r.sleep_start_m ?? Infinity, n.stages[0][0]), s1 = Math.max(r.sleep_end_m ?? -Infinity, n.stages.at(-1)[1]);
+    const t0 = Math.floor((s0 - 20) / 30) * 30, t1 = Math.ceil((s1 + 20) / 30) * 30;
+    const tAt = i => t0 + (i + 0.5) / N * (t1 - t0);
+    const stage = new Int8Array(N).fill(-1);
+    for (let i = 0, j = 0; i < N; i++) {
+      const t = tAt(i);
+      while (j < n.stages.length - 1 && n.stages[j][1] <= t) j++;
+      const s = n.stages[j];
+      if (s[0] <= t && t < s[1]) stage[i] = s[2];
+    }
+    const hr = resample(n.hr, tAt, 16), hrv = resample(n.hrv, tAt, 16);
+    return { d, t0, t1, tAt, stage, hr, hrv, hrR: range(hr, 2, 5), hrvR: range(hrv, 4, 10) };
+  }
+  const pack = (a, [lo, hi]) => { const o = new Float32Array(N * 2); a.forEach((v, i) => { if (!Number.isNaN(v)) { o[2 * i] = (v - lo) / (hi - lo); o[2 * i + 1] = 1; } }); return o; };
+  const packStage = a => { const o = new Float32Array(N * 2); a.forEach((s, i) => { if (s >= 0) { o[2 * i] = s / 3; o[2 * i + 1] = 1; } }); return o; };
+
+  // ---- WebGL: paper grid + three channels in one fragment shader
+  const FS = `#version 300 es
+precision highp float;
+uniform vec2 res; uniform vec4 plot, lanes; uniform vec2 laneV;
+uniform float t0, t1, dpr, hover, reveal;
+uniform sampler2D tS, tH, tV;
+uniform vec3 cBg, cInk, cGrid, cGrid2, cHeart, cSleep, cHrv, cWake;
+out vec4 o;
+${nh.glsl}
+vec3 paper(vec3 col, float y, float top, float bot, float m, float ppm) {
+  float H = bot - top;
+  col = mix(col, cGrid, max(cover(gridDist(m, 10., ppm), dpr), cover(gridDist(y - top, H / 6., 1.), dpr)));
+  col = mix(col, cGrid2, max(cover(gridDist(m, 60., ppm), dpr), cover(min(abs(y - top), abs(y - bot)), dpr)));
+  return col;
+}
+float trace(sampler2D t, float top, float bot, float u, float du, float y, out float fill) {
+  vec2 a = texture(t, vec2(u - du, .5)).rg, b = texture(t, vec2(u, .5)).rg, c = texture(t, vec2(u + du, .5)).rg;
+  fill = 0.;
+  if (b.g < .99) return 0.;
+  float H = bot - top;
+  float ya = bot - (a.g > .99 ? a.r : b.r) * H, yb = bot - b.r * H, yc = bot - (c.g > .99 ? c.r : b.r) * H;
+  float k = (yc - ya) * .5;
+  fill = step(yb, y) * step(y, bot) * (1. - .7 * smoothstep(0., H, y - yb));
+  return cover(abs(y - yb) / sqrt(1. + k * k), 2. * dpr);
+}
+void main() {
+  vec2 p = vec2(gl_FragCoord.x, res.y - gl_FragCoord.y);
+  vec3 col = cBg;
+  if (p.x >= plot.x && p.x <= plot.y) {
+    float u = (p.x - plot.x) / (plot.y - plot.x), du = 1. / (plot.y - plot.x);
+    float ppm = (plot.y - plot.x) / (t1 - t0), m = mix(t0, t1, u);
+    bool shown = u <= reveal;
+    float fill;
+    if (p.y >= lanes.x && p.y <= lanes.y) {
+      col = paper(col, p.y, lanes.x, lanes.y, m, ppm);
+      float rh = (lanes.y - lanes.x) / 4., row = floor((p.y - lanes.x) / rh), fy = p.y - lanes.x - row * rh;
+      vec2 s = texture(tS, vec2(u, .5)).rg, sl = texture(tS, vec2(u - du, .5)).rg;
+      if (shown && s.g > .5) {
+        float st = floor(s.r * 3. + .5), inset = min(3. * dpr, rh * .2);
+        if (st == row && fy > inset && fy < rh - inset)
+          col = row < .5 ? cWake : mix(cBg, cSleep, row < 1.5 ? .45 : row < 2.5 ? .7 : 1.);
+        float sp = floor(sl.r * 3. + .5);
+        if (sl.g > .5 && sp != st && p.y >= lanes.x + (min(sp, st) + .5) * rh && p.y <= lanes.x + (max(sp, st) + .5) * rh)
+          col = mix(cBg, cSleep, .6);
+      }
+    } else if (p.y >= lanes.z && p.y <= lanes.w) {
+      col = paper(col, p.y, lanes.z, lanes.w, m, ppm);
+      if (shown) { float l = trace(tH, lanes.z, lanes.w, u, du, p.y, fill); col = mix(col, cHeart, .13 * fill); col = mix(col, cHeart, l); }
+    } else if (p.y >= laneV.x && p.y <= laneV.y) {
+      col = paper(col, p.y, laneV.x, laneV.y, m, ppm);
+      if (shown) { float l = trace(tV, laneV.x, laneV.y, u, du, p.y, fill); col = mix(col, cHrv, .13 * fill); col = mix(col, cHrv, l); }
+    }
+    if (hover >= 0. && abs(p.x - hover) < .5 * dpr + .25 && p.y >= lanes.x && p.y <= laneV.y) col = mix(col, cInk, .7);
+  }
+  o = vec4(col, 1.);
+}`;
+  let gl = null, P = null, texS = null, texH = null, texV = null;
+  try { gl = nh.gl2(canvas); P = nh.program(gl, FS); }
+  catch (e) { fig.insertAdjacentHTML('beforeend', `<p class="empty">${esc(e.message)}</p>`); }
+  const readColors = () => Object.fromEntries(['bg', 'ink', 'grid', 'grid2', 'heart', 'sleep', 'hrv', 'wake'].map(k => [k, nh.rgb(`--${k}`)]));
+
+  function layout() {
+    const W = fig.clientWidth, H = fig.clientHeight;
+    const L = W < 520 ? 76 : 96, R = 44, T = 6, B = 28, gap = 16;
+    const avail = H - T - B - 2 * gap, sH = Math.round(avail * 0.38), hH = Math.round(avail * 0.31);
+    const s = [T, T + sH], h = [s[1] + gap, s[1] + gap + hH], v = [h[1] + gap, H - B];
+    return { W, H, L, R, B, x0: L, x1: W - R, s, h, v };
+  }
+  function axisHTML(g) {
+    const out = [], rh = (g.s[1] - g.s[0]) / 4, lx = g.L - 14;
+    ROW.forEach((name, r) => out.push(`<span class="ax r" style="left:${lx}px;top:${g.s[0] + (r + 0.5) * rh}px">${name}</span>`));
+    const lane = ([top, bot], title, u, [lo, hi]) => {
+      out.push(`<span class="ax r" style="left:${lx}px;top:${top + 9}px"><b>${title}</b></span>`, `<span class="ax r" style="left:${lx}px;top:${top + 27}px">${u}</span>`);
+      for (const [v, y] of [[hi, top], [(lo + hi) / 2, (top + bot) / 2], [lo, bot]]) out.push(`<span class="ax l" style="left:${g.x1 + 8}px;top:${y}px">${nh.num(v)}</span>`);
+    };
+    lane(g.h, 'Hartslag', 'bpm', night.hrR);
+    lane(g.v, 'HRV', 'ms', night.hrvR);
+    const pph = (g.x1 - g.x0) / (night.t1 - night.t0) * 60, every = pph < 34 ? 180 : pph < 56 ? 120 : 60;
+    for (let m = Math.ceil(night.t0 / every) * every; m <= night.t1; m += every) {
+      const x = g.x0 + (m - night.t0) / (night.t1 - night.t0) * (g.x1 - g.x0);
+      out.push(`<span class="ax c" style="left:${x}px;top:${g.H - g.B + 9}px">${nh.clock(m)}</span>`);
+    }
+    return out.join('');
+  }
+  function draw() {
+    if (!P || !night || !geo) return;
+    const { w, h, dpr } = nh.fit(canvas), g = geo;
+    dprNow = dpr;
+    gl.viewport(0, 0, w, h);
+    P.use();
+    P.f('res', w, h); P.f('plot', g.x0 * dpr, g.x1 * dpr, 0, 0);
+    P.f('lanes', g.s[0] * dpr, g.s[1] * dpr, g.h[0] * dpr, g.h[1] * dpr); P.f('laneV', g.v[0] * dpr, g.v[1] * dpr);
+    P.f('t0', night.t0); P.f('t1', night.t1); P.f('dpr', dpr); P.f('hover', hoverX); P.f('reveal', reveal);
+    for (const k in colors) P.v3('c' + k[0].toUpperCase() + k.slice(1), colors[k]);
+    P.t('tS', 0, texS); P.t('tH', 1, texH); P.t('tV', 2, texV);
+    P.draw();
+  }
+  function relayout() { if (!night) return; geo = layout(); axis.innerHTML = axisHTML(geo); draw(); }
+  function animate() {
+    const me = ++anim;
+    if (nh.reduced) { reveal = 1; draw(); return; }
+    const t0 = performance.now();
+    const step = now => { if (me !== anim) return; const k = Math.min(1, (now - t0) / 1300); reveal = 1 - (1 - k) ** 3; draw(); if (k < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  }
+  colors = readColors();
+  nh.onTheme(() => { colors = readColors(); draw(); });
+  const ro = new ResizeObserver(relayout);
+  ro.observe(fig);
+
+  fig.addEventListener('pointermove', e => {
+    if (!geo || !night) return;
+    const r = fig.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    if (x < geo.x0 || x > geo.x1 || y > geo.H - geo.B) return leave();
+    const i = Math.min(N - 1, Math.floor((x - geo.x0) / (geo.x1 - geo.x0) * N)), st = night.stage[i];
+    hoverX = x * dprNow; draw();
+    nh.tip(tipEl, fig, x, y, `<b>${nh.clock(night.tAt(i))}</b> · ${st >= 0 ? STAGE[st] : 'niet in slaap'}<br><span class="k" style="background:var(--heart)"></span>${nh.num(night.hr[i])} bpm<br><span class="k" style="background:var(--hrv)"></span>${nh.num(night.hrv[i])} ms HRV`);
+  });
+  const leave = () => { hoverX = -1; draw(); nh.tip(tipEl, fig, 0, 0, null); };
+  fig.addEventListener('pointerleave', leave);
+
+  // ---- text around the picture
+  function finding(d) {
+    const b = nh.base[d] || {};
+    const ready = Object.entries(b).filter(([, x]) => x.z != null && x.n >= D.min_baseline_days).sort((p, q) => Math.abs(q[1].z) - Math.abs(p[1].z));
+    if (!ready.length) return 'je normale bereik is nog in opbouw';
+    const [m, x] = ready[0], diff = x.v - x.b, more = diff > 0;
+    if (Math.abs(x.z) < 1) return 'alles binnen je normale bereik';
+    if (m === 'sleep_duration') return `${Math.round(Math.abs(diff) * 60)} min ${more ? 'langer' : 'korter'} dan normaal`;
+    if (m === 'skin_temp') return `huidtemperatuur ${nh.signed(diff, 1)} °C t.o.v. normaal`;
+    if (m === 'sleep_score' || m === 'sleep') return `sleep score ${nh.num(Math.abs(diff))} punten ${more ? 'hoger' : 'lager'} dan normaal`;
+    const name = { night_hrv: 'HRV', night_hr: "hartslag 's nachts", night_breathing: 'ademhaling' }[m];
+    const u = m === 'night_breathing' ? 'per minuut' : nh.unit[m];
+    return `${name} ${nh.num(Math.abs(diff), D.metrics[m].decimals)} ${u} ${more ? 'hoger' : 'lager'} dan normaal`;
+  }
+  function renderHead(d) {
+    const r = nh.byDate[d] || {}, b = nh.base[d] || {};
+    $('h1').textContent = r.sleep_s ? `${nh.dur(r.sleep_s)} geslapen, ${finding(d)}` : 'Geen slaap gemeten';
+    const prev = nh.addDays(d, -1);
+    $('sub').textContent = `Nacht van ${nh.day(prev, { weekday: 'long', day: 'numeric' })} op ${nh.day(d, { weekday: 'long', day: 'numeric', month: 'long' })}` +
+      (r.sleep_start_m != null ? ` · in slaap ${nh.clock(r.sleep_start_m)}, wakker ${nh.clock(r.sleep_end_m)}` : '') +
+      (r.deep_s != null ? ` · ${nh.num(r.deep_s / 60)} min diep, ${nh.num(r.rem_s / 60)} min REM` : '');
+    $('figs').innerHTML = [['Sleep score', r.sleep_score, '', 'sleep_score'], ['HRV', r.night_hrv_rmssd_ms, 'ms', 'night_hrv'], ['Hartslag', r.night_hr_avg, 'bpm', 'night_hr']].map(([name, v, u, m]) => {
+      const x = b[m], ok = x && x.z != null && x.n >= D.min_baseline_days;
+      return `<div><span>${name}</span><b>${nh.num(v)}${u ? `<small>${u}</small>` : ''}</b><i>${ok ? `${nh.signed(v - x.b)} t.o.v. normaal` : '&nbsp;'}</i></div>`;
+    }).join('');
+  }
+  function renderBase(d) {
+    const b = nh.base[d] || {}, k = D.threshold;
+    $('base').innerHTML = Object.keys(D.metrics).map(m => {
+      const x = b[m], name = nh.label[m];
+      const row = (mid, val, z = '') => `<div class="brow"><span class="nm">${name}</span>${mid}<span class="val"><b>${val}</b>${z ? `<small>${z}</small>` : ''}</span></div>`;
+      if (!x || x.v == null) return row('<span class="pend">geen meting</span>', '–');
+      if (x.n < D.min_baseline_days || x.z == null) return row(`<span class="pend">in opbouw: ${x.n} van ${D.min_baseline_days} nachten</span>`, esc(nh.fmtMetric(m, x.v)));
+      const lo = x.b - 4.5 * x.s, hi = x.b + 4.5 * x.s, pos = v => Math.max(0, Math.min(100, (v - lo) / (hi - lo) * 100));
+      const bad = D.metrics[m].direction * x.z >= k;
+      return row(`<div class="trk" title="normaal ${esc(nh.fmtMetric(m, x.b))}"><i class="band" style="left:${pos(x.b - k * x.s)}%;width:${pos(x.b + k * x.s) - pos(x.b - k * x.s)}%"></i><i class="mid" style="left:${pos(x.b)}%"></i><i class="dot${bad ? ' bad' : ''}" style="left:${pos(x.v)}%"></i></div>`,
+        esc(nh.fmtMetric(m, x.v)), `${nh.signed(x.z, 1)}σ`);
+    }).join('');
+  }
+  function renderNights() {
+    $('nights').innerHTML = nights.slice(-14).reverse().map(d => {
+      const r = nh.byDate[d] || {};
+      const rects = D.nights[d].stages.map(([a, b, s]) => `<rect class="s${s}" x="${a - 480}" width="${b - a}" y="${s * 5}" height="5"/>`).join('');
+      const sl = r.sleep_s ? `${Math.floor(r.sleep_s / 3600)} u ${String(Math.round(r.sleep_s / 60) % 60).padStart(2, '0')}` : '–';
+      return `<button class="nrow" data-d="${d}" aria-pressed="${d === sel}"><span>${nh.day(d)}</span><svg viewBox="0 0 840 20" preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true">${rects}</svg><span class="n">${sl}</span></button>`;
+    }).join('');
+  }
+  function renderEpisodes() {
+    const eps = D.episodes.slice(-2).reverse(), short = { day: 'numeric', month: 'short' };
+    if (!eps.length) { $('eps').innerHTML = `<p class="note">Niets opvallends. Na 14 nachten wordt elke nacht met je eigen normaal vergeleken.</p>`; return; }
+    $('eps').innerHTML = eps.map(e => {
+      const n = Math.round((nh.pd(e.end) - nh.pd(e.start)) / 864e5) + 1;
+      const span = e.start === e.end ? nh.day(e.start) : `${nh.day(e.start, short)} – ${nh.day(e.end, short)}`;
+      const cmd = `uv run neverhealth note ${e.start === e.end ? e.start : `${e.start}..${e.end}`} "wat er was #tag"`;
+      const flags = e.flags.slice(0, 3).map(([m, v, b]) => `<li>${esc(nh.label[m])} <b>${esc(nh.fmtMetric(m, v))}</b><span>normaal ${esc(nh.fmtMetric(m, b))}</span></li>`).join('');
+      const ask = e.notes.length ? `<p class="said">“${esc(e.notes.join(' · '))}”</p>`
+        : `<p class="note">Wat was er? Vertel het Claude in dit project, of:</p><div class="copy"><code>${esc(cmd)}</code><button data-copy="${esc(cmd)}">Kopieer</button></div>`;
+      return `<article class="ep"><header>${D.nights[e.end] ? `<button class="lnk" data-d="${e.end}">${esc(span)}</button>` : `<b>${esc(span)}</b>`}<span>${n} ${n === 1 ? 'nacht' : 'nachten'}</span></header><ul>${flags}</ul>${ask}</article>`;
+    }).join('') + (D.episodes.length > 2 ? `<p class="note"><a href="trends.html">${D.episodes.length - 2} eerdere periodes in Trends</a></p>` : '');
+  }
+
+  function setNight(d) {
+    sel = d;
+    night = prep(d);
+    if (P) {
+      texS = nh.tex(gl, N, 1, packStage(night.stage), false, texS);
+      texH = nh.tex(gl, N, 1, pack(night.hr, night.hrR), true, texH);
+      texV = nh.tex(gl, N, 1, pack(night.hrv, night.hrvR), true, texV);
+    }
+    history.replaceState(null, '', '#' + d);
+    renderHead(d); renderBase(d); renderNights();
+    relayout(); animate();
+  }
+  main.addEventListener('click', e => {
+    const b = e.target.closest('[data-d]');
+    if (b && D.nights[b.dataset.d]) { setNight(b.dataset.d); if (b.classList.contains('lnk')) scrollTo({ top: 0, behavior: nh.reduced ? 'auto' : 'smooth' }); }
+  });
+  nh.copyButtons(main);
+  $('foot').textContent = D.source === 'demo'
+    ? 'Demodata: synthetische dagen uit `neverhealth demo`. Alles draait lokaal; data.js komt van ui/export_data.py.'
+    : 'Eigen data, lokaal geëxporteerd met ui/export_data.py. Er gaat niets over het netwerk.';
+  renderEpisodes();
+  if (sel) setNight(sel);
+  else {
+    $('h1').textContent = 'Nog geen nacht gemeten';
+    $('sub').textContent = 'Draag de Loop vannacht en open daarna de Polar Flow-app. Na de volgende sync staat je eerste nacht hier.';
+    fig.hidden = true;
+    $('base').innerHTML = '<p class="note">Na 14 nachten heb je een eigen normaal bereik.</p>';
+    $('nights').innerHTML = '<p class="note">Nog geen nachten.</p>';
+  }
+}
+}
+</script>
+</body>
+</html>

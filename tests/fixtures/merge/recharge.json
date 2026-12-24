@@ -1,0 +1,509 @@
+[
+ {
+  "name": "a 1 h sleep after a reset does not bring its recharge",
+  "reads": [
+   {
+    "fetched_at": "2026-11-10T06:30:00Z",
+    "ble_sleep": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepStartTime": "2026-11-09T23:00:00+01:00",
+       "sleepEndTime": "2026-11-10T07:00:00+01:00",
+       "lastModified": "2026-11-10T06:05:00Z"
+      }
+     }
+    ],
+    "ble_nightly_recharge": [
+     {
+      "sleepResultDate": "2026-11-10",
+      "createdTimestamp": "2026-11-10T06:05:00",
+      "meanNightlyRecoveryRMSSD": 50
+     }
+    ]
+   },
+   {
+    "fetched_at": "2026-11-10T15:00:00Z",
+    "ble_sleep": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepStartTime": "2026-11-10T14:00:00+01:00",
+       "sleepEndTime": "2026-11-10T15:00:00+01:00",
+       "lastModified": "2026-11-10T14:10:00Z"
+      }
+     }
+    ],
+    "ble_nightly_recharge": [
+     {
+      "sleepResultDate": "2026-11-10",
+      "createdTimestamp": "2026-11-10T14:10:00",
+      "meanNightlyRecoveryRMSSD": 20
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "sleepResultDate": "2026-11-10",
+    "createdTimestamp": "2026-11-10T06:05:00",
+    "meanNightlyRecoveryRMSSD": 50
+   }
+  ]
+ },
+ {
+  "name": "the same moment in a different text",
+  "reads": [
+   {
+    "fetched_at": "2026-11-10T06:30:00Z",
+    "ble_sleep": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepStartTime": "2026-11-09T23:00:00+01:00",
+       "sleepEndTime": "2026-11-10T07:00:00+01:00",
+       "lastModified": "2026-11-10T07:05:00.000+01:00"
+      }
+     }
+    ],
+    "ble_nightly_recharge": [
+     {
+      "sleepResultDate": "2026-11-10",
+      "createdTimestamp": "2026-11-10T06:05:00",
+      "meanNightlyRecoveryRMSSD": 50
+     }
+    ]
+   },
+   {
+    "fetched_at": "2026-11-10T15:00:00Z",
+    "ble_sleep": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepStartTime": "2026-11-10T14:00:00+01:00",
+       "sleepEndTime": "2026-11-10T15:00:00+01:00",
+       "lastModified": "2026-11-10T14:10:00Z"
+      }
+     }
+    ],
+    "ble_nightly_recharge": [
+     {
+      "sleepResultDate": "2026-11-10",
+      "createdTimestamp": "2026-11-10T14:10:00",
+      "meanNightlyRecoveryRMSSD": 20
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "sleepResultDate": "2026-11-10",
+    "createdTimestamp": "2026-11-10T06:05:00",
+    "meanNightlyRecoveryRMSSD": 50
+   }
+  ]
+ },
+ {
+  "name": "a longer newer night brings its recharge",
+  "reads": [
+   {
+    "fetched_at": "2026-11-10T06:30:00Z",
+    "ble_sleep": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepStartTime": "2026-11-10T14:00:00+01:00",
+       "sleepEndTime": "2026-11-10T15:00:00+01:00",
+       "lastModified": "2026-11-10T14:10:00Z"
+      }
+     }
+    ],
+    "ble_nightly_recharge": [
+     {
+      "sleepResultDate": "2026-11-10",
+      "createdTimestamp": "2026-11-10T14:10:00",
+      "meanNightlyRecoveryRMSSD": 20
+     }
+    ]
+   },
+   {
+    "fetched_at": "2026-11-10T15:00:00Z",
+    "ble_sleep": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepStartTime": "2026-11-09T23:00:00+01:00",
+       "sleepEndTime": "2026-11-10T07:00:00+01:00",
+       "lastModified": "2026-11-10T06:05:00Z"
+      }
+     }
+    ],
+    "ble_nightly_recharge": [
+     {
+      "sleepResultDate": "2026-11-10",
+      "createdTimestamp": "2026-11-10T06:05:00",
+      "meanNightlyRecoveryRMSSD": 50
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "sleepResultDate": "2026-11-10",
+    "createdTimestamp": "2026-11-10T06:05:00",
+    "meanNightlyRecoveryRMSSD": 50
+   }
+  ]
+ },
+ {
+  "name": "a changed lastModified without a match: the newer read",
+  "reads": [
+   {
+    "fetched_at": "2026-11-10T06:30:00Z",
+    "ble_sleep": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepStartTime": "2026-11-09T23:00:00+01:00",
+       "sleepEndTime": "2026-11-10T07:00:00+01:00",
+       "lastModified": "2026-11-10T06:05:00Z"
+      }
+     }
+    ],
+    "ble_nightly_recharge": [
+     {
+      "sleepResultDate": "2026-11-10",
+      "createdTimestamp": "2026-11-10T06:05:00",
+      "meanNightlyRecoveryRMSSD": 50
+     }
+    ]
+   },
+   {
+    "fetched_at": "2026-11-10T09:00:00Z",
+    "ble_sleep": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepStartTime": "2026-11-09T23:00:00+01:00",
+       "sleepEndTime": "2026-11-10T07:00:00+01:00",
+       "lastModified": "2026-11-10T08:30:00Z"
+      }
+     }
+    ],
+    "ble_nightly_recharge": [
+     {
+      "sleepResultDate": "2026-11-10",
+      "createdTimestamp": "2026-11-10T08:30:01",
+      "meanNightlyRecoveryRMSSD": 40
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "sleepResultDate": "2026-11-10",
+    "createdTimestamp": "2026-11-10T08:30:01",
+    "meanNightlyRecoveryRMSSD": 40
+   }
+  ]
+ },
+ {
+  "name": "one second is a difference",
+  "reads": [
+   {
+    "fetched_at": "2026-11-10T06:30:00Z",
+    "ble_sleep": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepStartTime": "2026-11-09T23:00:00+01:00",
+       "sleepEndTime": "2026-11-10T07:00:00+01:00",
+       "lastModified": "2026-11-10T06:05:00Z"
+      }
+     }
+    ],
+    "ble_nightly_recharge": [
+     {
+      "sleepResultDate": "2026-11-10",
+      "createdTimestamp": "2026-11-10T06:05:01",
+      "meanNightlyRecoveryRMSSD": 50
+     }
+    ]
+   },
+   {
+    "fetched_at": "2026-11-10T15:00:00Z",
+    "ble_sleep": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepStartTime": "2026-11-10T14:00:00+01:00",
+       "sleepEndTime": "2026-11-10T15:00:00+01:00",
+       "lastModified": "2026-11-10T14:10:00Z"
+      }
+     }
+    ],
+    "ble_nightly_recharge": [
+     {
+      "sleepResultDate": "2026-11-10",
+      "createdTimestamp": "2026-11-10T14:10:00",
+      "meanNightlyRecoveryRMSSD": 20
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "sleepResultDate": "2026-11-10",
+    "createdTimestamp": "2026-11-10T14:10:00",
+    "meanNightlyRecoveryRMSSD": 20
+   }
+  ]
+ },
+ {
+  "name": "no night: the newer read",
+  "reads": [
+   {
+    "fetched_at": "2026-11-10T06:30:00Z",
+    "ble_sleep": null,
+    "ble_nightly_recharge": [
+     {
+      "sleepResultDate": "2026-11-10",
+      "createdTimestamp": "2026-11-10T06:05:00",
+      "meanNightlyRecoveryRMSSD": 50
+     }
+    ]
+   },
+   {
+    "fetched_at": "2026-11-10T15:00:00Z",
+    "ble_sleep": null,
+    "ble_nightly_recharge": [
+     {
+      "sleepResultDate": "2026-11-10",
+      "createdTimestamp": "2026-11-10T14:10:00",
+      "meanNightlyRecoveryRMSSD": 20
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "sleepResultDate": "2026-11-10",
+    "createdTimestamp": "2026-11-10T14:10:00",
+    "meanNightlyRecoveryRMSSD": 20
+   }
+  ]
+ },
+ {
+  "name": "a night and a recharge without times: the newer read",
+  "reads": [
+   {
+    "fetched_at": "2026-11-10T06:30:00Z",
+    "ble_sleep": [
+     {
+      "date": "2026-11-10",
+      "result": {}
+     }
+    ],
+    "ble_nightly_recharge": [
+     {
+      "meanNightlyRecoveryRMSSD": 50
+     }
+    ]
+   },
+   {
+    "fetched_at": "2026-11-10T15:00:00Z",
+    "ble_sleep": null,
+    "ble_nightly_recharge": [
+     {
+      "sleepResultDate": "2026-11-10",
+      "createdTimestamp": "2026-11-10T14:10:00",
+      "meanNightlyRecoveryRMSSD": 20
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "sleepResultDate": "2026-11-10",
+    "createdTimestamp": "2026-11-10T14:10:00",
+    "meanNightlyRecoveryRMSSD": 20
+   }
+  ]
+ },
+ {
+  "name": "equal nights with a newer recharge",
+  "reads": [
+   {
+    "fetched_at": "2026-11-10T06:30:00Z",
+    "ble_sleep": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepStartTime": "2026-11-09T23:00:00+01:00",
+       "sleepEndTime": "2026-11-10T07:00:00+01:00",
+       "lastModified": "2026-11-10T06:05:00Z"
+      }
+     }
+    ],
+    "ble_nightly_recharge": [
+     {
+      "sleepResultDate": "2026-11-10",
+      "createdTimestamp": "2026-11-10T06:05:00",
+      "meanNightlyRecoveryRMSSD": 50
+     }
+    ]
+   },
+   {
+    "fetched_at": "2026-11-10T09:00:00Z",
+    "ble_sleep": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepStartTime": "2026-11-09T23:00:00+01:00",
+       "sleepEndTime": "2026-11-10T07:00:00+01:00",
+       "lastModified": "2026-11-10T08:30:00Z"
+      }
+     }
+    ],
+    "ble_nightly_recharge": [
+     {
+      "sleepResultDate": "2026-11-10",
+      "createdTimestamp": "2026-11-10T08:30:00",
+      "meanNightlyRecoveryRMSSD": 55
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "sleepResultDate": "2026-11-10",
+    "createdTimestamp": "2026-11-10T08:30:00",
+    "meanNightlyRecoveryRMSSD": 55
+   }
+  ]
+ },
+ {
+  "name": "two recharges of the same night: the newer read",
+  "reads": [
+   {
+    "fetched_at": "2026-11-10T06:30:00Z",
+    "ble_sleep": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepStartTime": "2026-11-09T23:00:00+01:00",
+       "sleepEndTime": "2026-11-10T07:00:00+01:00",
+       "lastModified": "2026-11-10T06:05:00Z"
+      }
+     }
+    ],
+    "ble_nightly_recharge": [
+     {
+      "sleepResultDate": "2026-11-10",
+      "createdTimestamp": "2026-11-10T06:05:00",
+      "meanNightlyRecoveryRMSSD": 50
+     }
+    ]
+   },
+   {
+    "fetched_at": "2026-11-10T09:00:00Z",
+    "ble_sleep": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepStartTime": "2026-11-09T23:00:00+01:00",
+       "sleepEndTime": "2026-11-10T07:00:00+01:00",
+       "lastModified": "2026-11-10T06:05:00Z"
+      }
+     }
+    ],
+    "ble_nightly_recharge": [
+     {
+      "sleepResultDate": "2026-11-10",
+      "createdTimestamp": "2026-11-10T06:05:00",
+      "meanNightlyRecoveryRMSSD": 55
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "sleepResultDate": "2026-11-10",
+    "createdTimestamp": "2026-11-10T06:05:00",
+    "meanNightlyRecoveryRMSSD": 55
+   }
+  ]
+ },
+ {
+  "name": "three reads",
+  "reads": [
+   {
+    "fetched_at": "2026-11-10T06:30:00Z",
+    "ble_sleep": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepStartTime": "2026-11-09T23:00:00+01:00",
+       "sleepEndTime": "2026-11-10T07:00:00+01:00",
+       "lastModified": "2026-11-10T06:05:00Z"
+      }
+     }
+    ],
+    "ble_nightly_recharge": [
+     {
+      "sleepResultDate": "2026-11-10",
+      "createdTimestamp": "2026-11-10T06:05:00",
+      "meanNightlyRecoveryRMSSD": 50
+     }
+    ]
+   },
+   {
+    "fetched_at": "2026-11-10T09:00:00Z",
+    "ble_sleep": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepStartTime": "2026-11-09T23:00:00+01:00",
+       "sleepEndTime": "2026-11-10T07:00:00+01:00",
+       "lastModified": "2026-11-10T08:30:00Z"
+      }
+     }
+    ],
+    "ble_nightly_recharge": [
+     {
+      "sleepResultDate": "2026-11-10",
+      "createdTimestamp": "2026-11-10T08:30:00",
+      "meanNightlyRecoveryRMSSD": 55
+     }
+    ]
+   },
+   {
+    "fetched_at": "2026-11-10T15:00:00Z",
+    "ble_sleep": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepStartTime": "2026-11-10T14:00:00+01:00",
+       "sleepEndTime": "2026-11-10T15:00:00+01:00",
+       "lastModified": "2026-11-10T14:10:00Z"
+      }
+     }
+    ],
+    "ble_nightly_recharge": [
+     {
+      "sleepResultDate": "2026-11-10",
+      "createdTimestamp": "2026-11-10T14:10:00",
+      "meanNightlyRecoveryRMSSD": 20
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "sleepResultDate": "2026-11-10",
+    "createdTimestamp": "2026-11-10T08:30:00",
+    "meanNightlyRecoveryRMSSD": 55
+   }
+  ]
+ }
+]

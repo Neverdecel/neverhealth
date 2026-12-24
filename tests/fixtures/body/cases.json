@@ -1,0 +1,16 @@
+{
+  "about": "The body values of a date: the base (Polar), then each setting with from <= date, in the order of from. A missing field keeps the earlier value. Synthetic values.",
+  "base": {"sex": "MALE", "birthDate": "1990-01-01", "heightCm": 180.0, "weightKg": 75.0, "maxHr": 190},
+  "settings": [
+    {"from": "2026-11-20", "maxHr": 178},
+    {"from": "2026-11-10", "maxHr": 192, "weightKg": 78.5},
+    {"from": "2026-11-25", "sex": "FEMALE", "birthDate": "1991-02-03", "heightCm": 181.0}
+  ],
+  "expect": {
+    "2026-11-09": {"sex": "MALE", "birthDate": "1990-01-01", "heightCm": 180.0, "weightKg": 75.0, "maxHr": 190},
+    "2026-11-10": {"sex": "MALE", "birthDate": "1990-01-01", "heightCm": 180.0, "weightKg": 78.5, "maxHr": 192},
+    "2026-11-19": {"sex": "MALE", "birthDate": "1990-01-01", "heightCm": 180.0, "weightKg": 78.5, "maxHr": 192},
+    "2026-11-20": {"sex": "MALE", "birthDate": "1990-01-01", "heightCm": 180.0, "weightKg": 78.5, "maxHr": 178},
+    "2026-12-31": {"sex": "FEMALE", "birthDate": "1991-02-03", "heightCm": 181.0, "weightKg": 78.5, "maxHr": 178}
+  }
+}

@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>24-uursritme · neverhealth</title>
+<link rel="stylesheet" href="nh.css">
+<style>
+.legend{display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap;font-size:13px;color:var(--ink2);margin-left:auto}
+.ramp{width:140px;height:10px;border-radius:3px;background:linear-gradient(90deg,var(--r0),var(--r1),var(--r2),var(--r3),var(--r4))}
+.sw{display:inline-flex;align-items:center;gap:6px;margin-left:8px}
+.sw i{width:14px;height:10px;border-radius:2px}
+.sw .no{background:var(--bg);border:1px solid var(--grid2)}
+.sw .ex{border:1.5px solid var(--ink)}
+.sw .sl{width:2px;height:12px;background:var(--ink);border-radius:1px}
+.prof{height:150px}
+.prof svg text{font-size:13px;fill:var(--ink2);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+.prof svg .ann{fill:var(--ink);font-weight:700}
+.map{margin-top:6px}
+.map svg rect{fill:none;stroke:var(--ink);stroke-width:1.5}
+</style>
+</head>
+<body>
+<header class="top wrap">
+  <a class="brand" href="index.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 13h4l2.5-7 4 13 3-9 1.5 3H22"/></svg>neverhealth</a>
+  <nav><a href="index.html">Afgelopen nacht</a><a href="rhythm.html" aria-current="page">24-uursritme</a><a href="trends.html">Trends</a></nav>
+  <span class="src" id="src"></span>
+</header>
+<main id="main">
+  <section class="wrap head">
+    <div><h1 id="h1">24-uursritme</h1><p class="sub" id="sub"></p></div>
+    <div class="figs" id="figs"></div>
+  </section>
+  <section class="wrap">
+    <div class="bar">
+      <div class="seg" id="range"><button data-w="4" aria-pressed="false">4 weken</button><button data-w="13" aria-pressed="true">13 weken</button></div>
+      <button class="tog" id="tSleep" aria-pressed="true">Slaap</button>
+      <button class="tog" id="tEx" aria-pressed="true">Trainingen</button>
+      <div class="legend"><span id="lgLo">40</span><i class="ramp"></i><span id="lgHi">160 bpm</span><span class="sw"><i class="no"></i>geen meting</span><span class="sw"><i class="sl"></i>inslapen, wakker</span><span class="sw"><i class="ex"></i>training</span></div>
+    </div>
+    <div class="fig prof" id="prof"><svg aria-label="Mediaan hartslag per tijdstip"></svg></div>
+    <div class="fig map" id="map" role="img" aria-label="Hartslag per 5 minuten, één rij per dag">
+      <canvas></canvas><svg aria-hidden="true"></svg><div id="mapAxis"></div><div class="tip" id="mapTip"></div>
+    </div>
+  </section>
+  <p class="wrap foot" id="foot">Rijen horen bij de datum waarop je wakker werd: de rij van dinsdag loopt van maandag 12:00 tot dinsdag 12:00.</p>
+</main>
+<script src="data.js"></script>
+<script src="nh.js"></script>
+<script>
+{
+const { D, esc } = nh;
+const main = document.getElementById('main');
+if (!D) nh.missing(main); else if (!D.hr_grid.rows.length) main.querySelector('.head p').textContent = 'Nog geen 24/7-hartslag in de export.'; else start();
+
+function start() {
+  nh.header();
+  const $ = id => document.getElementById(id);
+  const G = D.hr_grid, RT = G.rows.length, C = G.rows[0].length;
+  const rowDate = i => nh.addDays(G.start, i);
+  const fig = $('map'), canvas = fig.querySelector('canvas'), over = fig.querySelector('svg'), tipEl = $('mapTip');
+  let scale = [40, 160], weeks = 13, showSleep = true, showEx = true, geo = null, hov = [-1, -1], dprNow = 1, colors = null;
+
+  // textures: heart rate grid (C x RT) and sleep onset/offset per row (RT x 1)
+  const hrData = new Float32Array(C * RT * 2), slData = new Float32Array(RT * 2).fill(-1);
+  G.rows.forEach((row, r) => row.forEach((v, c) => { if (v > 0) { const k = 2 * (r * C + c); hrData[k] = v; hrData[k + 1] = 1; } }));
+  for (let r = 0; r < RT; r++) { const d = nh.byDate[rowDate(r)]; if (d && d.sleep_start_m != null && d.sleep_end_m != null) { slData[2 * r] = d.sleep_start_m / 1440; slData[2 * r + 1] = d.sleep_end_m / 1440; } }
+  const exByRow = {};
+  for (const e of D.exercises) {
+    if (!e.start) continue;
+    const [y, mo, dd] = e.start.slice(0, 10).split('-').map(Number);
+    const t = new Date(y, mo - 1, dd, Number(e.start.slice(11, 13)) + 12, Number(e.start.slice(14, 16)));
+    const r = Math.round((nh.pd(nh.iso(t)) - nh.pd(G.start)) / 864e5), m = t.getHours() * 60 + t.getMinutes();
+    if (r >= 0 && r < RT) (exByRow[r] ??= []).push({ ...e, m, m1: Math.min(1440, m + (e.duration_s || 0) / 60) });
+  }
+
+  const FS = `#version 300 es
+precision highp float;
+uniform vec2 res; uniform vec4 plot;
+uniform float rows, rowStart, rowsTotal, cols, dpr, showSleep, gap, lo, hi;
+uniform vec2 hov;
+uniform vec3 ramp[5];
+uniform vec3 cBg, cInk, cGrid, cGrid2;
+uniform sampler2D tHR, tSl;
+out vec4 o;
+${nh.glsl}
+vec3 rampAt(float t) { t = clamp(t, 0., 1.) * 4.; int i = int(min(floor(t), 3.)); return mix(ramp[i], ramp[i + 1], t - float(i)); }
+void main() {
+  vec2 p = vec2(gl_FragCoord.x, res.y - gl_FragCoord.y);
+  vec3 col = cBg;
+  if (p.x >= plot.x && p.x <= plot.z && p.y >= plot.y && p.y <= plot.w) {
+    float W = plot.z - plot.x, u = (p.x - plot.x) / W, ppm = W / 1440., m = u * 1440.;
+    float rh = (plot.w - plot.y) / rows, row = floor((p.y - plot.y) / rh), fy = p.y - plot.y - row * rh;
+    float v0 = (rowStart + row + .5) / rowsTotal;
+    col = mix(col, cGrid, max(cover(gridDist(m, 60., ppm), dpr), cover(min(fy, rh - fy), dpr)));
+    col = mix(col, cGrid2, cover(gridDist(m, 360., ppm), dpr));
+    vec2 v = texture(tHR, vec2(u, v0)).rg;
+    if (fy >= gap && v.g > .5) col = rampAt((v.r - lo) / (hi - lo));
+    vec2 s = texture(tSl, vec2(v0, .5)).rg;
+    if (showSleep > .5 && s.r >= 0. && fy >= gap)
+      col = mix(col, cInk, .9 * cover(min(abs(u - s.r), abs(u - s.g)) * W, 2. * dpr));
+    if (hov.y >= 0.) {
+      if (row == hov.y) col = mix(col, cInk, .85 * cover(min(fy, rh - fy), dpr));
+      if (abs(p.x - plot.x - (hov.x + .5) / cols * W) < .5 * dpr + .25) col = mix(col, cInk, .5);
+    }
+  }
+  o = vec4(col, 1.);
+}`;
+  let gl = null, P = null, tHR = null, tSl = null;
+  try {
+    gl = nh.gl2(canvas); P = nh.program(gl, FS);
+    tHR = nh.tex(gl, C, RT, hrData, false); tSl = nh.tex(gl, RT, 1, slData, false);
+  } catch (e) { fig.insertAdjacentHTML('beforeend', `<p class="empty">${esc(e.message)}</p>`); }
+  const readColors = () => ({ bg: nh.rgb('--bg'), ink: nh.rgb('--ink'), grid: nh.rgb('--grid'), grid2: nh.rgb('--grid2'), ramp: [0, 1, 2, 3, 4].map(i => nh.rgb(`--r${i}`)) });
+
+  const visible = () => { const n = Math.min(RT, weeks * 7); return { start: RT - n, n }; };
+  function stats() {
+    const { start, n } = visible(), prof = [];
+    for (let c = 0; c < C; c++) {
+      const s = [];
+      for (let r = start; r < start + n; r++) if (G.rows[r][c] > 0) s.push(G.rows[r][c]);
+      s.sort((a, b) => a - b);
+      prof.push({ med: nh.quantile(s, .5), q1: nh.quantile(s, .25), q3: nh.quantile(s, .75) });
+    }
+    const band = (a, b) => nh.median(prof.slice(a, b).map(p => p.med));
+    let filled = 0, total = 0;
+    for (let r = start; r < start + n; r++) { const row = G.rows[r], last = r === RT - 1 ? row.findLastIndex(v => v > 0) + 1 : C; total += last; filled += row.slice(0, last).filter(v => v > 0).length; }
+    // colour scale fitted to the visible weeks (2nd-98th percentile), at least 30 bpm wide
+    const all = G.rows.slice(start, start + n).flat().filter(v => v > 0).sort((a, b) => a - b);
+    const lo = Math.floor((nh.quantile(all, .02) ?? 40) / 5) * 5, hi = Math.max(lo + 30, Math.ceil((nh.quantile(all, .98) ?? 160) / 5) * 5);
+    const lowC = prof.reduce((b, p, c) => (p.med != null && (b < 0 || p.med < prof[b].med) ? c : b), -1);
+    return { lo, hi, prof, night: band(144, 216), day: nh.median([...prof.slice(0, 96), ...prof.slice(240)].map(p => p.med)), wear: total ? filled / total : 0, lowC, n };
+  }
+
+  function layout() {
+    const W = fig.clientWidth, { n } = visible();
+    const rowH = Math.max(5, Math.min(18, Math.floor(520 / n)));
+    const L = W < 520 ? 54 : 92, R = 16, T = 2, B = 30;
+    fig.style.height = `${T + n * rowH + B}px`;
+    return { W, H: T + n * rowH + B, L, R, T, B, rowH, n, x0: L, x1: W - R, y0: T, y1: T + n * rowH };
+  }
+  const xOf = (g, m) => g.x0 + m / 1440 * (g.x1 - g.x0);
+  function axisHTML(g) {
+    const out = [], { start } = visible(), narrow = g.W < 520, every = (g.x1 - g.x0) < 560 ? 360 : 180;
+    for (let r = 0; r < g.n; r++) {
+      const d = rowDate(start + r), mon = nh.pd(d).getDay() === 1;
+      if (g.rowH >= 16 || mon) out.push(`<span class="ax r" style="left:${g.x0 - 10}px;top:${g.y0 + (r + .5) * g.rowH}px">${g.rowH >= 16 ? nh.day(d, { weekday: 'short', day: 'numeric' }) : nh.day(d, narrow ? { day: 'numeric', month: 'short' } : undefined)}</span>`);
+    }
+    for (let m = 0; m <= 1440; m += every) out.push(`<span class="ax c" style="left:${xOf(g, m)}px;top:${g.y1 + 10}px">${nh.clock(m)}</span>`);
+    return out.join('');
+  }
+  function overlay(g) {
+    const { start } = visible();
+    over.setAttribute('viewBox', `0 0 ${g.W} ${g.H}`);
+    over.innerHTML = !showEx ? '' : Object.entries(exByRow).filter(([r]) => r >= start).flatMap(([r, es]) => es.map(e =>
+      `<rect x="${xOf(g, e.m)}" y="${g.y0 + (r - start) * g.rowH + 0.75}" width="${Math.max(3, xOf(g, e.m1) - xOf(g, e.m))}" height="${g.rowH - 1.5}" rx="2"/>`)).join('');
+  }
+  function profile(st) {
+    const s = $('prof').querySelector('svg'), W = $('prof').clientWidth, H = $('prof').clientHeight, g = geo;
+    const vals = st.prof.flatMap(p => (p.q1 != null ? [p.q1, p.q3] : []));
+    const lo = Math.floor(Math.min(...vals) / 10) * 10, hi = Math.ceil(Math.max(...vals) / 10) * 10, T = 12, B = 8;
+    const x = c => xOf(g, (c + .5) * G.bin_min), y = v => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+    let band = '', line = '', top = [], bot = [];
+    const flush = () => { if (top.length > 1) { band += `M${top.join('L')}L${bot.reverse().join('L')}Z`; } top = []; bot = []; };
+    st.prof.forEach((p, c) => {
+      if (p.med == null) { flush(); line += ' '; return; }
+      top.push(`${x(c).toFixed(1)},${y(p.q3).toFixed(1)}`); bot.push(`${x(c).toFixed(1)},${y(p.q1).toFixed(1)}`);
+      line += `${line.endsWith(' ') || !line ? 'M' : 'L'}${x(c).toFixed(1)},${y(p.med).toFixed(1)}`;
+    });
+    flush();
+    const ticks = [lo, Math.round((lo + hi) / 2), hi];
+    const lp = st.prof[st.lowC], lx = x(st.lowC), ly = y(lp.med);
+    const left = lx > W * 0.6;
+    s.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    s.innerHTML = ticks.map((t, i) => `<line x1="${g.x0}" x2="${g.x1}" y1="${y(t)}" y2="${y(t)}" stroke="var(--grid2)" stroke-width="1"/><text x="${g.x0 - 10}" y="${y(t) + 4}" text-anchor="end">${t}${i === 2 ? ' bpm' : ''}</text>`).join('') +
+      `<path d="${band}" fill="var(--heart)" fill-opacity=".14"/><path d="${line}" fill="none" stroke="var(--heart)" stroke-width="2" stroke-linejoin="round"/>` +
+      `<circle cx="${lx}" cy="${ly}" r="4.5" fill="var(--heart)" stroke="var(--bg)" stroke-width="2"/>` +
+      `<text class="ann" x="${lx + (left ? -10 : 10)}" y="${ly + 22 > H - 4 ? ly - 12 : ly + 22}" text-anchor="${left ? 'end' : 'start'}">${nh.num(lp.med)} bpm om ${nh.clock(st.lowC * G.bin_min + G.bin_min / 2)}</text>`;
+  }
+  function draw() {
+    if (!P || !geo) return;
+    const { w, h, dpr } = nh.fit(canvas), g = geo, { start, n } = visible();
+    dprNow = dpr;
+    gl.viewport(0, 0, w, h);
+    P.use();
+    P.f('res', w, h); P.f('plot', g.x0 * dpr, g.y0 * dpr, g.x1 * dpr, g.y1 * dpr);
+    P.f('rows', n); P.f('rowStart', start); P.f('rowsTotal', RT); P.f('cols', C); P.f('dpr', dpr);
+    P.f('lo', scale[0]); P.f('hi', scale[1]); P.f('showSleep', showSleep ? 1 : 0); P.f('gap', g.rowH >= 6 ? dpr : 0); P.f('hov', hov[0], hov[1]);
+    colors.ramp.forEach((c, i) => P.v3(`ramp[${i}]`, c));
+    P.v3('cBg', colors.bg); P.v3('cInk', colors.ink); P.v3('cGrid', colors.grid); P.v3('cGrid2', colors.grid2);
+    P.t('tHR', 0, tHR); P.t('tSl', 1, tSl);
+    P.draw();
+  }
+  function render() {
+    const st = stats();
+    scale = [st.lo, st.hi];
+    $('lgLo').textContent = st.lo; $('lgHi').textContent = `${st.hi} bpm`;
+    $('h1').textContent = st.night == null ? `Nog geen nacht gemeten, overdag rond ${nh.num(st.day)} bpm`
+      : `Je hartslag zakt 's nachts tot ${nh.num(st.prof[st.lowC].med)} bpm, rond ${nh.clock(st.lowC * G.bin_min + G.bin_min / 2)}`;
+    $('sub').textContent = `Mediaan per 5 minuten over de laatste ${st.n === 1 ? 'dag' : `${st.n} dagen`}. Elke rij loopt van 12:00 tot 12:00, zodat een nacht heel blijft.`;
+    $('figs').innerHTML = [['Nacht, 00–06 u', st.night, 'bpm'], ['Overdag, 08–20 u', st.day, 'bpm'], ['Gedragen', st.wear * 100, '%']]
+      .map(([l, v, u]) => `<div><span>${l}</span><b>${nh.num(v)}<small>${u}</small></b></div>`).join('');
+    geo = layout();
+    $('mapAxis').innerHTML = axisHTML(geo);
+    overlay(geo); profile(st); draw();
+  }
+  colors = readColors();
+  nh.onTheme(() => { colors = readColors(); draw(); });
+  let lastW = 0;
+  const ro = new ResizeObserver(() => { const w = $('main').clientWidth; if (w !== lastW) { lastW = w; render(); } });
+  ro.observe($('main'));
+
+  $('range').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    weeks = Number(b.dataset.w);
+    for (const x of $('range').children) x.setAttribute('aria-pressed', x === b);
+    render();
+  });
+  for (const [id, set] of [['tSleep', v => (showSleep = v)], ['tEx', v => (showEx = v)]]) {
+    $(id).addEventListener('click', e => { const on = e.currentTarget.getAttribute('aria-pressed') !== 'true'; e.currentTarget.setAttribute('aria-pressed', on); set(on); render(); });
+  }
+  fig.addEventListener('pointermove', e => {
+    if (!geo) return;
+    const r = fig.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, g = geo;
+    if (x < g.x0 || x > g.x1 || y < g.y0 || y >= g.y1) return leave();
+    const { start } = visible(), row = Math.floor((y - g.y0) / g.rowH), c = Math.min(C - 1, Math.floor((x - g.x0) / (g.x1 - g.x0) * C));
+    hov = [c, row]; draw();
+    const d = rowDate(start + row), m = c * G.bin_min, real = m < 720 ? nh.addDays(d, -1) : d, v = G.rows[start + row][c];
+    const ex = (exByRow[start + row] || []).find(e => m + G.bin_min > e.m && m < e.m1);
+    nh.tip(tipEl, fig, x, y, `<b>${nh.day(real)}, ${nh.clock(m)}</b><br>${v > 0 ? `<span class="k" style="background:var(--heart)"></span>${v} bpm` : 'geen meting'}` +
+      (ex ? `<br>${esc(ex.sport.toLowerCase().replace(/_/g, ' '))} · ${nh.num(ex.duration_s / 60)} min · gem. ${nh.num(ex.hr_avg)} bpm` : ''));
+  });
+  const leave = () => { hov = [-1, -1]; draw(); nh.tip(tipEl, fig, 0, 0, null); };
+  fig.addEventListener('pointerleave', leave);
+}
+}
+</script>
+</body>
+</html>

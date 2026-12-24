@@ -1,0 +1,27 @@
+{
+ "about": "A 30-min gap counts as 10 min. The last sample of the day counts 0 min.",
+ "date": "2026-11-29",
+ "physical": {
+  "rest": 60.0,
+  "max": 190.0,
+  "female": false
+ },
+ "hr247": [
+  [
+   "2026-11-29T10:00:00",
+   155.0
+  ],
+  [
+   "2026-11-29T10:30:00",
+   155.0
+  ],
+  [
+   "2026-11-29T10:31:00",
+   65.0
+  ]
+ ],
+ "trainings": [],
+ "expect": {
+  "trimp": 20.92673513142677
+ }
+}

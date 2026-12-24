@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trends · neverhealth</title>
+<link rel="stylesheet" href="nh.css">
+<style>
+.multi svg text{font-size:13px;fill:var(--ink2);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+.multi svg .ln{fill:var(--ink);font-weight:700}
+.multi svg .lv{fill:var(--ink)}
+.multi svg .ep{fill:var(--ink);font-weight:600}
+.eps{padding-block:28px 8px}
+.eps h2{margin-bottom:12px}
+td .open{color:var(--ink2)}
+</style>
+</head>
+<body>
+<header class="top wrap">
+  <a class="brand" href="index.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 13h4l2.5-7 4 13 3-9 1.5 3H22"/></svg>neverhealth</a>
+  <nav><a href="index.html">Afgelopen nacht</a><a href="rhythm.html">24-uursritme</a><a href="trends.html" aria-current="page">Trends</a></nav>
+  <span class="src" id="src"></span>
+</header>
+<main id="main">
+  <section class="wrap head">
+    <div><h1 id="h1">Trends</h1><p class="sub" id="sub">Elke stip is een nacht. De band is je normale bereik op dat moment: de 28 nachten ervoor ± 2× de spreiding. Zwarte stippen vielen erbuiten, in de ongunstige richting.</p></div>
+    <div class="figs" id="figs"></div>
+  </section>
+  <section class="wrap">
+    <div class="fig multi" id="multi"><svg role="img" aria-label="HRV, hartslag, slaapduur, sleep score en stappen per dag"></svg><div class="tip" id="tip"></div></div>
+  </section>
+  <section class="wrap eps">
+    <h2>Opvallende periodes</h2>
+    <p class="note">Een periode telt als één waarde 3× de spreiding afwijkt, of twee tegelijk 2×. Bij puur toeval gebeurt dat zo'n zes keer per jaar.</p>
+    <div class="scroll"><table class="stack"><thead><tr><th>Periode</th><th>Nachten</th><th>Wat viel op</th><th>Wat er was</th></tr></thead><tbody id="rows"></tbody></table></div>
+  </section>
+  <p class="wrap foot">Nachtwaarden horen bij de datum waarop je wakker werd. Stappen hebben geen baseline: die tellen niet mee voor opvallende dagen.</p>
+</main>
+<script src="data.js"></script>
+<script src="nh.js"></script>
+<script>
+{
+const { D, esc } = nh;
+const main = document.getElementById('main');
+if (!D) nh.missing(main); else start();
+
+function start() {
+  nh.header();
+  const $ = id => document.getElementById(id);
+  // Show at least four weeks, so the first nights start at the right edge and the chart fills up to the left.
+  const MIN_DAYS = 28, pad = D.daily.length ? Math.max(0, MIN_DAYS - D.daily.length) : 0;
+  const days = [...Array.from({ length: pad }, (_, i) => ({ date: nh.addDays(D.daily[0].date, i - pad) })), ...D.daily];
+  const n = days.length, k = D.threshold, short = { day: 'numeric', month: 'short' };
+  const LANES = [
+    { m: 'night_hrv', name: 'HRV', c: 'var(--hrv)', span: 20, get: r => r.night_hrv_rmssd_ms, fmt: v => `${nh.num(v)} ms` },
+    { m: 'night_hr', name: "Hartslag 's nachts", c: 'var(--heart)', span: 10, get: r => r.night_hr_avg, fmt: v => `${nh.num(v)} bpm` },
+    { m: 'sleep_duration', name: 'Slaapduur', c: 'var(--sleep)', span: 2, get: r => (r.sleep_s == null ? null : r.sleep_s / 3600), fmt: v => nh.dur(v * 3600), tick: v => `${nh.num(v)} u` },
+    { m: 'sleep_score', name: 'Sleep score', c: 'var(--sleep)', span: 20, get: r => r.sleep_score, fmt: v => nh.num(v) },
+    { m: null, name: 'Stappen', c: 'var(--ink2)', span: 0, get: r => r.steps, fmt: v => nh.num(v), bars: true, tick: v => (v >= 1000 ? `${nh.num(v / 1000)}k` : nh.num(v)) },
+  ];
+  const fig = $('multi'), svg = fig.querySelector('svg'), tipEl = $('tip');
+  let geo = null;
+
+  // headline: compare the first and the last four weeks of HRV
+  const hrv = days.map(r => r.night_hrv_rmssd_ms).filter(v => v != null);
+  if (hrv.length >= 21) {
+    const w = Math.min(28, Math.floor(hrv.length / 2)), a = nh.median(hrv.slice(0, w)), b = nh.median(hrv.slice(-w)), weeks = Math.round(D.daily.length / 7);
+    $('h1').textContent = Math.abs(b - a) < 2 ? `HRV stabiel rond ${nh.num(b)} ms in ${weeks} weken` : `HRV ${b > a ? 'steeg' : 'daalde'} van ${nh.num(a)} naar ${nh.num(b)} ms in ${weeks} weken`;
+  } else $('h1').textContent = hrv.length ? `Nog maar ${hrv.length} ${hrv.length === 1 ? 'nacht' : 'nachten'}: trends worden zinvol na een paar weken` : 'Nog geen nachten: trends worden zinvol na een paar weken';
+  const open = D.episodes.filter(e => !e.notes.length).length;
+  $('figs').innerHTML = [['Nachten', nh.num(days.filter(r => r.sleep_s).length), ''], ['Slaap, mediaan', nh.dur(nh.median(days.map(r => r.sleep_s)) || 0).replace(' min', ''), ''], ['Opvallend', nh.num(D.episodes.length), open ? `${open} zonder notitie` : '']]
+    .map(([l, v, i]) => `<div><span>${l}</span><b>${v}</b><i>${i || '&nbsp;'}</i></div>`).join('');
+
+  function layout() {
+    const W = fig.clientWidth, ph = W < 600 ? 72 : 96, head = 24, gap = 18, T = 30, B = 30, L = 8, R = 46;
+    const lanes = LANES.map((ln, i) => { const top = T + i * (head + ph + gap); return { ...ln, top, y0: top + head, y1: top + head + ph }; });
+    const H = lanes.at(-1).y1 + B;
+    fig.style.height = `${H}px`;
+    return { W, H, L, R, T, lanes, x0: L, x1: W - R };
+  }
+  const xOf = (g, i) => g.x0 + (i + 0.5) / n * (g.x1 - g.x0);
+  function nice(lo, hi) {
+    const span = hi - lo || 1, step = [1, 2, 2.5, 5, 10].map(s => s * 10 ** Math.floor(Math.log10(span / 2))).find(s => span / s <= 3);
+    return [Math.floor(lo / step) * step, Math.ceil(hi / step) * step, step];
+  }
+  function lane(g, ln) {
+    const vals = days.map(ln.get), bs = days.map(r => (ln.m ? nh.base[r.date]?.[ln.m] : null)), ok = b => b && b.n >= D.min_baseline_days && b.b != null;
+    const all = vals.filter(v => v != null).concat(bs.filter(ok).flatMap(b => [b.b - k * b.s, b.b + k * b.s]));
+    if (!all.length) return `<text class="ln" x="${g.x0}" y="${ln.top + 15}">${ln.name}</text><text x="${g.x0}" y="${(ln.y0 + ln.y1) / 2}">geen metingen</text>`;
+    let [lo, hi] = ln.bars ? [0, Math.max(...all)] : [Math.min(...all), Math.max(...all)];
+    if (hi - lo < ln.span) [lo, hi] = [(lo + hi - ln.span) / 2, (lo + hi + ln.span) / 2]; // few nights: keep a readable scale
+    const [nlo, nhi, step] = nice(lo, hi);
+    const y = v => ln.y1 - (v - nlo) / (nhi - nlo) * (ln.y1 - ln.y0);
+    let out = '';
+    for (let t = nlo; t <= nhi + step / 2; t += step) out += `<line x1="${g.x0}" x2="${g.x1}" y1="${y(t)}" y2="${y(t)}" stroke="var(--grid2)" stroke-width="${t === nlo ? 1 : 0.6}"/><text x="${g.x1 + 8}" y="${y(t) + 4}">${(ln.tick || nh.num)(t)}</text>`;
+    if (ln.bars) {
+      const bw = Math.max(1, Math.min(14, (g.x1 - g.x0) / n * 0.62));
+      vals.forEach((v, i) => { if (v) out += `<rect x="${xOf(g, i) - bw / 2}" y="${y(v)}" width="${bw}" height="${ln.y1 - y(v)}" rx="1" fill="${ln.c}" fill-opacity=".55"/>`; });
+    } else {
+      let band = '', mid = '', up = [], dn = [];
+      const flush = () => { if (up.length > 1) band += `M${up.join('L')}L${dn.reverse().join('L')}Z`; up = []; dn = []; };
+      bs.forEach((b, i) => {
+        if (!ok(b)) { flush(); mid += ' '; return; }
+        up.push(`${xOf(g, i).toFixed(1)},${y(b.b + k * b.s).toFixed(1)}`); dn.push(`${xOf(g, i).toFixed(1)},${y(b.b - k * b.s).toFixed(1)}`);
+        mid += `${!mid || mid.endsWith(' ') ? 'M' : 'L'}${xOf(g, i).toFixed(1)},${y(b.b).toFixed(1)}`;
+      });
+      flush();
+      let line = '';
+      vals.forEach((v, i) => { line += v == null ? ' ' : `${!line || line.endsWith(' ') ? 'M' : 'L'}${xOf(g, i).toFixed(1)},${y(v).toFixed(1)}`; });
+      out += `<path d="${band}" fill="var(--ink)" fill-opacity=".07"/><path d="${mid}" fill="none" stroke="var(--ink2)" stroke-width="1" stroke-dasharray="3 3"/>`;
+      out += `<path d="${line}" fill="none" stroke="${ln.c}" stroke-width="1.5" stroke-linejoin="round" stroke-opacity=".8"/>`;
+      vals.forEach((v, i) => {
+        if (v == null) return;
+        const b = bs[i], flagged = ok(b) && D.metrics[ln.m].direction * (v - b.b) / b.s >= k;
+        out += flagged ? `<circle cx="${xOf(g, i)}" cy="${y(v)}" r="4.5" fill="var(--ink)" stroke="var(--bg)" stroke-width="2"/>` : `<circle cx="${xOf(g, i)}" cy="${y(v)}" r="2.4" fill="${ln.c}"/>`;
+      });
+    }
+    const last = vals.findLast(v => v != null);
+    out += `<text class="ln" x="${g.x0}" y="${ln.top + 15}">${ln.name}</text><text class="lv" x="${g.x1}" y="${ln.top + 15}" text-anchor="end">${last == null ? '' : esc(ln.fmt(last))}</text>`;
+    return out;
+  }
+  function draw() {
+    const g = geo = layout(), idx = Object.fromEntries(days.map((r, i) => [r.date, i]));
+    let out = '';
+    // flagged periods as columns through every lane
+    for (const e of D.episodes) {
+      const a = idx[e.start], b = idx[e.end];
+      if (a == null || b == null) continue;
+      const x = xOf(g, a) - (g.x1 - g.x0) / n / 2, w = xOf(g, b) - xOf(g, a) + (g.x1 - g.x0) / n;
+      out += `<rect x="${x}" y="${g.T - 8}" width="${w}" height="${g.lanes.at(-1).y1 - g.T + 8}" fill="var(--heart)" fill-opacity=".07"/>`;
+      out += `<text class="ep" x="${x + w / 2}" y="${g.T - 14}" text-anchor="middle">${e.notes.length ? esc(e.notes[0].replace(/#\S+/g, '').trim().slice(0, 18) || 'notitie') : '?'}</text>`;
+    }
+    out += g.lanes.map(ln => lane(g, ln)).join('');
+    // months and Mondays on the shared time axis
+    const yb = g.lanes.at(-1).y1;
+    days.forEach((r, i) => {
+      const d = nh.pd(r.date);
+      if (d.getDate() === 1) out += `<line x1="${xOf(g, i)}" x2="${xOf(g, i)}" y1="${g.T - 8}" y2="${yb + 6}" stroke="var(--grid2)"/><text x="${xOf(g, i) + 4}" y="${yb + 22}">${d.toLocaleDateString('nl-NL', { month: 'long' })}</text>`;
+      else if (d.getDay() === 1) out += `<line x1="${xOf(g, i)}" x2="${xOf(g, i)}" y1="${yb}" y2="${yb + 5}" stroke="var(--ink2)"/>`;
+    });
+    out += `<line id="cross" x1="-10" x2="-10" y1="${g.T - 8}" y2="${yb}" stroke="var(--ink)" stroke-width="1"/>`;
+    svg.setAttribute('viewBox', `0 0 ${g.W} ${g.H}`);
+    svg.innerHTML = out;
+  }
+  let lastW = 0;
+  const ro = new ResizeObserver(() => { if (fig.clientWidth !== lastW) { lastW = fig.clientWidth; draw(); } });
+  ro.observe(fig);
+
+  fig.addEventListener('pointermove', e => {
+    const r = fig.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, g = geo;
+    if (!g || x < g.x0 || x > g.x1) return leave();
+    const i = Math.max(0, Math.min(n - 1, Math.floor((x - g.x0) / (g.x1 - g.x0) * n))), d = days[i];
+    const c = svg.getElementById ? svg.querySelector('#cross') : null;
+    if (c) { c.setAttribute('x1', xOf(g, i)); c.setAttribute('x2', xOf(g, i)); }
+    nh.tip(tipEl, fig, x, y, `<b>${nh.day(d.date, { weekday: 'short', day: 'numeric', month: 'long' })}</b>` +
+      LANES.map(ln => { const v = ln.get(d); return `<br><span class="k" style="background:${ln.c}"></span>${ln.name}: ${v == null ? '–' : esc(ln.fmt(v))}`; }).join('') +
+      (d.note ? `<br>“${esc(d.note)}”` : ''));
+  });
+  const leave = () => { const c = svg.querySelector('#cross'); if (c) { c.setAttribute('x1', -10); c.setAttribute('x2', -10); } nh.tip(tipEl, fig, 0, 0, null); };
+  fig.addEventListener('pointerleave', leave);
+
+  $('rows').innerHTML = D.episodes.slice().reverse().map(e => {
+    const nn = Math.round((nh.pd(e.end) - nh.pd(e.start)) / 864e5) + 1;
+    const span = e.start === e.end ? nh.day(e.start) : `${nh.day(e.start, short)} – ${nh.day(e.end, short)}`;
+    const what = e.flags.map(([m, v, b]) => `${esc(nh.label[m])} ${esc(nh.fmtMetric(m, v))} <span class="open">(normaal ${esc(nh.fmtMetric(m, b))})</span>`).join('<br>');
+    return `<tr><td class="n" data-l="Periode">${esc(span)}</td><td data-l="Nachten">${nn}</td><td data-l="Wat viel op"><span>${what}</span></td><td data-l="Wat er was">${e.notes.length ? esc(e.notes.join(' · ')) : '<span class="open">nog niet ingevuld</span>'}</td></tr>`;
+  }).join('') || '<tr><td colspan="4" class="open">Nog niets opvallends. Na 14 nachten wordt elke nacht met je eigen normaal vergeleken.</td></tr>';
+}
+}
+</script>
+</body>
+</html>

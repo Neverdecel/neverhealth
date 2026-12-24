@@ -1,0 +1,55 @@
+# Secrets: Polar client credentials, bucket tokens, the access token and the storage key
+.env
+.env.*
+!.env.example
+.secrets/
+*.key
+*.pem
+*.p12
+
+# Private notes and status of the maintainer
+private/
+
+# Android: signing files, and builds that hold the phone token
+*.jks
+*.keystore
+keystore.properties
+*.apk
+*.aab
+local.properties
+neverhealth-config.json
+
+# Personal health data (raw API responses, FIT files, DuckDB)
+data/
+data-demo/
+*.duckdb
+*.duckdb.*
+*.sqlite
+*.sqlite3
+*.db
+*.fit
+*.gpx
+*.tcx
+*.csv
+*.parquet
+*.tar
+*.nh
+!tests/fixtures/**
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# marimo
+__marimo__/
+
+# Claude Code: personal settings (the project skill in .claude/skills is shared)
+.claude/settings.local.json
+
+# Local UI mockups: data snapshot exported from DuckDB (may hold personal data)
+ui/mockups/data.js
+
+# Local reference material: never commit
+*-apk/

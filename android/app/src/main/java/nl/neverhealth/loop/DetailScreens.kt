@@ -1,0 +1,751 @@
+package nl.neverhealth.loop
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.time.Duration
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
+
+/**
+ * The detail screens behind the three dials and the Energy card (design canvas, artboards Sleep, Readiness and
+ * Load). Each screen shows the word of its score with the reason, the parts or inputs of the score, as
+ * docs/scores.md calculates them, and the last 30 days.
+ */
+
+private val EN = Locale.UK
+private val DAY = DateTimeFormatter.ofPattern("EEE d MMM", EN)
+private val SHORT = DateTimeFormatter.ofPattern("d MMM", EN)
+private val HHMM = DateTimeFormatter.ofPattern("HH:mm")
+
+private object St {
+    val wake = Color(0xFFD9CFCB)
+    val rem = Color(0xFFC3CAFF)
+    val light = Color(0xFF8C9BFF)
+    val deep = Color(0xFF4F5BD5)
+}
+
+/** Heart rate zones on the heart rate reserve (Karvonen), as the training mode: 50, 60, 70, 80 and 90 %. */
+val ZONE_COLORS = listOf(Color(0xFF9A8F8C), Color(0xFFE8C15F), Color(0xFFFF9A4D), Color(0xFFFF6B57), Color(0xFFFF3D6B))
+
+data class SleepPart(val name: String, val weight: Double, val score: Double?, val text: String)
+
+data class InputView(
+    val name: String,
+    val weight: Double,
+    /** In the units of the screen (HRV in ms, skin temperature as the difference with the normal value). */
+    val value: Double?,
+    val low: Double?,
+    val high: Double?,
+    val text: String,
+    val points: Double?,
+)
+
+data class ZoneTime(val name: String, val fromBpm: Int, val minutes: Double, val color: Color)
+
+data class TrainingView(val training: Training, val points: Int)
+
+/** Everything the three detail screens show for one date. */
+data class Detail(
+    val date: LocalDate,
+    val row: ScoreRow?,
+    /** The 30 dates up to [date], oldest first, with their rows. */
+    val days: List<Pair<LocalDate, ScoreRow?>>,
+    val night: Night?,
+    val sleepParts: List<SleepPart>,
+    val inputs: List<InputView>,
+    val nightHrBand: Pair<Double, Double>?,
+    val loadCurve: List<Pair<LocalDateTime, Int>>,
+    val zones: List<ZoneTime>,
+    val trainings: List<TrainingView>,
+    val steps: Int?,
+    val activeS: Long?,
+    /** Energy of the date; for today until 23:59, for the screen to take the current minute. */
+    val energy: Energy.Result? = null,
+) {
+    companion object {
+        /** Reads the local copy and the score rows; call off the main thread. */
+        fun load(store: LocalStore, scores: ScoreStore, date: LocalDate, ftu: Ftu?, today: LocalDate = LocalDate.now()): Detail {
+            val rows = scores.all()
+            val row = rows[date]
+            val nights = (0..Scores.WINDOW_DAYS).mapNotNull { Days.night(store, date.minusDays(it), withHr = it == 0L) }.associateBy { it.date }
+            val night = nights[date]
+            val ins = nights.mapValues { Scores.nightIn(it.value) }
+            val hist = Scores.window(ins, date)
+            val dayData = Days.today(store, date)
+
+            val sleepParts = night?.let { sleepParts(ins.getValue(date), hist, row) }.orEmpty()
+            val (inputs, band) = night?.let { readinessInputs(ins.getValue(date), hist) } ?: (emptyList<InputView>() to null)
+
+            // As the Today screen: the rest heart rate and raised limit of the score row, thus no second read of 28 days
+            // of heart rate. The result also holds the effort of each MET sample for the Load curve.
+            val energy = runCatching {
+                Energy.day(date, Energy.inputs(store), row?.hrMax, until = if (date == today) date.atTime(23, 59) else null,
+                    restHr = row?.restDayHr, raisedLimit = row?.hrRaisedLimit, vo2max = ScoreRows.vo2max(ftu))
+            }.getOrNull()
+            val eff = energy?.efforts.orEmpty()
+            fun loadOf(a: Double) = Scores.roundHalfUp(100 * a / Energy.LOAD_FULL_MET_H).coerceIn(0, 100)
+            fun above(f: Energy.Effort) = maxOf(0.0, f.e - 1) * f.dt / 3600
+
+            // Load through the day (docs/scores.md, Load): the activity above rest so far, one point each 5 minutes.
+            var curve = emptyList<Pair<LocalDateTime, Int>>()
+            if (eff.isNotEmpty()) {
+                val pts = mutableListOf(date.atStartOfDay() to 0)
+                var a = 0.0
+                eff.forEachIndexed { i, f ->
+                    a += above(f)
+                    if (i % 10 == 9 || i == eff.lastIndex) pts.add(f.ts.plusSeconds(f.dt.roundToLong()) to loadOf(a))
+                }
+                curve = pts
+            }
+            val trainings = dayData?.trainings.orEmpty().map { t ->
+                TrainingView(t, loadOf(eff.filter { !it.ts.isBefore(t.start) && it.ts.isBefore(t.end) }.sumOf(::above)))
+            }
+            var zones = emptyList<ZoneTime>()
+            val rest = row?.hrRest
+            val max = row?.hrMax
+            if (rest != null && max != null && dayData != null) {
+                val phys = Scores.Physical(rest, max, ftu?.sex == "FEMALE")
+                val steps = Scores.trimpSteps(Scores.daySamples(Days.hr247(store, date), dayData.trainings), date, phys)
+                zones = (0 until 5).map { z ->
+                    val lo = 0.5 + z * 0.1
+                    val minutes = steps.filter { it.hrr >= lo && (z == 4 || it.hrr < lo + 0.1) }.sumOf { it.minutes }
+                    ZoneTime("Z${z + 1}", (rest + lo * (max - rest)).roundToInt(), minutes, ZONE_COLORS[z])
+                }
+            }
+            val days = (29 downTo 0).map { date.minusDays(it.toLong()) }.map { it to rows[it] }
+            return Detail(date, row, days, night, sleepParts, inputs, band, curve, zones, trainings, dayData?.steps, dayData?.activeS, energy)
+        }
+
+        private fun sleepParts(n: Scores.NightIn, hist: List<Scores.NightIn>, row: ScoreRow?): List<SleepPart> {
+            val s = Scores.sleep(n, hist)
+            val a = n.asleepS ?: 0.0
+            val mid = n.midpointMin
+            val nMid = Scores.normal(hist.map { it.midpointMin }, 0.0)
+            val shift = if (mid != null && nMid != null) (mid - nMid.median).roundToInt() else null
+            return listOf(
+                SleepPart("Duration", 0.45, row?.sleepDuration ?: s.duration, "${hm(a.toLong())} of ${hm((s.needS ?: 0.0).toLong())}"),
+                SleepPart("Continuity", 0.20, row?.sleepContinuity ?: s.continuity, n.awakeS?.let { "${(it / 60).roundToInt()} min awake" } ?: "–"),
+                SleepPart("Restoration", 0.20, row?.sleepRestoration ?: s.restoration,
+                    if (n.deepS != null && n.remS != null && a > 0) "${((n.deepS + n.remS) / a * 100).roundToInt()} % deep + REM" else "–"),
+                SleepPart("Regularity", 0.15, row?.sleepRegularity ?: s.regularity, when {
+                    shift == null -> "after 14 nights"
+                    abs(shift) < 5 -> "on time"
+                    shift < 0 -> "${-shift} min earlier"
+                    else -> "$shift min later"
+                }),
+                // Method version 5: the settle time of the night heart rate (docs/scores.md, "The settle time").
+                SleepPart("Settle", 0.20, row?.sleepSettle ?: s.settle,
+                    (row?.settleMin ?: n.settleMin)?.let { "calm after ${hm((it * 60).toLong())}" } ?: "–"),
+            )
+        }
+
+        /** The four inputs in the units of the screen, and the normal band of the night heart rate. */
+        private fun readinessInputs(n: Scores.NightIn, hist: List<Scores.NightIn>): Pair<List<InputView>, Pair<Double, Double>?> {
+            val result = Scores.readiness(n, hist)
+            val points = result.inputs.associate { it.name to it.points }
+            var band: Pair<Double, Double>? = null
+            val views = Scores.READINESS_INPUTS.map { inp ->
+                val v = inp.get(n)
+                // An early score (docs/scores.md, "Early Readiness") has a normal only for HRV and RHR.
+                val variation = Scores.EARLY_VARIATION[inp.name]
+                val b = when {
+                    !result.early -> Scores.normal(hist.map(inp.get), inp.floor)
+                    variation != null -> Scores.earlyNormal(hist.map(inp.get), inp.floor, variation)
+                    else -> null
+                }
+                when (inp.name) {
+                    "hrv" -> InputView("HRV", inp.weight, v?.let(::exp), b?.low?.let(::exp), b?.high?.let(::exp), v?.let { "${exp(it).roundToInt()} ms" } ?: "–", points["hrv"])
+                    "rhr" -> {
+                        band = b?.let { it.low to it.high }
+                        InputView("RHR", inp.weight, v, b?.low, b?.high, v?.let { "${it.roundToInt()} bpm" } ?: "–", points["rhr"])
+                    }
+                    // Skin temperature: the difference with the normal value, when there is one.
+                    "skin" -> InputView("SKIN", inp.weight, v?.let { it - (b?.median ?: 0.0) }, b?.let { it.low - it.median }, b?.let { it.high - it.median },
+                        v?.let { if (b != null) "${signed(it - b.median)} °C" else String.format(EN, "%.1f °C", it) } ?: "–", points["skin"])
+                    else -> InputView("RESP", inp.weight, v, b?.low, b?.high, v?.let { String.format(EN, "%.1f /min", it) } ?: "–", points["resp"])
+                }
+            }
+            return views to band
+        }
+    }
+}
+
+// ── The screens ─────────────────────────────────────────────────────────────
+
+/** [now]: the current time; for today the screens show the Energy of this minute and the Load "so far". */
+@Composable
+fun DetailScreen(score: Score, detail: Detail?, now: LocalDateTime? = null, onBack: () -> Unit) {
+    Column(Modifier.fillMaxSize().background(Dk.bg).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        DetailHeader(score, detail?.date, onBack)
+        if (detail == null) return@Column
+        val today = now?.toLocalDate() == detail.date
+        when (score) {
+            Score.SLEEP -> SleepDetail(detail)
+            Score.READINESS -> ReadinessDetail(detail)
+            Score.LOAD -> LoadDetail(detail, today)
+            Score.ENERGY -> EnergyDetail(detail, now?.takeIf { today })
+        }
+        TrendCard(score, detail)
+    }
+}
+
+@Composable
+private fun DetailHeader(score: Score, date: LocalDate?, onBack: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 20.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Back to today") { onBack() }
+                .semantics { contentDescription = "Back to today" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.size(24.dp)) {
+                val p = Path().apply { moveTo(size.width * 0.62f, size.height * 0.21f); lineTo(size.width * 0.33f, size.height * 0.5f); lineTo(size.width * 0.62f, size.height * 0.79f) }
+                drawPath(p, Dk.ink, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+        }
+        Text(score.label, style = figure, fontSize = 22.sp, color = score.color, modifier = Modifier.padding(start = 4.dp).weight(1f))
+        if (date != null) Text(date.format(DAY), fontSize = 12.sp, color = Dk.ink2)
+    }
+}
+
+/** The big dial with two figures next to it. */
+@Composable
+private fun Top(score: Score, row: ScoreRow?, figures: List<Pair<String, String>>, dial: @Composable () -> Unit = { Dial(score, row, 150, null, label = false) }) {
+    Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 10.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        dial()
+        Column(Modifier.padding(start = 26.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            figures.forEachIndexed { i, (value, label) ->
+                Column {
+                    Text(value, style = figure, fontSize = if (i == 0) 32.sp else 18.sp, color = Dk.ink)
+                    Kicker(label, Modifier.padding(top = 5.dp))
+                }
+            }
+        }
+    }
+}
+
+/** The word of the score and one sentence with the reason (docs/scores.md, "Words on the screen"). */
+@Composable
+private fun Verdict(word: Reading.Word?, text: String?) {
+    if (word == null && text == null) return
+    Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 6.dp, bottom = 2.dp)) {
+        word?.let { Text(it.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = if (it.warn) Dk.amber else Dk.ink) }
+        text?.let { Text(it, fontSize = 13.sp, lineHeight = 18.sp, color = Dk.ink2, modifier = Modifier.padding(top = 3.dp)) }
+    }
+}
+
+@Composable
+private fun Kicker(text: String, modifier: Modifier = Modifier) =
+    Text(text.uppercase(EN), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = Dk.ink2, modifier = modifier)
+
+// ── Sleep ───────────────────────────────────────────────────────────────────
+
+@Composable
+private fun SleepDetail(d: Detail) {
+    val n = d.night
+    Top(Score.SLEEP, d.row, listOf(
+        (n?.let { hm(it.sleepS) } ?: "–") to "Asleep",
+        (n?.let { "${it.start.format(HHMM)}–${it.end.format(HHMM)}" } ?: "–") to "In bed",
+    ))
+    val word = Reading.sleep(d.row)
+    // The part that the word names, with its value: "Duration: 6:10 of 7:20."
+    val part = d.sleepParts.getOrNull(Reading.SLEEP_PARTS.map { it.first }.indexOf(word?.text))
+    Verdict(word, part?.let { "${it.name}: ${it.text}." })
+    if (n == null) {
+        Note("No sleep from the Loop for this night.")
+        return
+    }
+    Card {
+        Hypnogram(n)
+        val parts = listOf(n.deepS to St.deep, n.remS to St.rem, n.lightS to St.light, n.wakeS to St.wake).filter { it.first > 0 }
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp).height(8.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            for ((s, c) in parts) Box(Modifier.weight(s.toFloat()).fillMaxSize().clip(RoundedCornerShape(4.dp)).background(c))
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+            for ((s, c, name) in listOf(Triple(n.deepS, St.deep, "Deep"), Triple(n.remS, St.rem, "REM"), Triple(n.lightS, St.light, "Light"), Triple(n.wakeS, St.wake, "Awake"))) {
+                Column(Modifier.weight(1f)) {
+                    Text(hm(s), style = figure, fontSize = 16.sp, color = Dk.ink)
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+                        Box(Modifier.size(7.dp).clip(RoundedCornerShape(2.dp)).background(c))
+                        Kicker(name, Modifier.padding(start = 5.dp))
+                    }
+                }
+            }
+        }
+    }
+    Card {
+        Kicker("How the score is made", Modifier.padding(bottom = 6.dp))
+        for (p in d.sleepParts) PartRow(p)
+        d.row?.sleep?.let { Formula("Each part counts with its weight. Sleep = $it.") }
+    }
+}
+
+@Composable
+private fun Hypnogram(n: Night) {
+    val tm = rememberTextMeasurer()
+    Canvas(Modifier.fillMaxWidth().height(106.dp).semantics { contentDescription = "Sleep stages through the night" }) {
+        val left = 44.dp.toPx()
+        val rowH = 22.dp.toPx()
+        val label = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.7.sp, color = Dk.ink2)
+        listOf("AWAKE", "REM", "LIGHT", "DEEP").forEachIndexed { i, s -> drawText(tm, s, Offset(0f, i * rowH + 4.dp.toPx()), label) }
+        val total = Duration.between(n.start, n.end).seconds.toFloat().coerceAtLeast(1f)
+        fun x(t: LocalDateTime) = left + Duration.between(n.start, t).seconds / total * (size.width - left)
+        for (span in n.stages) {
+            val (row, c) = when (span.value) {
+                Stage.WAKE -> 0 to St.wake
+                Stage.REM -> 1 to St.rem
+                Stage.LIGHT -> 2 to St.light
+                Stage.DEEP -> 3 to St.deep
+                Stage.UNKNOWN -> continue
+            }
+            val x0 = x(span.start)
+            drawRoundRect(c, Offset(x0, row * rowH + 2.dp.toPx()), Size(maxOf(x(span.end) - x0, 1.5f), rowH - 6.dp.toPx()), CornerRadius(3.dp.toPx()))
+        }
+        // A label at each second whole hour.
+        var t = n.start.withMinute(0).withSecond(0).withNano(0).plusHours(1)
+        if (t.hour % 2 == 0) t = t.plusHours(1)
+        while (t.isBefore(n.end)) {
+            val l = tm.measure(t.format(HHMM), TextStyle(fontSize = 9.sp, color = Dk.ink2))
+            drawText(l, topLeft = Offset((x(t) - l.size.width / 2).coerceIn(left, size.width - l.size.width), size.height - l.size.height))
+            t = t.plusHours(2)
+        }
+    }
+}
+
+@Composable
+private fun PartRow(p: SleepPart) {
+    val desc = "${p.name}, weight ${(p.weight * 100).roundToInt()} percent: ${p.text}" + (p.score?.let { ", ${it.roundToInt()} of 100" } ?: "")
+    Row(Modifier.fillMaxWidth().height(50.dp).semantics(mergeDescendants = true) { contentDescription = desc }, verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.width(112.dp)) {
+            Text(p.name.uppercase(EN), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = Dk.label)
+            Text(p.text, fontSize = 11.sp, color = Dk.ink2, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+        }
+        Canvas(Modifier.weight(1f).height(6.dp)) {
+            drawRoundRect(Dk.track, cornerRadius = CornerRadius(size.height / 2))
+            p.score?.let { drawRoundRect(Dk.sleep, size = Size(size.width * (it / 100).toFloat(), size.height), cornerRadius = CornerRadius(size.height / 2)) }
+        }
+        Text(p.score?.roundToInt()?.toString() ?: "–", style = figure, fontSize = 15.sp, color = Dk.ink, textAlign = TextAlign.End, modifier = Modifier.width(40.dp))
+        Text("${(p.weight * 100).roundToInt()}%", fontSize = 10.sp, color = Dk.ink2, textAlign = TextAlign.End, modifier = Modifier.width(34.dp))
+    }
+}
+
+@Composable
+private fun Formula(text: String) = Text(text, fontSize = 11.sp, lineHeight = 16.sp, color = Dk.ink2, modifier = Modifier.padding(top = 8.dp))
+
+// ── Readiness ───────────────────────────────────────────────────────────────
+
+@Composable
+private fun ReadinessDetail(d: Detail) {
+    val hrv = d.inputs.firstOrNull { it.name == "HRV" }
+    val rhr = d.inputs.firstOrNull { it.name == "RHR" }
+    Top(Score.READINESS, d.row, listOf((hrv?.text ?: "–") to "HRV", (rhr?.text ?: "–") to "RHR"))
+    val word = Reading.readiness(d.row)
+    if (word != null) Verdict(word, readinessReason(d.inputs))
+    val n = d.night
+    if (n == null) {
+        Note("No night from the Loop for this date.")
+        return
+    }
+    if (n.hr.size > 1) {
+        Card {
+            Kicker("Heart rate overnight", Modifier.padding(bottom = 8.dp))
+            NightHr(n, d.nightHrBand)
+        }
+    }
+    Card {
+        Kicker("Inputs", Modifier.padding(bottom = 4.dp))
+        for (inp in d.inputs) InputRow(inp)
+        val row = d.row
+        val nights = row?.readinessNights ?: 0
+        Formula(when {
+            row?.readiness != null && row.readinessR != null ->
+                (if (row.readinessEarly == true) "Early score: fewer than ${Scores.MIN_DAYS} nights. Only HRV and RHR count, and each spread is at least " +
+                    "the published night-to-night variation. " else "") +
+                    "Each input gives points: its distance from your normal, in spreads. R is the weighted mean: ${signed(row.readinessR)}. " +
+                    "Readiness = 50 + 20 × R = ${row.readiness}."
+            n.hrvMs == null -> "The Loop gave no HRV for this night. HRV is the required input."
+            else -> "Readiness needs ${Scores.EARLY_MIN_NIGHTS} earlier nights with HRV for a first, early score. $nights so far."
+        })
+    }
+}
+
+/** The inputs that are half a spread or more from the normal, in words; the same limit as the amber points. */
+internal fun readinessReason(inputs: List<InputView>): String {
+    val notes = inputs.mapNotNull { inp ->
+        val p = inp.points ?: return@mapNotNull null
+        if (abs(p) < 0.5) return@mapNotNull null
+        when (inp.name) {
+            "HRV" -> if (p < 0) "HRV lower" else "HRV higher"
+            "RHR" -> if (p < 0) "resting heart rate higher" else "resting heart rate lower"
+            // Skin temperature and breathing rate: only a rise gives points.
+            "SKIN" -> "skin temperature higher"
+            else -> "breathing faster"
+        }
+    }
+    return if (notes.isEmpty()) "All inputs are close to your normal." else "Against your normal: ${notes.joinToString(", ")}."
+}
+
+@Composable
+private fun NightHr(n: Night, band: Pair<Double, Double>?) {
+    val tm = rememberTextMeasurer()
+    val from = n.start.minusMinutes(30)
+    val to = n.end.plusMinutes(30)
+    Canvas(Modifier.fillMaxWidth().height(96.dp).semantics { contentDescription = "Heart rate through the night against your normal band" }) {
+        val axis = 14.dp.toPx()
+        val h = size.height - axis
+        val values = n.hr.map { it.bpm.toDouble() } + listOfNotNull(band?.first, band?.second)
+        val lo = values.min() - 4
+        val hi = values.max() + 4
+        fun y(v: Double) = (h - (v - lo) / (hi - lo) * h).toFloat()
+        val total = Duration.between(from, to).seconds.toFloat()
+        fun x(t: LocalDateTime) = Duration.between(from, t).seconds / total * size.width
+        band?.let { (a, b) -> drawRoundRect(Dk.ink.copy(alpha = 0.10f), Offset(0f, y(b)), Size(size.width, y(a) - y(b)), CornerRadius(4.dp.toPx())) }
+        for (run in Days.runs(n.hr)) {
+            if (run.size < 2) continue
+            val p = Path()
+            run.forEachIndexed { i, pt -> if (i == 0) p.moveTo(x(pt.ts), y(pt.bpm.toDouble())) else p.lineTo(x(pt.ts), y(pt.bpm.toDouble())) }
+            drawPath(p, Dk.ready, style = Stroke(1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+        timeLabels(tm, from, to, x = ::x)
+    }
+}
+
+private fun DrawScope.timeLabels(tm: TextMeasurer, from: LocalDateTime, to: LocalDateTime, step: Long = 2, x: (LocalDateTime) -> Float) {
+    var t = from.withMinute(0).withSecond(0).withNano(0).plusHours(1)
+    if (step == 2L && t.hour % 2 == 0) t = t.plusHours(1)
+    while (t.isBefore(to)) {
+        val l = tm.measure(t.format(HHMM), TextStyle(fontSize = 9.sp, color = Dk.ink2))
+        drawText(l, topLeft = Offset((x(t) - l.size.width / 2).coerceIn(0f, size.width - l.size.width), size.height - l.size.height))
+        t = t.plusHours(step)
+    }
+}
+
+@Composable
+private fun InputRow(inp: InputView) {
+    val pts = inp.points
+    val color = when {
+        pts == null -> Dk.ink2
+        pts <= -0.5 -> Dk.amber
+        pts >= 0.5 -> Dk.ready
+        else -> Dk.ink
+    }
+    val desc = "${inp.name} ${inp.text}, weight ${(inp.weight * 100).roundToInt()} percent" +
+        (pts?.let { ", ${signed(it)} points" } ?: ", no normal yet")
+    Row(Modifier.fillMaxWidth().height(50.dp).semantics(mergeDescendants = true) { contentDescription = desc }, verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.width(92.dp)) {
+            Text(inp.name, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = Dk.label)
+            Text(inp.text, fontSize = 11.sp, color = Dk.ink2, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+        }
+        Canvas(Modifier.weight(1f).height(14.dp)) { rangeBar(inp.value, inp.low, inp.high, if (pts != null && pts <= -0.5) Dk.amber else Dk.ink) }
+        Text(pts?.let { signed(it) } ?: "–", style = figure, fontSize = 15.sp, color = color, textAlign = TextAlign.End, modifier = Modifier.width(48.dp))
+        Text("${(inp.weight * 100).roundToInt()}%", fontSize = 10.sp, color = Dk.ink2, textAlign = TextAlign.End, modifier = Modifier.width(34.dp))
+    }
+}
+
+/** A horizontal track: the light band is the normal range, the dot is the value. */
+private fun DrawScope.rangeBar(value: Double?, low: Double?, high: Double?, dot: Color) {
+    val th = 6.dp.toPx()
+    val cy = size.height / 2
+    drawRoundRect(Dk.track, Offset(0f, cy - th / 2), Size(size.width, th), CornerRadius(th / 2))
+    // Without a normal range a position on the track means nothing.
+    if (value == null || low == null || high == null) return
+    val (a, b) = if (low != null && high != null) {
+        val pad = maxOf((high - low) * 0.6, 1e-6)
+        minOf(low - pad, value) to maxOf(high + pad, value)
+    } else (value - 1) to (value + 1)
+    fun x(v: Double) = ((v - a) / (b - a)).toFloat().coerceIn(0f, 1f) * size.width
+    if (low != null && high != null) drawRoundRect(Dk.ink.copy(alpha = 0.22f), Offset(x(low), cy - th / 2), Size(x(high) - x(low), th), CornerRadius(th / 2))
+    val r = 5.dp.toPx()
+    val cx = x(value).coerceIn(r, size.width - r)
+    drawCircle(Dk.card, r + 2.dp.toPx(), Offset(cx, cy))
+    drawCircle(dot, r, Offset(cx, cy))
+}
+
+// ── Load ────────────────────────────────────────────────────────────────────
+
+@Composable
+private fun LoadDetail(d: Detail, today: Boolean) {
+    Top(Score.LOAD, d.row, listOf((d.activeS?.let(::hm) ?: "–") to "Active", (d.steps?.let(::thousands) ?: "–") to "Steps"))
+    val row = d.row
+    val a = row?.activeMetH
+    if (row?.load != null && a != null) {
+        Verdict(Reading.load(row, today),
+            String.format(EN, "%.1f MET-hours above rest", a) +
+                (row.hrMetH?.let { String.format(EN, ", %.1f from a raised heart rate.", it) } ?: "."))
+    }
+    if (d.loadCurve.size < 2) {
+        Note("No activity data from the Loop for this day.")
+        return
+    }
+    Card {
+        Kicker("Through the day", Modifier.padding(bottom = 8.dp))
+        LoadCurve(d)
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            listOf("00", "06", "12", "18", "24").forEach { Text(it, fontSize = 10.sp, color = Dk.ink2) }
+        }
+    }
+    Card {
+        Kicker("Heart rate zones", Modifier.padding(bottom = 6.dp))
+        val most = d.zones.maxOfOrNull { it.minutes }?.takeIf { it > 0 } ?: 1.0
+        for (z in d.zones.reversed()) {
+            Row(Modifier.fillMaxWidth().height(24.dp).semantics(mergeDescendants = true) { contentDescription = "${z.name} from ${z.fromBpm} bpm: ${z.minutes.roundToInt()} minutes" },
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(z.name, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = z.color, modifier = Modifier.width(28.dp))
+                Text("${z.fromBpm}+", fontSize = 10.sp, color = Dk.ink2, modifier = Modifier.width(40.dp))
+                Canvas(Modifier.weight(1f).height(8.dp)) {
+                    drawRoundRect(Dk.track, cornerRadius = CornerRadius(size.height / 2))
+                    if (z.minutes >= 0.5) drawRoundRect(z.color, size = Size(maxOf(size.width * (z.minutes / most).toFloat(), size.height), size.height), cornerRadius = CornerRadius(size.height / 2))
+                }
+                Text("${z.minutes.roundToInt()} min", fontSize = 11.sp, color = Dk.ink, textAlign = TextAlign.End, modifier = Modifier.width(56.dp))
+            }
+        }
+    }
+    for (t in d.trainings) {
+        Card {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Training", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Dk.ink)
+                    Text("${t.training.start.format(HHMM)}–${t.training.end.format(HHMM)} · ${hm(t.training.durationS)}" +
+                        (t.training.hrAvg?.let { " · $it bpm" } ?: ""), fontSize = 12.sp, color = Dk.ink2, modifier = Modifier.padding(top = 2.dp))
+                }
+                Text("+${t.points}", style = figure, fontSize = 22.sp, color = Dk.load)
+            }
+        }
+    }
+    Formula(
+        "Each 30 seconds, the Loop measures your movement in MET (1 is rest). When your heart rate is above " +
+            (row?.hrRaisedLimit?.let { "${it.roundToInt()} bpm, your raised level," } ?: "your raised level,") +
+            " it counts when it shows more effort than the movement. Stress, heat or illness can be the cause. " +
+            (a?.let { String.format(EN, "Load = 100 × %.1f / 33.6 = %d. ", it, row?.load ?: 0) } ?: "Load = 100 × MET-hours above rest / 33.6. ") +
+            "33.6 MET-hours is a physical activity level of 2.4 (FAO/WHO/UNU 2004). An active day starts at 50 " +
+            "(level 1.7), a hard day at 71 (level 2.0).",
+        Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp),
+    )
+}
+
+@Composable
+private fun Formula(text: String, modifier: Modifier) = Text(text, fontSize = 11.sp, lineHeight = 16.sp, color = Dk.ink2, modifier = modifier)
+
+@Composable
+private fun LoadCurve(d: Detail) {
+    val start = d.date.atStartOfDay()
+    val low = d.row?.loadLow
+    val high = d.row?.loadHigh
+    Canvas(Modifier.fillMaxWidth().height(92.dp).semantics { contentDescription = "Load through the day" + if (low != null && high != null) ", against your normal day total" else "" }) {
+        val top = maxOf(100.0, d.loadCurve.maxOf { it.second }.toDouble())
+        fun x(t: LocalDateTime) = (Duration.between(start, t).seconds / 86400f).coerceIn(0f, 1f) * size.width
+        fun y(v: Double) = (size.height - v / top * size.height).toFloat()
+        if (low != null && high != null) drawRoundRect(Dk.ink.copy(alpha = 0.08f), Offset(0f, y(high)), Size(size.width, y(low) - y(high)), CornerRadius(4.dp.toPx()))
+        // The limits of the words: an active day from 50, a hard day from 71.
+        for (g in listOf(Reading.LOAD_ACTIVE, Reading.LOAD_HARD)) {
+            drawLine(Dk.ink.copy(alpha = 0.22f), Offset(0f, y(g.toDouble())), Offset(size.width, y(g.toDouble())), 1.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 4.dp.toPx())))
+        }
+        val line = Path()
+        d.loadCurve.forEachIndexed { i, (t, v) ->
+            if (i == 0) line.moveTo(x(t), y(v.toDouble())) else {
+                line.lineTo(x(t), y(d.loadCurve[i - 1].second.toDouble()))
+                line.lineTo(x(t), y(v.toDouble()))
+            }
+        }
+        val last = d.loadCurve.last()
+        val area = Path().apply { addPath(line); lineTo(x(last.first), size.height); lineTo(0f, size.height); close() }
+        drawPath(area, Dk.load.copy(alpha = 0.14f))
+        drawPath(line, Dk.load, style = Stroke(2.dp.toPx(), join = StrokeJoin.Round))
+    }
+}
+
+// ── Energy ──────────────────────────────────────────────────────────────────
+
+/** One part of Energy: the value, the name and what it is. */
+private data class EnergyPart(val value: String, val name: String, val text: String)
+
+@Composable
+private fun EnergyDetail(d: Detail, now: LocalDateTime?) {
+    val s = energyShown(d.energy, d.date, now)
+    Top(Score.ENERGY, d.row, listOf(
+        (s?.low?.let { "$it%" } ?: "–") to (if (s?.now == true) "Lowest so far" else "Lowest"),
+        (d.energy?.night?.end?.format(HHMM) ?: "–") to "Woke up",
+    )) {
+        Column(Modifier.size(150.dp).semantics(mergeDescendants = true) {
+            contentDescription = s?.let { "Energy ${it.value} percent, ${Reading.bars(it.value)} of 5 bars, ${it.time}" } ?: "Energy: no value"
+        }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Battery(s?.value ?: 0, 130)
+            Text(s?.let { "${it.value}%" } ?: "–", style = figure, fontSize = 36.sp, color = Dk.ink, modifier = Modifier.padding(top = 8.dp))
+        }
+    }
+    if (s == null) {
+        Note("Energy needs a night from the Loop for this date.")
+        return
+    }
+    Verdict(Reading.energy(s.value), "4 or 5 bars: plenty. 2 or 3 bars: fair. 1 bar or none: low, consider going to bed.")
+    Card {
+        Kicker("Through the day", Modifier.padding(bottom = 2.dp))
+        EnergyCurve(s, d.date, 110, guides = true, marks = Stress.marks(d.row))
+    }
+    val p = s.point
+    // The fill factor of the night of the date (docs/scores.md, "The fill factor q").
+    val q = Energy.fillFactor(d.row?.readinessR)
+    // Method version 5: before the settle point of the night heart rate, sleep fills at half speed.
+    val settle = d.energy?.night?.settle?.format(HHMM)
+    val fillText = when {
+        settle != null && q < 1 -> "Half speed until $settle, then ${Scores.roundHalfUp(q * 100)}%"
+        settle != null -> "Half speed until $settle, then full speed"
+        q < 1 -> "Last night filled it at ${Scores.roundHalfUp(q * 100)}% speed"
+        else -> "Sleep fills it, time awake empties it"
+    }
+    val parts = listOf(
+        EnergyPart(Scores.roundHalfUp(p.reservoir).toString(), "Reservoir", fillText),
+        // Without MET data or VO2max, the load is not known.
+        EnergyPart(if (d.energy?.physicalLoad == null) "–" else signedInt(-p.load), "Physical load", "Your effort since you woke up"),
+    )
+    Card {
+        Kicker("How the value is made", Modifier.padding(bottom = 4.dp))
+        for (part in parts) {
+            Row(Modifier.fillMaxWidth().height(48.dp).semantics(mergeDescendants = true) { contentDescription = "${part.name} ${part.value.replace("−", "minus ")}: ${part.text}" },
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(part.name.uppercase(EN), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = Dk.label)
+                    Text(part.text, fontSize = 11.sp, color = Dk.ink2, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+                }
+                Text(part.value, style = figure, fontSize = 18.sp, color = Dk.ink, textAlign = TextAlign.End, modifier = Modifier.width(56.dp))
+            }
+        }
+        Formula(
+            "Energy = (reservoir − physical load − 70) / 30 × 100 = (${Scores.roundHalfUp(p.reservoir)} − ${Scores.roundHalfUp(p.load)} − 70) / 30 × 100 = ${s.value}%. " +
+                "100% is a full reservoir, 0% is like 29 hours awake. The reservoir comes from the SAFTE model (Hursh et al. 2004). " +
+                "The charge stops for 5 minutes after you fall asleep, and after a wake moment longer than 1 minute. " +
+                "Your alertness also follows the time of day, often with a dip after lunch and a lift in the early evening. The battery leaves this out." +
+                (if (q < 1) " Your body signals of last night were below your normal, thus the night filled the reservoir more slowly." else "") +
+                (settle?.let { " Until your heart rate settled at $it, sleep filled the reservoir at half speed." } ?: "") +
+                " The weights of the physical load and of the slower fill are provisional." +
+                (d.row?.raisedHrMin?.let { "\nRaised heart rate at rest: ${it.roundToInt()} min." } ?: ""),
+        )
+    }
+    StressCard(d.row)
+}
+
+/** Stress while still (docs/scores.md, method version 6). Information only: it does not drain the battery. */
+@Composable
+private fun StressCard(row: ScoreRow?) {
+    val still = row?.stillMin ?: return
+    val stress = row.stressMin
+    val text = when {
+        stress == null -> "Learning your calm level"
+        still <= 0 -> "No still time yet"
+        else -> "${Scores.roundHalfUp(stress / still * 100)}% of ${hm((still * 60).toLong())} still"
+    }
+    Card {
+        Row(Modifier.fillMaxWidth().height(48.dp).semantics(mergeDescendants = true) {
+            contentDescription = "Stress while still: " + (stress?.let { "${it.roundToInt()} minutes, " } ?: "") + text
+        }, verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("STRESS WHILE STILL", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = Dk.label)
+                Text(text, fontSize = 11.sp, color = Dk.ink2, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+            }
+            Text(stress?.let { "${it.roundToInt()} min" } ?: "–", style = figure, fontSize = 18.sp, color = Dk.ink,
+                textAlign = TextAlign.End, modifier = Modifier.width(80.dp))
+        }
+        val calmHr = row.calmHr
+        val calmRmssd = row.calmRmssd
+        Formula(
+            if (calmHr == null || calmRmssd == null) {
+                "The calm level needs 8 hours of still time in 28 days. Until then, the app counts no stress minutes."
+            } else {
+                "A 5-minute period counts when you are awake and still, your heart rate is more than " +
+                    "${Stress.HR_MARGIN.roundToInt()} bpm above your calm level (${calmHr.roundToInt()} bpm) and your HRV is " +
+                    "below ${(Stress.RMSSD_FACTOR * 100).roundToInt()}% of your calm level (${calmRmssd.roundToInt()} ms). " +
+                    "The calm level is the calmest quarter of your still periods in 28 days. The amber marks on the curve " +
+                    "show when. This is information only: stress does not drain the battery yet. The limits are provisional."
+            },
+        )
+    }
+}
+
+// ── 30 days ─────────────────────────────────────────────────────────────────
+
+@Composable
+private fun TrendCard(score: Score, d: Detail) = Card {
+    Kicker(if (score == Score.ENERGY) "30 days · at wake-up" else "30 days", Modifier.padding(bottom = 8.dp))
+    val low = score.low(d.row)
+    val high = score.high(d.row)
+    val values = d.days.map { score.value(it.second) }
+    val shown = values.count { it != null }
+    // Each bar starts at the origin of the dial: 0, or 50 for Readiness (the normal of the user).
+    val base = score.origin * 100.0
+    Canvas(Modifier.fillMaxWidth().height(48.dp).semantics { contentDescription = "${score.label}, last 30 days: $shown days with a score" }) {
+        fun y(v: Double) = size.height - (v / 100).toFloat() * size.height
+        if (low != null && high != null) drawRoundRect(Dk.ink.copy(alpha = 0.11f), Offset(0f, y(high)), Size(size.width, y(low) - y(high)), CornerRadius(4.dp.toPx()))
+        if (base > 0) drawLine(Dk.ink.copy(alpha = 0.35f), Offset(0f, y(base)), Offset(size.width, y(base)), 1.dp.toPx())
+        val gap = 3.dp.toPx()
+        val w = (size.width - gap * (values.size - 1)) / values.size
+        val stub = 3.dp.toPx()
+        values.forEachIndexed { i, v ->
+            val c = when {
+                v == null -> Dk.empty
+                i == values.lastIndex -> score.color
+                else -> score.color.copy(alpha = 0.33f)
+            }
+            val (top, h) = when {
+                v == null -> (if (base > 0) y(base) - stub / 2 else size.height - stub) to stub
+                base > 0 -> {
+                    val a = y(maxOf(v.toDouble(), base))
+                    val b = y(minOf(v.toDouble(), base))
+                    if (b - a < stub) (if (v >= base) y(base) - stub else y(base)) to stub else a to (b - a)
+                }
+                else -> maxOf(stub, v / 100f * size.height).let { size.height - it to it }
+            }
+            drawRoundRect(c, Offset(i * (w + gap), top), Size(w, h), CornerRadius(2.dp.toPx()))
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(d.days.first().first.format(SHORT), fontSize = 10.sp, color = Dk.ink2)
+        Text(d.date.format(SHORT), fontSize = 10.sp, color = Dk.ink2)
+    }
+}

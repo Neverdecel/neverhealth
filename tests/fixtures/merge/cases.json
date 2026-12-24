@@ -1,0 +1,1390 @@
+[
+ {
+  "name": "a longer newer night wins",
+  "kind": "ble_sleep",
+  "reads": [
+   {
+    "fetched_at": "2026-11-10T06:00:00Z",
+    "data": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepResultDate": "2026-11-10",
+       "sleepGoalMinutes": 2,
+       "sleepStartTime": "2026-11-09T23:00+01:00",
+       "sleepEndTime": "2026-11-10T05:00:00+01:00",
+       "sleepSkinTemperatureResult": {
+        "sleepResultDate": "2026-11-10",
+        "sleepSkinTemperatureCelsius": 30.0
+       }
+      }
+     }
+    ]
+   },
+   {
+    "fetched_at": "2026-11-10T09:00:00Z",
+    "data": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepResultDate": "2026-11-10",
+       "sleepGoalMinutes": 1,
+       "sleepStartTime": "2026-11-09T23:00+01:00",
+       "sleepEndTime": "2026-11-10T07:00+01:00",
+       "sleepSkinTemperatureResult": {
+        "sleepResultDate": "2026-11-10",
+        "sleepSkinTemperatureCelsius": 34.5
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "date": "2026-11-10",
+    "result": {
+     "sleepResultDate": "2026-11-10",
+     "sleepGoalMinutes": 1,
+     "sleepStartTime": "2026-11-09T23:00+01:00",
+     "sleepEndTime": "2026-11-10T07:00+01:00",
+     "sleepSkinTemperatureResult": {
+      "sleepResultDate": "2026-11-10",
+      "sleepSkinTemperatureCelsius": 34.5
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "a short sleep after a reset does not replace the night",
+  "kind": "ble_sleep",
+  "reads": [
+   {
+    "fetched_at": "2026-11-10T06:00:00Z",
+    "data": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepResultDate": "2026-11-10",
+       "sleepGoalMinutes": 1,
+       "sleepStartTime": "2026-11-09T23:00+01:00",
+       "sleepEndTime": "2026-11-10T07:00+01:00",
+       "sleepSkinTemperatureResult": {
+        "sleepResultDate": "2026-11-10",
+        "sleepSkinTemperatureCelsius": 34.5
+       }
+      }
+     }
+    ]
+   },
+   {
+    "fetched_at": "2026-11-10T15:00:00Z",
+    "data": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepResultDate": "2026-11-10",
+       "sleepGoalMinutes": 3,
+       "sleepStartTime": "2026-11-10T14:00:00+01:00",
+       "sleepEndTime": "2026-11-10T15:00:00+01:00",
+       "sleepSkinTemperatureResult": {
+        "sleepResultDate": "2026-11-10",
+        "sleepSkinTemperatureCelsius": 31.0
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "date": "2026-11-10",
+    "result": {
+     "sleepResultDate": "2026-11-10",
+     "sleepGoalMinutes": 1,
+     "sleepStartTime": "2026-11-09T23:00+01:00",
+     "sleepEndTime": "2026-11-10T07:00+01:00",
+     "sleepSkinTemperatureResult": {
+      "sleepResultDate": "2026-11-10",
+      "sleepSkinTemperatureCelsius": 34.5
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "equal length: the newer read wins",
+  "kind": "ble_sleep",
+  "reads": [
+   {
+    "fetched_at": "2026-11-10T06:00:00Z",
+    "data": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepResultDate": "2026-11-10",
+       "sleepGoalMinutes": 1,
+       "sleepStartTime": "2026-11-09T23:00+01:00",
+       "sleepEndTime": "2026-11-10T07:00+01:00"
+      }
+     }
+    ]
+   },
+   {
+    "fetched_at": "2026-11-10T06:00:00.500Z",
+    "data": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepResultDate": "2026-11-10",
+       "sleepGoalMinutes": 2,
+       "sleepStartTime": "2026-11-09T23:00+01:00",
+       "sleepEndTime": "2026-11-10T07:00+01:00"
+      }
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "date": "2026-11-10",
+    "result": {
+     "sleepResultDate": "2026-11-10",
+     "sleepGoalMinutes": 2,
+     "sleepStartTime": "2026-11-09T23:00+01:00",
+     "sleepEndTime": "2026-11-10T07:00+01:00"
+    }
+   }
+  ]
+ },
+ {
+  "name": "three versions: the longest",
+  "kind": "ble_sleep",
+  "reads": [
+   {
+    "fetched_at": "2026-11-10T04:00:00Z",
+    "data": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepResultDate": "2026-11-10",
+       "sleepGoalMinutes": 2,
+       "sleepStartTime": "2026-11-09T23:00+01:00",
+       "sleepEndTime": "2026-11-10T05:00:00+01:00",
+       "sleepSkinTemperatureResult": {
+        "sleepResultDate": "2026-11-10",
+        "sleepSkinTemperatureCelsius": 30.0
+       }
+      }
+     }
+    ]
+   },
+   {
+    "fetched_at": "2026-11-10T06:00:00Z",
+    "data": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepResultDate": "2026-11-10",
+       "sleepGoalMinutes": 1,
+       "sleepStartTime": "2026-11-09T23:00+01:00",
+       "sleepEndTime": "2026-11-10T07:00+01:00",
+       "sleepSkinTemperatureResult": {
+        "sleepResultDate": "2026-11-10",
+        "sleepSkinTemperatureCelsius": 34.5
+       }
+      }
+     }
+    ]
+   },
+   {
+    "fetched_at": "2026-11-10T15:00:00Z",
+    "data": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepResultDate": "2026-11-10",
+       "sleepGoalMinutes": 3,
+       "sleepStartTime": "2026-11-10T14:00:00+01:00",
+       "sleepEndTime": "2026-11-10T15:00:00+01:00",
+       "sleepSkinTemperatureResult": {
+        "sleepResultDate": "2026-11-10",
+        "sleepSkinTemperatureCelsius": 31.0
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "date": "2026-11-10",
+    "result": {
+     "sleepResultDate": "2026-11-10",
+     "sleepGoalMinutes": 1,
+     "sleepStartTime": "2026-11-09T23:00+01:00",
+     "sleepEndTime": "2026-11-10T07:00+01:00",
+     "sleepSkinTemperatureResult": {
+      "sleepResultDate": "2026-11-10",
+      "sleepSkinTemperatureCelsius": 34.5
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "three versions: the newest of the longest, also with a newer short one",
+  "kind": "ble_sleep",
+  "reads": [
+   {
+    "fetched_at": "2026-11-10T06:00:00Z",
+    "data": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepResultDate": "2026-11-10",
+       "sleepGoalMinutes": 1,
+       "sleepStartTime": "2026-11-09T23:00+01:00",
+       "sleepEndTime": "2026-11-10T07:00+01:00",
+       "sleepSkinTemperatureResult": {
+        "sleepResultDate": "2026-11-10",
+        "sleepSkinTemperatureCelsius": 34.5
+       }
+      }
+     }
+    ]
+   },
+   {
+    "fetched_at": "2026-11-10T07:00:00+00:00",
+    "data": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepResultDate": "2026-11-10",
+       "sleepGoalMinutes": 2,
+       "sleepStartTime": "2026-11-09T23:00+01:00",
+       "sleepEndTime": "2026-11-10T07:00+01:00",
+       "sleepSkinTemperatureResult": {
+        "sleepResultDate": "2026-11-10",
+        "sleepSkinTemperatureCelsius": 34.6
+       }
+      }
+     }
+    ]
+   },
+   {
+    "fetched_at": "2026-11-10T15:00:00Z",
+    "data": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepResultDate": "2026-11-10",
+       "sleepGoalMinutes": 3,
+       "sleepStartTime": "2026-11-10T14:00:00+01:00",
+       "sleepEndTime": "2026-11-10T15:00:00+01:00",
+       "sleepSkinTemperatureResult": {
+        "sleepResultDate": "2026-11-10",
+        "sleepSkinTemperatureCelsius": 31.0
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "date": "2026-11-10",
+    "result": {
+     "sleepResultDate": "2026-11-10",
+     "sleepGoalMinutes": 2,
+     "sleepStartTime": "2026-11-09T23:00+01:00",
+     "sleepEndTime": "2026-11-10T07:00+01:00",
+     "sleepSkinTemperatureResult": {
+      "sleepResultDate": "2026-11-10",
+      "sleepSkinTemperatureCelsius": 34.6
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "the same night keeps its skin temperature",
+  "kind": "ble_sleep",
+  "reads": [
+   {
+    "fetched_at": "2026-11-10T06:00:00Z",
+    "data": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepResultDate": "2026-11-10",
+       "sleepGoalMinutes": 1,
+       "sleepStartTime": "2026-11-09T23:00+01:00",
+       "sleepEndTime": "2026-11-10T07:00+01:00",
+       "sleepSkinTemperatureResult": {
+        "sleepResultDate": "2026-11-10",
+        "sleepSkinTemperatureCelsius": 34.5
+       }
+      }
+     }
+    ]
+   },
+   {
+    "fetched_at": "2026-11-10T09:00:00Z",
+    "data": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepResultDate": "2026-11-10",
+       "sleepGoalMinutes": 2,
+       "sleepStartTime": "2026-11-09T23:00+01:00",
+       "sleepEndTime": "2026-11-10T07:00+01:00"
+      }
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "date": "2026-11-10",
+    "result": {
+     "sleepResultDate": "2026-11-10",
+     "sleepGoalMinutes": 2,
+     "sleepStartTime": "2026-11-09T23:00+01:00",
+     "sleepEndTime": "2026-11-10T07:00+01:00",
+     "sleepSkinTemperatureResult": {
+      "sleepResultDate": "2026-11-10",
+      "sleepSkinTemperatureCelsius": 34.5
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "no skin temperature of a different sleep",
+  "kind": "ble_sleep",
+  "reads": [
+   {
+    "fetched_at": "2026-11-10T06:00:00Z",
+    "data": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepResultDate": "2026-11-10",
+       "sleepGoalMinutes": 1,
+       "sleepStartTime": "2026-11-09T23:00+01:00",
+       "sleepEndTime": "2026-11-10T07:00+01:00"
+      }
+     }
+    ]
+   },
+   {
+    "fetched_at": "2026-11-10T15:00:00Z",
+    "data": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepResultDate": "2026-11-10",
+       "sleepGoalMinutes": 3,
+       "sleepStartTime": "2026-11-10T14:00:00+01:00",
+       "sleepEndTime": "2026-11-10T15:00:00+01:00",
+       "sleepSkinTemperatureResult": {
+        "sleepResultDate": "2026-11-10",
+        "sleepSkinTemperatureCelsius": 31.0
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "date": "2026-11-10",
+    "result": {
+     "sleepResultDate": "2026-11-10",
+     "sleepGoalMinutes": 1,
+     "sleepStartTime": "2026-11-09T23:00+01:00",
+     "sleepEndTime": "2026-11-10T07:00+01:00"
+    }
+   }
+  ]
+ },
+ {
+  "name": "an empty read adds nothing",
+  "kind": "ble_sleep",
+  "reads": [
+   {
+    "fetched_at": "2026-11-10T06:00:00Z",
+    "data": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepResultDate": "2026-11-10",
+       "sleepGoalMinutes": 1,
+       "sleepStartTime": "2026-11-09T23:00+01:00",
+       "sleepEndTime": "2026-11-10T07:00+01:00"
+      }
+     }
+    ]
+   },
+   {
+    "fetched_at": "2026-11-10T09:00:00Z",
+    "data": []
+   },
+   {
+    "fetched_at": "2026-11-10T15:00:00Z",
+    "data": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepResultDate": "2026-11-10",
+       "sleepGoalMinutes": 3,
+       "sleepStartTime": "2026-11-10T14:00:00+01:00",
+       "sleepEndTime": "2026-11-10T15:00:00+01:00",
+       "sleepSkinTemperatureResult": {
+        "sleepResultDate": "2026-11-10",
+        "sleepSkinTemperatureCelsius": 31.0
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "date": "2026-11-10",
+    "result": {
+     "sleepResultDate": "2026-11-10",
+     "sleepGoalMinutes": 1,
+     "sleepStartTime": "2026-11-09T23:00+01:00",
+     "sleepEndTime": "2026-11-10T07:00+01:00"
+    }
+   }
+  ]
+ },
+ {
+  "name": "a night without times loses",
+  "kind": "ble_sleep",
+  "reads": [
+   {
+    "fetched_at": "2026-11-10T06:00:00Z",
+    "data": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepResultDate": "2026-11-10",
+       "sleepGoalMinutes": 1,
+       "sleepStartTime": "2026-11-09T23:00+01:00",
+       "sleepEndTime": "2026-11-10T07:00+01:00"
+      }
+     }
+    ]
+   },
+   {
+    "fetched_at": "2026-11-10T09:00:00Z",
+    "data": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "sleepGoalMinutes": 9
+      }
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "date": "2026-11-10",
+    "result": {
+     "sleepResultDate": "2026-11-10",
+     "sleepGoalMinutes": 1,
+     "sleepStartTime": "2026-11-09T23:00+01:00",
+     "sleepEndTime": "2026-11-10T07:00+01:00"
+    }
+   }
+  ]
+ },
+ {
+  "name": "a newer block with more samples wins from an older one with a longer text",
+  "kind": "ble_hr247",
+  "reads": [
+   {
+    "fetched_at": "2026-11-10T06:00:00Z",
+    "data": [
+     {
+      "date": "2026-11-10",
+      "samples": [
+       {
+        "startTime": "08:00:00.000",
+        "hrSamples": [
+         100,
+         100,
+         100,
+         100,
+         100,
+         100,
+         100,
+         100,
+         100
+        ],
+        "triggerType": "TRIGGER_TYPE_TIMED"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "fetched_at": "2026-11-10T09:00:00Z",
+    "data": [
+     {
+      "date": "2026-11-10",
+      "samples": [
+       {
+        "startTime": "08:00:00.000",
+        "hrSamples": [
+         60,
+         60,
+         60,
+         60,
+         60,
+         60,
+         60,
+         60,
+         60,
+         60
+        ],
+        "triggerType": "TRIGGER_TYPE_TIMED"
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "date": "2026-11-10",
+    "samples": [
+     {
+      "startTime": "08:00:00.000",
+      "hrSamples": [
+       60,
+       60,
+       60,
+       60,
+       60,
+       60,
+       60,
+       60,
+       60,
+       60
+      ],
+      "triggerType": "TRIGGER_TYPE_TIMED"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "an older block with more samples wins from a newer one with a longer text",
+  "kind": "ble_hr247",
+  "reads": [
+   {
+    "fetched_at": "2026-11-10T06:00:00Z",
+    "data": [
+     {
+      "date": "2026-11-10",
+      "samples": [
+       {
+        "startTime": "08:00:00.000",
+        "hrSamples": [
+         60,
+         60,
+         60,
+         60,
+         60,
+         60,
+         60,
+         60,
+         60,
+         60
+        ],
+        "triggerType": "TRIGGER_TYPE_TIMED"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "fetched_at": "2026-11-10T09:00:00Z",
+    "data": [
+     {
+      "date": "2026-11-10",
+      "samples": [
+       {
+        "startTime": "08:00:00.000",
+        "hrSamples": [
+         100,
+         100,
+         100,
+         100,
+         100,
+         100,
+         100,
+         100,
+         100
+        ],
+        "triggerType": "TRIGGER_TYPE_TIMED"
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "date": "2026-11-10",
+    "samples": [
+     {
+      "startTime": "08:00:00.000",
+      "hrSamples": [
+       60,
+       60,
+       60,
+       60,
+       60,
+       60,
+       60,
+       60,
+       60,
+       60
+      ],
+      "triggerType": "TRIGGER_TYPE_TIMED"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "equal samples with a longer text: the newer read wins",
+  "kind": "ble_hr247",
+  "reads": [
+   {
+    "fetched_at": "2026-11-10T06:00:00Z",
+    "data": [
+     {
+      "date": "2026-11-10",
+      "samples": [
+       {
+        "startTime": "08:00:00.000",
+        "hrSamples": [
+         100,
+         100,
+         100
+        ],
+        "triggerType": "TRIGGER_TYPE_TIMED"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "fetched_at": "2026-11-10T09:00:00Z",
+    "data": [
+     {
+      "date": "2026-11-10",
+      "samples": [
+       {
+        "startTime": "08:00:00.000",
+        "hrSamples": [
+         60,
+         60,
+         60
+        ],
+        "triggerType": "TRIGGER_TYPE_TIMED"
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "date": "2026-11-10",
+    "samples": [
+     {
+      "startTime": "08:00:00.000",
+      "hrSamples": [
+       60,
+       60,
+       60
+      ],
+      "triggerType": "TRIGGER_TYPE_TIMED"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "equal samples: the newer block wins also when the older read has a different block",
+  "kind": "ble_hr247",
+  "reads": [
+   {
+    "fetched_at": "2026-11-10T06:00:00Z",
+    "data": [
+     {
+      "date": "2026-11-10",
+      "samples": [
+       {
+        "startTime": "07:00:00.000",
+        "hrSamples": [
+         61
+        ],
+        "triggerType": "TRIGGER_TYPE_TIMED"
+       },
+       {
+        "startTime": "08:00:00.000",
+        "hrSamples": [
+         100,
+         100
+        ],
+        "triggerType": "TRIGGER_TYPE_TIMED"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "fetched_at": "2026-11-10T09:00:00Z",
+    "data": [
+     {
+      "date": "2026-11-10",
+      "samples": [
+       {
+        "startTime": "08:00:00.000",
+        "hrSamples": [
+         60,
+         60
+        ],
+        "triggerType": "TRIGGER_TYPE_TIMED"
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "date": "2026-11-10",
+    "samples": [
+     {
+      "startTime": "07:00:00.000",
+      "hrSamples": [
+       61
+      ],
+      "triggerType": "TRIGGER_TYPE_TIMED"
+     },
+     {
+      "startTime": "08:00:00.000",
+      "hrSamples": [
+       60,
+       60
+      ],
+      "triggerType": "TRIGGER_TYPE_TIMED"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "beat-to-beat: the most intervals win",
+  "kind": "ble_ppi247",
+  "reads": [
+   {
+    "fetched_at": "2026-11-10T06:00:00Z",
+    "data": [
+     {
+      "date": "2026-11-10",
+      "samples": {
+       "startTime": "08:00:00.000",
+       "triggerType": "TRIGGER_TYPE_AUTOMATIC",
+       "ppiValueList": [
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000,
+        1000
+       ],
+       "ppiErrorEstimateList": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+       ],
+       "statusList": []
+      }
+     }
+    ]
+   },
+   {
+    "fetched_at": "2026-11-10T09:00:00Z",
+    "data": [
+     {
+      "date": "2026-11-10",
+      "samples": {
+       "startTime": "08:00:00.000",
+       "triggerType": "TRIGGER_TYPE_AUTOMATIC",
+       "ppiValueList": [
+        700,
+        700,
+        700,
+        700,
+        700,
+        700,
+        700,
+        700,
+        700,
+        700
+       ],
+       "ppiErrorEstimateList": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+       ],
+       "statusList": []
+      }
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "date": "2026-11-10",
+    "samples": {
+     "startTime": "08:00:00.000",
+     "triggerType": "TRIGGER_TYPE_AUTOMATIC",
+     "ppiValueList": [
+      700,
+      700,
+      700,
+      700,
+      700,
+      700,
+      700,
+      700,
+      700,
+      700
+     ],
+     "ppiErrorEstimateList": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+     ],
+     "statusList": []
+    }
+   }
+  ]
+ },
+ {
+  "name": "activity: the most samples win, not the longest list of classes",
+  "kind": "ble_activity_samples",
+  "reads": [
+   {
+    "fetched_at": "2026-11-10T06:00:00Z",
+    "data": [
+     {
+      "polarActivitySamplesDataList": [
+       {
+        "startTime": "2026-11-10T00:00",
+        "metSamples": [
+         10.125,
+         10.125,
+         10.125,
+         10.125,
+         10.125,
+         10.125,
+         10.125,
+         10.125
+        ],
+        "stepSamples": [
+         0,
+         0,
+         0,
+         0,
+         0,
+         0,
+         0,
+         0
+        ],
+        "activityInfoList": [
+         {
+          "activityClass": "SEDENTARY",
+          "timeStamp": "2026-11-10T00:00",
+          "factor": 0.123456
+         },
+         {
+          "activityClass": "SEDENTARY",
+          "timeStamp": "2026-11-10T00:00",
+          "factor": 0.123456
+         },
+         {
+          "activityClass": "SEDENTARY",
+          "timeStamp": "2026-11-10T00:00",
+          "factor": 0.123456
+         },
+         {
+          "activityClass": "SEDENTARY",
+          "timeStamp": "2026-11-10T00:00",
+          "factor": 0.123456
+         },
+         {
+          "activityClass": "SEDENTARY",
+          "timeStamp": "2026-11-10T00:00",
+          "factor": 0.123456
+         },
+         {
+          "activityClass": "SEDENTARY",
+          "timeStamp": "2026-11-10T00:00",
+          "factor": 0.123456
+         },
+         {
+          "activityClass": "SEDENTARY",
+          "timeStamp": "2026-11-10T00:00",
+          "factor": 0.123456
+         },
+         {
+          "activityClass": "SEDENTARY",
+          "timeStamp": "2026-11-10T00:00",
+          "factor": 0.123456
+         },
+         {
+          "activityClass": "SEDENTARY",
+          "timeStamp": "2026-11-10T00:00",
+          "factor": 0.123456
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "fetched_at": "2026-11-10T09:00:00Z",
+    "data": [
+     {
+      "polarActivitySamplesDataList": [
+       {
+        "startTime": "2026-11-10T00:00",
+        "metSamples": [
+         1.0,
+         1.0,
+         1.0,
+         1.0,
+         1.0,
+         1.0,
+         1.0,
+         1.0,
+         1.0,
+         1.0
+        ],
+        "stepSamples": [
+         0,
+         0,
+         0,
+         0,
+         0,
+         0,
+         0,
+         0,
+         0,
+         0
+        ],
+        "activityInfoList": [
+         {
+          "activityClass": "SEDENTARY",
+          "timeStamp": "2026-11-10T00:00",
+          "factor": 0.123456
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "polarActivitySamplesDataList": [
+     {
+      "startTime": "2026-11-10T00:00",
+      "metSamples": [
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "stepSamples": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "activityInfoList": [
+       {
+        "activityClass": "SEDENTARY",
+        "timeStamp": "2026-11-10T00:00",
+        "factor": 0.123456
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "skin temperature: the most samples win",
+  "kind": "ble_skin_temp",
+  "reads": [
+   {
+    "fetched_at": "2026-11-10T06:00:00Z",
+    "data": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "deviceId": "X",
+       "skinTemperatureList": [
+        {
+         "recordingTimeDeltaMs": 1,
+         "temperature": 33.123456789
+        },
+        {
+         "recordingTimeDeltaMs": 1,
+         "temperature": 33.123456789
+        },
+        {
+         "recordingTimeDeltaMs": 1,
+         "temperature": 33.123456789
+        },
+        {
+         "recordingTimeDeltaMs": 1,
+         "temperature": 33.123456789
+        },
+        {
+         "recordingTimeDeltaMs": 1,
+         "temperature": 33.123456789
+        },
+        {
+         "recordingTimeDeltaMs": 1,
+         "temperature": 33.123456789
+        },
+        {
+         "recordingTimeDeltaMs": 1,
+         "temperature": 33.123456789
+        },
+        {
+         "recordingTimeDeltaMs": 1,
+         "temperature": 33.123456789
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "fetched_at": "2026-11-10T09:00:00Z",
+    "data": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "deviceId": "X",
+       "skinTemperatureList": [
+        {
+         "recordingTimeDeltaMs": 1,
+         "temperature": 33.5
+        },
+        {
+         "recordingTimeDeltaMs": 1,
+         "temperature": 33.5
+        },
+        {
+         "recordingTimeDeltaMs": 1,
+         "temperature": 33.5
+        },
+        {
+         "recordingTimeDeltaMs": 1,
+         "temperature": 33.5
+        },
+        {
+         "recordingTimeDeltaMs": 1,
+         "temperature": 33.5
+        },
+        {
+         "recordingTimeDeltaMs": 1,
+         "temperature": 33.5
+        },
+        {
+         "recordingTimeDeltaMs": 1,
+         "temperature": 33.5
+        },
+        {
+         "recordingTimeDeltaMs": 1,
+         "temperature": 33.5
+        },
+        {
+         "recordingTimeDeltaMs": 1,
+         "temperature": 33.5
+        }
+       ]
+      }
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "date": "2026-11-10",
+    "result": {
+     "deviceId": "X",
+     "skinTemperatureList": [
+      {
+       "recordingTimeDeltaMs": 1,
+       "temperature": 33.5
+      },
+      {
+       "recordingTimeDeltaMs": 1,
+       "temperature": 33.5
+      },
+      {
+       "recordingTimeDeltaMs": 1,
+       "temperature": 33.5
+      },
+      {
+       "recordingTimeDeltaMs": 1,
+       "temperature": 33.5
+      },
+      {
+       "recordingTimeDeltaMs": 1,
+       "temperature": 33.5
+      },
+      {
+       "recordingTimeDeltaMs": 1,
+       "temperature": 33.5
+      },
+      {
+       "recordingTimeDeltaMs": 1,
+       "temperature": 33.5
+      },
+      {
+       "recordingTimeDeltaMs": 1,
+       "temperature": 33.5
+      },
+      {
+       "recordingTimeDeltaMs": 1,
+       "temperature": 33.5
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "name": "skin temperature: equal samples, the newer read wins",
+  "kind": "ble_skin_temp",
+  "reads": [
+   {
+    "fetched_at": "2026-11-10T06:00:00Z",
+    "data": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "deviceId": "X",
+       "skinTemperatureList": [
+        {
+         "recordingTimeDeltaMs": 1,
+         "temperature": 33.123456789
+        },
+        {
+         "recordingTimeDeltaMs": 1,
+         "temperature": 33.123456789
+        },
+        {
+         "recordingTimeDeltaMs": 1,
+         "temperature": 33.123456789
+        },
+        {
+         "recordingTimeDeltaMs": 1,
+         "temperature": 33.123456789
+        },
+        {
+         "recordingTimeDeltaMs": 1,
+         "temperature": 33.123456789
+        },
+        {
+         "recordingTimeDeltaMs": 1,
+         "temperature": 33.123456789
+        },
+        {
+         "recordingTimeDeltaMs": 1,
+         "temperature": 33.123456789
+        },
+        {
+         "recordingTimeDeltaMs": 1,
+         "temperature": 33.123456789
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "fetched_at": "2026-11-10T09:00:00Z",
+    "data": [
+     {
+      "date": "2026-11-10",
+      "result": {
+       "deviceId": "X",
+       "skinTemperatureList": [
+        {
+         "recordingTimeDeltaMs": 1,
+         "temperature": 33.5
+        },
+        {
+         "recordingTimeDeltaMs": 1,
+         "temperature": 33.5
+        },
+        {
+         "recordingTimeDeltaMs": 1,
+         "temperature": 33.5
+        },
+        {
+         "recordingTimeDeltaMs": 1,
+         "temperature": 33.5
+        },
+        {
+         "recordingTimeDeltaMs": 1,
+         "temperature": 33.5
+        },
+        {
+         "recordingTimeDeltaMs": 1,
+         "temperature": 33.5
+        },
+        {
+         "recordingTimeDeltaMs": 1,
+         "temperature": 33.5
+        },
+        {
+         "recordingTimeDeltaMs": 1,
+         "temperature": 33.5
+        }
+       ]
+      }
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "date": "2026-11-10",
+    "result": {
+     "deviceId": "X",
+     "skinTemperatureList": [
+      {
+       "recordingTimeDeltaMs": 1,
+       "temperature": 33.5
+      },
+      {
+       "recordingTimeDeltaMs": 1,
+       "temperature": 33.5
+      },
+      {
+       "recordingTimeDeltaMs": 1,
+       "temperature": 33.5
+      },
+      {
+       "recordingTimeDeltaMs": 1,
+       "temperature": 33.5
+      },
+      {
+       "recordingTimeDeltaMs": 1,
+       "temperature": 33.5
+      },
+      {
+       "recordingTimeDeltaMs": 1,
+       "temperature": 33.5
+      },
+      {
+       "recordingTimeDeltaMs": 1,
+       "temperature": 33.5
+      },
+      {
+       "recordingTimeDeltaMs": 1,
+       "temperature": 33.5
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "name": "the raw file of the band stays as it is",
+  "kind": "ble_auto_raw",
+  "reads": [
+   {
+    "fetched_at": "2026-11-10T06:00:00Z",
+    "data": {
+     "date": "2026-11-10",
+     "sha256": "aa",
+     "file": "AAAA"
+    }
+   },
+   {
+    "fetched_at": "2026-11-10T09:00:00Z",
+    "data": {
+     "date": "2026-11-10",
+     "sha256": "aa",
+     "file": "AAAA"
+    }
+   }
+  ],
+  "expect": {
+   "date": "2026-11-10",
+   "sha256": "aa",
+   "file": "AAAA"
+  }
+ }
+]

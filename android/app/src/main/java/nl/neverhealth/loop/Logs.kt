@@ -1,0 +1,98 @@
+package nl.neverhealth.loop
+
+import android.content.Context
+import java.io.File
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+
+/**
+ * Log lines in one file per stream per day (`<stream>-<yyyy-mm-dd>.txt`). [capBytes] limits a day file:
+ * past it, the oldest half of the file goes, so the newest lines (the ones a fault needs) stay.
+ */
+class DayLog(private val dir: File, private val clock: () -> LocalDateTime = LocalDateTime::now) {
+    init {
+        dir.mkdirs()
+    }
+
+    @Synchronized
+    fun append(stream: String, line: String, capBytes: Long = Long.MAX_VALUE) {
+        val now = clock()
+        val file = file(stream, now.toLocalDate())
+        if (file.length() >= capBytes) {
+            val lines = file.readLines()
+            val keep = lines.drop(lines.size / 2).filterNot { it.endsWith(DROPPED) }
+            file.writeText("${now.format(TIME)} $DROPPED\n" + keep.joinToString("") { "$it\n" })
+        }
+        file.appendText("${now.format(TIME)} $line\n")
+    }
+
+    fun file(stream: String, date: LocalDate) = File(dir, "$stream-$date.txt")
+
+    @Synchronized
+    fun lines(stream: String, date: LocalDate): List<String> = file(stream, date).let { if (it.exists()) it.readLines() else emptyList() }
+
+    /** Days that have a file for [stream], oldest first. */
+    fun dates(stream: String): List<LocalDate> =
+        (dir.listFiles() ?: emptyArray()).mapNotNull { f ->
+            f.name.removePrefix("$stream-").removeSuffix(".txt").takeIf { f.name.startsWith("$stream-") }
+                ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        }.sorted()
+
+    /** Newest [n] lines of [stream] over the last two days, newest first. */
+    fun tail(stream: String, n: Int): List<String> {
+        val today = clock().toLocalDate()
+        return (lines(stream, today.minusDays(1)) + lines(stream, today)).takeLast(n).reversed()
+    }
+
+    /** Delete day files older than [keepDays]. */
+    @Synchronized
+    fun prune(keepDays: Long) {
+        val oldest = clock().toLocalDate().minusDays(keepDays)
+        for (f in dir.listFiles() ?: emptyArray()) {
+            val date = Regex("""-(\d{4}-\d{2}-\d{2})\.txt$""").find(f.name)?.groupValues?.get(1) ?: continue
+            if (LocalDate.parse(date).isBefore(oldest)) f.delete()
+        }
+    }
+
+    private companion object {
+        val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
+        const val DROPPED = "… oudere regels van vandaag weggelaten"
+    }
+}
+
+/**
+ * The app's logs, under filesDir/logs, kept [KEEP_DAYS] days. `app`: what the app did (the live data test also writes heart rate and skin temperature).
+ * `sdk`: the Polar SDK's own log, Bluetooth details. Both go to the bucket encrypted, for debugging on the
+ * laptop (`neverhealth phone-log`).
+ */
+object Logs {
+    const val APP = "app"
+    const val SDK = "sdk"
+    private const val KEEP_DAYS = 14L
+    private const val SDK_CAP_BYTES = 2_000_000L
+
+    lateinit var day: DayLog
+        private set
+
+    @Synchronized
+    fun init(ctx: Context) {
+        if (::day.isInitialized) return
+        day = DayLog(File(ctx.filesDir, "logs"))
+        day.prune(KEEP_DAYS)
+        // The first versions kept one log.txt; keep its lines (the failure of a first attempt is in there).
+        val old = File(ctx.filesDir, "log.txt")
+        if (old.exists()) {
+            old.readLines().forEach { day.append(APP, "(oud) $it") }
+            old.delete()
+        }
+    }
+
+    fun app(line: String) = day.append(APP, line)
+
+    /** Each line of the SDK log. The read also needs it, because the SDK reports its read errors only here. */
+    fun sdk(line: String) {
+        SdkFaults.log(line)
+        day.append(SDK, line, SDK_CAP_BYTES)
+    }
+}
