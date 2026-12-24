@@ -551,7 +551,8 @@ means: consider going to bed (see "Words on the screen").
 | `rest_day_hr` | The daytime resting heart rate |
 | `still_min`, `stress_min`, `calm_hr`, `calm_rmssd` | The stress while still (see below) |
 
-The screen shows the Energy of the current minute and its two parts.
+The screen shows the Energy of the current minute and what used it since the wake-up. See
+[phone-app.md](phone-app.md), "The split of the battery".
 
 ### Raised heart rate at rest
 
@@ -685,7 +686,8 @@ Each detail screen shows the word and one sentence with the reason:
   resting heart rate higher." The points of these inputs are amber.
 - Load: the activity above rest and the part from the heart rate. Example: "11.1 MET-hours above
   rest, 0.5 from a raised heart rate."
-- Energy: the three ranges of the words.
+- Energy: the battery is calculated and does not know how the user feels. The word "Low" adds: consider
+  going to bed. The ranges of the words are in the part "How the battery is calculated".
 
 ## Where the calculation runs
 

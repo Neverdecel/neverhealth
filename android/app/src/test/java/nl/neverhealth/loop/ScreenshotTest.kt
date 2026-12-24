@@ -8,6 +8,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
@@ -85,6 +86,35 @@ class ScreenshotTest {
         loadHistory(local, scores, now.toLocalDate())
         val detail = Detail.load(local, scores, now.toLocalDate(), ftu, now.toLocalDate())
         for (score in Score.entries) shot("detail-${score.name.lowercase()}") { DetailScreen(score, detail, now) {} }
+    }
+
+    /** The Energy screen on five synthetic days: on the smallest usual width, and with a large font. */
+    @Test
+    fun energyDays() {
+        val day = LocalDate.of(2026, 11, 10)
+        // The last read is old, and the band settings have no VO2max. Then the battery does not count an effort.
+        RuntimeEnvironment.setQualifiers("w360dp-h1450dp-xhdpi")
+        for ((name, person) in listOf("energy-old-read" to ftu, "energy-no-vo2max" to ftu.copy(vo2Max = 0))) {
+            val local = LocalStore(tmp.newFolder()).apply { energyDay(EnergyDay.HARD, day, day.atTime(15, 0)) }
+            val scores = ScoreStore(tmp.newFolder())
+            ScoreRows.update(local, scores, null, person, day, day)
+            val detail = Detail.load(local, scores, day, person, day)
+            shot(name) { DetailScreen(Score.ENERGY, detail, day.atTime(20, 15)) {} }
+        }
+        for (kind in EnergyDay.entries) {
+            val now = day.atTime(if (kind == EnergyDay.EMPTY) 22 else 20, 15)
+            val local = LocalStore(tmp.newFolder()).apply { energyDay(kind, day, now.minusMinutes(4)) }
+            val scores = ScoreStore(tmp.newFolder())
+            ScoreRows.update(local, scores, null, ftu, day, day)
+            val detail = Detail.load(local, scores, day, ftu, day)
+            val name = "energy-${kind.name.lowercase().replace('_', '-')}"
+            for ((suffix, font, open) in listOf(Triple("", 1f, false), Triple("-large-font", 1.5f, false), Triple("-method", 1f, true))) {
+                val height = if (kind == EnergyDay.NO_NIGHT) 600 else if (font > 1) 2100 else if (open) 2150 else 1450
+                RuntimeEnvironment.setQualifiers("w360dp-h${height}dp-xhdpi")
+                RuntimeEnvironment.setFontScale(font)
+                shot(name + suffix) { DetailScreen(Score.ENERGY, detail, now, methodOpen = open) {} }
+            }
+        }
     }
 
     @Test

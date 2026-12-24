@@ -747,6 +747,58 @@ Version 0.13.1 changes no screen and no score.
 - A failure that the app does not know shows on the screen as "an unexpected error". Before this
   version, the screen showed the Dutch text of the app log.
 
+The version after 0.17.0 splits the battery on the Energy screen. No score changes. See "The split of the
+battery".
+
+### The split of the battery
+
+The Energy screen answers the question "What used my battery today?". The battery stays the battery of
+[scores.md](scores.md), "Energy". The split adds no rule and no constant.
+
+The card "What used your battery today" goes from the start value to the present value:
+
+| Row | Calculation, in points of the battery (100 points are 30% of the reservoir) |
+|---|---|
+| Start | The battery at the wake-up, as `energy` in the score row |
+| Time awake | The change of the reservoir in the minutes awake since the wake-up |
+| Asleep again | The change of the reservoir in the minutes asleep since the wake-up. The row shows only when the next night starts before midnight. |
+| Movement | D × L, with the MET as the effort of each sample |
+| Raised heart rate | The remaining part of D × L. The heart rate can only make an effort larger (scores.md, "Load", step 4). |
+| Now | The battery of this minute. For a past date: of the last awake minute. |
+
+Example with invented values: start 77%, time awake −53, movement −11, raised heart rate −6, now 7%.
+
+Rules:
+
+1. The rows add up on the screen. The start and the present value have the usual rounding. The parts get
+   whole points with the largest remainder method. Thus each part is less than 1 point from its exact
+   value.
+2. The sum can be less than 0. Then the last row shows 0% and gives the sum. The bars then show the part
+   below 0% in amber. A start value below 0 shows with its sign.
+3. A part with a missing input shows "–". The battery does not count it. Without VO2max or MET samples,
+   the two effort parts are not known. Without a daytime resting heart rate, only the raised heart rate
+   is not known.
+4. When the last movement sample is more than 30 minutes old, the card gives its time. The time awake
+   continues without a read, but the effort does not.
+5. Without a night on the date, there is no battery and no split. This is also the state before the first
+   read of the day. The screen tells why.
+
+The card "Why it started at …" gives facts of the last night: the time asleep and the sleep need, the
+time of the settle point, and the fill factor q. It gives no points for them, because they depend on each
+other: q and the half speed multiply each other, they apply only to minutes asleep, and an emptier
+reservoir fills faster. The nights and days before also have an effect. The first night of a run always
+starts with a full reservoir. Then the card tells only that.
+
+The text under the word tells that the app calculates the battery, and that the battery does not know how
+the user feels. The part "How the battery is calculated" is closed. A tap opens the full method with the
+inputs: the formula, the scale, the reservoir, the charge, the physical load, the raised heart rate, and
+what is provisional.
+
+The split is only in `EnergySplit.kt`. The laptop does not calculate it, because no laptop screen shows
+it.
+
+### The data of the screen
+
 | Value on the screen | Kind |
 |---|---|
 | Sleep time, sleep stages, skin temperature | `ble_sleep` |
@@ -771,10 +823,11 @@ Code, in `android/app/src/main/java/nl/neverhealth/loop/`:
 | `Days.kt` | Makes the night and the day from the local copy. Calculates the normal range. |
 | `Scores.kt` | The formulas of the scores. A copy of `scores.py` on the laptop. See [scores.md](scores.md). |
 | `Energy.kt` | Energy. A copy of `energy.py` on the laptop. See [scores.md](scores.md), "Energy". |
+| `EnergySplit.kt` | The split of the battery for the Energy screen, without SDK classes |
 | `Stress.kt` | The stress while still. A copy of `stress.py` on the laptop. |
 | `ScoreRows.kt` | Makes the score rows from the local copy and keeps them in `files/scores/<date>.json` |
 | `TodayScreen.kt` | The home screen and the colors of the redesign |
-| `DetailScreens.kt` | The detail screens of Sleep, Readiness and Load |
+| `DetailScreens.kt` | The detail screens of Sleep, Readiness, Load and Energy |
 | `TabScreens.kt` | The bottom menu, Trends and Loop |
 | `TrainingMode.kt` | The training mode without Android classes: zones, the recording each second, the record |
 | `TrainingService.kt` | The foreground service of a training: the band, GPS, barometer and notification |

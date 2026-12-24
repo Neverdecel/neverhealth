@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,6 +20,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +40,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -108,6 +114,10 @@ data class Detail(
     val activeS: Long?,
     /** Energy of the date; for today until 23:59, for the screen to take the current minute. */
     val energy: Energy.Result? = null,
+    /** The VO2max of [energy], for its split. */
+    val vo2max: Double? = null,
+    /** The run of nights of [energy] starts with the night of [date]: the battery then starts full. */
+    val firstNight: Boolean = false,
 ) {
     companion object {
         /** Reads the local copy and the score rows; call off the main thread. */
@@ -125,9 +135,11 @@ data class Detail(
 
             // As the Today screen: the rest heart rate and raised limit of the score row, thus no second read of 28 days
             // of heart rate. The result also holds the effort of each MET sample for the Load curve.
+            val energyIn = Energy.inputs(store)
+            val vo2max = ScoreRows.vo2max(ftu)
             val energy = runCatching {
-                Energy.day(date, Energy.inputs(store), row?.hrMax, until = if (date == today) date.atTime(23, 59) else null,
-                    restHr = row?.restDayHr, raisedLimit = row?.hrRaisedLimit, vo2max = ScoreRows.vo2max(ftu))
+                Energy.day(date, energyIn, row?.hrMax, until = if (date == today) date.atTime(23, 59) else null,
+                    restHr = row?.restDayHr, raisedLimit = row?.hrRaisedLimit, vo2max = vo2max)
             }.getOrNull()
             val eff = energy?.efforts.orEmpty()
             fun loadOf(a: Double) = Scores.roundHalfUp(100 * a / Energy.LOAD_FULL_MET_H).coerceIn(0, 100)
@@ -160,7 +172,8 @@ data class Detail(
                 }
             }
             val days = (29 downTo 0).map { date.minusDays(it.toLong()) }.map { it to rows[it] }
-            return Detail(date, row, days, night, sleepParts, inputs, band, curve, zones, trainings, dayData?.steps, dayData?.activeS, energy)
+            return Detail(date, row, days, night, sleepParts, inputs, band, curve, zones, trainings, dayData?.steps, dayData?.activeS, energy,
+                vo2max, runCatching { Energy.firstNight(date, energyIn)?.date == date }.getOrDefault(false))
         }
 
         private fun sleepParts(n: Scores.NightIn, hist: List<Scores.NightIn>, row: ScoreRow?): List<SleepPart> {
@@ -219,9 +232,12 @@ data class Detail(
 
 // ── The screens ─────────────────────────────────────────────────────────────
 
-/** [now]: the current time; for today the screens show the Energy of this minute and the Load "so far". */
+/**
+ * [now]: the current time; for today the screens show the Energy of this minute and the Load "so far".
+ * [methodOpen]: the start state of the full method on the Energy screen.
+ */
 @Composable
-fun DetailScreen(score: Score, detail: Detail?, now: LocalDateTime? = null, onBack: () -> Unit) {
+fun DetailScreen(score: Score, detail: Detail?, now: LocalDateTime? = null, methodOpen: Boolean = false, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Dk.bg).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         DetailHeader(score, detail?.date, onBack)
         if (detail == null) return@Column
@@ -230,7 +246,7 @@ fun DetailScreen(score: Score, detail: Detail?, now: LocalDateTime? = null, onBa
             Score.SLEEP -> SleepDetail(detail)
             Score.READINESS -> ReadinessDetail(detail)
             Score.LOAD -> LoadDetail(detail, today)
-            Score.ENERGY -> EnergyDetail(detail, now?.takeIf { today })
+            Score.ENERGY -> EnergyDetail(detail, now?.takeIf { today }, methodOpen)
         }
         TrendCard(score, detail)
     }
@@ -603,17 +619,14 @@ private fun LoadCurve(d: Detail) {
 
 // ── Energy ──────────────────────────────────────────────────────────────────
 
-/** One part of Energy: the value, the name and what it is. */
-private data class EnergyPart(val value: String, val name: String, val text: String)
-
 @Composable
-private fun EnergyDetail(d: Detail, now: LocalDateTime?) {
+private fun EnergyDetail(d: Detail, now: LocalDateTime?, methodOpen: Boolean) {
     val s = energyShown(d.energy, d.date, now)
     Top(Score.ENERGY, d.row, listOf(
         (s?.low?.let { "$it%" } ?: "–") to (if (s?.now == true) "Lowest so far" else "Lowest"),
         (d.energy?.night?.end?.format(HHMM) ?: "–") to "Woke up",
     )) {
-        Column(Modifier.size(150.dp).semantics(mergeDescendants = true) {
+        Column(Modifier.width(150.dp).heightIn(min = 150.dp).semantics(mergeDescendants = true) {
             contentDescription = s?.let { "Energy ${it.value} percent, ${Reading.bars(it.value)} of 5 bars, ${it.time}" } ?: "Energy: no value"
         }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Battery(s?.value ?: 0, 130)
@@ -621,54 +634,199 @@ private fun EnergyDetail(d: Detail, now: LocalDateTime?) {
         }
     }
     if (s == null) {
-        Note("Energy needs a night from the Loop for this date.")
+        Note("The battery starts with the charge of your night. The app has no night from the Loop for this day" + (if (now != null) " yet" else "") +
+            ", thus it cannot calculate the battery.")
         return
     }
-    Verdict(Reading.energy(s.value), "4 or 5 bars: plenty. 2 or 3 bars: fair. 1 bar or none: low, consider going to bed.")
+    val word = Reading.energy(s.value)
+    Verdict(word, "Calculated from your sleep, movement and heart rate. It does not know how you feel." +
+        if (word?.warn == true) " 1 bar or none: consider going to bed." else "")
+    val split = EnergySplit.of(s.e, s.point, d.row?.hrMax, d.vo2max)
+    if (split != null) UsedCard(split, s)
     Card {
         Kicker("Through the day", Modifier.padding(bottom = 2.dp))
         EnergyCurve(s, d.date, 110, guides = true, marks = Stress.marks(d.row))
     }
-    val p = s.point
-    // The fill factor of the night of the date (docs/scores.md, "The fill factor q").
-    val q = Energy.fillFactor(d.row?.readinessR)
-    // Method version 5: before the settle point of the night heart rate, sleep fills at half speed.
-    val settle = d.energy?.night?.settle?.format(HHMM)
-    val fillText = when {
-        settle != null && q < 1 -> "Half speed until $settle, then ${Scores.roundHalfUp(q * 100)}%"
-        settle != null -> "Half speed until $settle, then full speed"
-        q < 1 -> "Last night filled it at ${Scores.roundHalfUp(q * 100)}% speed"
-        else -> "Sleep fills it, time awake empties it"
+    if (split != null) StartCard(d, split)
+    StressCard(d.row)
+    if (split != null) MethodCard(d, s, split, methodOpen)
+}
+
+/** One step of the split: the battery goes [from] one value [to] the next. Null: the input is not known. */
+private class UsedStep(val name: String, val text: String, val value: String, val from: Int?, val to: Int?, val total: Boolean = false,
+    val warn: Boolean = false)
+
+/** "What used your battery": from the start value to the shown value. The numbers add up (EnergySplit). */
+@Composable
+private fun UsedCard(split: EnergySplit, s: EnergyShown) = Card {
+    Kicker(if (s.now) "What used your battery today" else "What used your battery this day")
+    Text(usedMost(split), fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, color = Dk.ink, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp))
+    // Below 0, the track gets longer to the left, so that each bar keeps its true length.
+    val low = minOf(0, split.start, split.end)
+    for (step in usedSteps(split, s)) StepRow(step, low)
+    // The load goes only to the last sample that the app read.
+    split.readTo?.takeIf { split.part(EnergySplit.Kind.MOVEMENT).points != null && it.isBefore(s.point.ts.minusMinutes(30)) }?.let {
+        Formula("Movement and heart rate count up to ${it.format(HHMM)}, the last read of the Loop.")
     }
-    val parts = listOf(
-        EnergyPart(Scores.roundHalfUp(p.reservoir).toString(), "Reservoir", fillText),
-        // Without MET data or VO2max, the load is not known.
-        EnergyPart(if (d.energy?.physicalLoad == null) "–" else signedInt(-p.load), "Physical load", "Your effort since you woke up"),
-    )
-    Card {
-        Kicker("How the value is made", Modifier.padding(bottom = 4.dp))
-        for (part in parts) {
-            Row(Modifier.fillMaxWidth().height(48.dp).semantics(mergeDescendants = true) { contentDescription = "${part.name} ${part.value.replace("−", "minus ")}: ${part.text}" },
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(part.name.uppercase(EN), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = Dk.label)
-                    Text(part.text, fontSize = 11.sp, color = Dk.ink2, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
-                }
-                Text(part.value, style = figure, fontSize = 18.sp, color = Dk.ink, textAlign = TextAlign.End, modifier = Modifier.width(56.dp))
+}
+
+internal fun usedMost(split: EnergySplit): String = when (split.most) {
+    EnergySplit.Kind.AWAKE -> "Time awake used the most"
+    EnergySplit.Kind.MOVEMENT -> "Movement used the most"
+    EnergySplit.Kind.HEART -> "A raised heart rate used the most"
+    else -> "Almost nothing used yet"
+}
+
+private fun usedSteps(split: EnergySplit, s: EnergyShown): List<UsedStep> {
+    val out = mutableListOf(UsedStep("Start", if (split.start < 0) "At ${split.from.format(HHMM)}. Below empty, shows as 0%" else "When you woke up, at ${split.from.format(HHMM)}",
+        percentText(split.start), 0, split.start, total = true))
+    var level = split.start
+    for (p in split.parts) {
+        val n = p.points
+        val (name, text) = when (p.kind) {
+            EnergySplit.Kind.AWAKE -> "Time awake" to duration(split.awakeMin)
+            EnergySplit.Kind.ASLEEP -> if (split.asleepMin == 0) continue else "Asleep again" to duration(split.asleepMin)
+            EnergySplit.Kind.MOVEMENT -> "Movement" to when (n) {
+                null -> "Not known, thus not counted"
+                0 -> "Light movement uses nothing"
+                else -> "Effort since you woke up"
+            }
+            EnergySplit.Kind.HEART -> "Raised heart rate" to when (n) {
+                null -> "Not known, thus not counted"
+                0 -> "Nothing extra"
+                else -> "Effort beyond your movement, for example cycling"
             }
         }
-        Formula(
-            "Energy = (reservoir − physical load − 70) / 30 × 100 = (${Scores.roundHalfUp(p.reservoir)} − ${Scores.roundHalfUp(p.load)} − 70) / 30 × 100 = ${s.value}%. " +
-                "100% is a full reservoir, 0% is like 29 hours awake. The reservoir comes from the SAFTE model (Hursh et al. 2004). " +
-                "The charge stops for 5 minutes after you fall asleep, and after a wake moment longer than 1 minute. " +
-                "Your alertness also follows the time of day, often with a dip after lunch and a lift in the early evening. The battery leaves this out." +
-                (if (q < 1) " Your body signals of last night were below your normal, thus the night filled the reservoir more slowly." else "") +
-                (settle?.let { " Until your heart rate settled at $it, sleep filled the reservoir at half speed." } ?: "") +
-                " The weights of the physical load and of the slower fill are provisional." +
-                (d.row?.raisedHrMin?.let { "\nRaised heart rate at rest: ${it.roundToInt()} min." } ?: ""),
-        )
+        out.add(UsedStep(name, text, n?.let { signedInt(it.toDouble()) } ?: "–", n?.let { level }, n?.let { level + it }))
+        level += n ?: 0
     }
-    StressCard(d.row)
+    out.add(UsedStep(if (s.now) "Now" else "At ${s.point.ts.format(HHMM)}",
+        if (split.end < 0) "The sum is ${percentText(split.end)}. The battery stops at 0%" else "What is left",
+        "${split.shown}%", 0, split.end, total = true, warn = split.shown <= Reading.ENERGY_LOW))
+    return out
+}
+
+private fun percentText(n: Int) = if (n < 0) "−${-n}%" else "$n%"
+
+/** "15 h 10 min", "40 min". */
+private fun duration(minutes: Int) = listOfNotNull(
+    "${minutes / 60} h".takeIf { minutes >= 60 },
+    "${minutes % 60} min".takeIf { minutes < 60 || minutes % 60 > 0 },
+).joinToString(" ")
+
+@Composable
+private fun StepRow(step: UsedStep, low: Int) {
+    val desc = "${step.name}: ${step.value.replace("−", "minus ").replace("–", "not known")}. ${step.text.replace("−", "minus ")}"
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).semantics(mergeDescendants = true) { contentDescription = desc }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(step.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Dk.ink)
+                Text(step.text, fontSize = 12.sp, lineHeight = 16.sp, color = Dk.ink2)
+            }
+            Text(step.value, style = figure, fontSize = 18.sp, color = if (step.warn) Dk.amber else if (step.total) Dk.energy else Dk.ink,
+                modifier = Modifier.padding(start = 10.dp))
+        }
+        // The right end of the track is 100%. The bar of a part hangs between the value before it and the value after it.
+        // The amber part is below 0%.
+        Canvas(Modifier.fillMaxWidth().padding(top = 5.dp).height(6.dp)) {
+            val round = CornerRadius(size.height / 2)
+            fun x(v: Int) = size.width * (v - low) / (100 - low)
+            fun bar(color: Color, a: Int, b: Int) {
+                if (b > a) drawRoundRect(color, Offset(x(a), 0f), Size(x(b) - x(a), size.height), round)
+            }
+            drawRoundRect(Dk.track, cornerRadius = round)
+            if (step.from != null && step.to != null) {
+                val a = minOf(step.from, step.to)
+                val b = maxOf(step.from, step.to)
+                bar(if (step.warn) Dk.amber else if (step.total) Dk.energy else Dk.label, maxOf(a, 0), b)
+                bar(Dk.amber, a, minOf(b, 0))
+            }
+            // The mark of 0%.
+            if (low < 0) drawRect(Dk.ink2, Offset(x(0) - 1.dp.toPx(), 0f), Size(2.dp.toPx(), size.height))
+        }
+    }
+}
+
+/**
+ * Why the battery did not start at 100%. The facts of the night work together (a slower fill counts for each
+ * minute asleep, and a low battery fills faster). Thus the card gives no points for each fact.
+ */
+@Composable
+private fun StartCard(d: Detail, split: EnergySplit) = Card {
+    Kicker("Why it started at ${split.start.coerceIn(0, 100)}%", Modifier.padding(bottom = 4.dp))
+    if (d.firstNight) {
+        Text("The app has no night before this one. The battery then starts full, also after a short night.",
+            fontSize = 13.sp, lineHeight = 18.sp, color = Dk.ink)
+        return@Card
+    }
+    val night = d.energy?.night ?: return@Card
+    val asleep = d.night?.sleepS ?: night.asleep.sumOf { (a, b) -> Duration.between(a, b).seconds }
+    FactRow("Asleep", hm(asleep) + (d.row?.sleepNeedS?.let { ". You need ${hm(it.toLong())}" } ?: ""))
+    night.settle?.let { FactRow("Heart rate calm", "At ${it.format(HHMM)}. Half charge speed until then") }
+    val q = Scores.roundHalfUp(Energy.fillFactor(d.row?.readinessR) * 100)
+    val r = d.row?.readinessR
+    FactRow("Body signals", when {
+        r == null -> "Not known. Full charge speed"
+        q >= 100 -> "Not below your normal. Full charge speed"
+        r > -1 -> "A little below your normal. $q% charge speed"
+        else -> "Below your normal. $q% charge speed"
+    })
+    Formula("These work together, thus they have no points of their own. The nights and days before count too.")
+}
+
+@Composable
+private fun FactRow(name: String, text: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).semantics(mergeDescendants = true) {}) {
+        Text(name, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, color = Dk.ink, modifier = Modifier.weight(0.42f).padding(end = 8.dp))
+        Text(text, fontSize = 13.sp, lineHeight = 18.sp, color = Dk.ink2, modifier = Modifier.weight(0.58f))
+    }
+}
+
+/** The full method with its inputs (docs/scores.md, "Energy"), closed until a tap. */
+@Composable
+private fun MethodCard(d: Detail, s: EnergyShown, split: EnergySplit, startOpen: Boolean) {
+    var open by rememberSaveable { mutableStateOf(startOpen) }
+    Card {
+        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp)
+            .clickable(role = Role.Button, onClickLabel = if (open) "Close the method" else "Open the method") { open = !open }
+            .semantics(mergeDescendants = true) { stateDescription = if (open) "Open" else "Closed" }, verticalAlignment = Alignment.CenterVertically) {
+            Text("How the battery is calculated", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Dk.ink, modifier = Modifier.weight(1f))
+            Canvas(Modifier.size(20.dp)) {
+                val (tip, side) = if (open) 0.35f to 0.65f else 0.65f to 0.35f
+                val p = Path().apply { moveTo(size.width * 0.2f, size.height * side); lineTo(size.width * 0.5f, size.height * tip); lineTo(size.width * 0.8f, size.height * side) }
+                drawPath(p, Dk.ink2, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+        }
+        if (open) for ((name, text) in methodText(d, s, split)) {
+            Column(Modifier.fillMaxWidth().padding(top = 10.dp).semantics(mergeDescendants = true) {}) {
+                Text(name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Dk.label)
+                Text(text, fontSize = 12.sp, lineHeight = 17.sp, color = Dk.ink2, modifier = Modifier.padding(top = 1.dp))
+            }
+        }
+    }
+}
+
+private fun methodText(d: Detail, s: EnergyShown, split: EnergySplit): List<Pair<String, String>> {
+    fun one(v: Double) = String.format(EN, "%.1f", v)
+    val p = s.point
+    val limit = d.row?.hrRaisedLimit?.let { "${it.roundToInt()} bpm" } ?: "your raised level"
+    // The parts of the physical load, in its own units: 30 of them are the full battery.
+    fun load(kind: EnergySplit.Kind) = split.part(kind).exact?.let { one(abs(it) * 0.3) } ?: "not known"
+    return listOf(
+        "Formula" to "(reservoir − physical load − 70) / 30 × 100 = (${one(p.reservoir)} − ${one(p.load)} − 70) / 30 × 100 = ${percentText(split.end)}" +
+            if (split.end < 0) ", shown as 0%." else ".",
+        "Scale" to "100% is a full reservoir. 0% is like 29 hours awake. 4 or 5 bars: plenty. 2 or 3 bars: fair. 1 bar or none: low.",
+        "Reservoir: ${one(p.reservoir)}" to "Your store of sleep, from the SAFTE model (Hursh et al. 2004). Each hour awake uses 3.5% of the battery. " +
+            "The app follows up to 7 nights in a row.",
+        "Charge in the night" to "Nothing in the first 5 minutes asleep, and in the 5 minutes after a wake moment longer than 1 minute. " +
+            "Half speed until your heart rate is calm. Slower when your body signals are below your normal.",
+        "Physical load: ${if (split.part(EnergySplit.Kind.MOVEMENT).exact == null) "not known" else one(p.load)}" to
+            "Movement ${load(EnergySplit.Kind.MOVEMENT)}, raised heart rate ${load(EnergySplit.Kind.HEART)}. An effort counts from 24% of your maximum (Wu and Wang 2002).",
+        "Raised heart rate" to "It counts above $limit, and only for the effort that your movement does not explain. Sport, stress, heat or illness can be the cause." +
+            (d.row?.raisedHrMin?.let { " Raised while you sat still: ${it.roundToInt()} min." } ?: ""),
+        "Not in the battery" to "How you feel, and the time of day. Alertness often has a dip after lunch and a lift in the early evening.",
+        "Provisional" to "No study gives the weight of the physical load, the slower charge after low body signals, or the half speed before your heart rate is calm.",
+    )
 }
 
 /** Stress while still (docs/scores.md, method version 6). Information only: it does not drain the battery. */

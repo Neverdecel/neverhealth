@@ -40,7 +40,8 @@ does not make images.
    ```
 
 2. Open the PNG files in `app/build/screenshots/`. There is one image for each screen and state:
-   today, building (5 nights), night not ready, empty, blocked, the three detail screens, trends,
+   today, building (5 nights), night not ready, empty, blocked, the four detail screens, the Energy
+   screen on five days (`energy-*`, 360 dp wide, also with a large font), trends,
    loop, four setup steps, and the training screens (the tab, a ride, a ride that waits for the Loop
    and GPS, and a workout).
 3. To render the screens with your own data, give a directory that has the `ble_*` directories in
