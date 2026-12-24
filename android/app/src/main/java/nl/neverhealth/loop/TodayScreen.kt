@@ -582,11 +582,15 @@ internal class EnergyShown(val e: Energy.Result, val point: Energy.Point, val wa
 
 internal fun energyShown(e: Energy.Result?, date: LocalDate, now: LocalDateTime?): EnergyShown? {
     if (e == null) return null
-    val last = (if (now != null) e.curve.lastOrNull { !it.ts.isAfter(now) } else e.curve.lastOrNull { it.awake }) ?: return null
     val wake = e.night?.end ?: date.atStartOfDay()
-    val day = if (now != null) emptyList() else e.curve.dropWhile { it.ts.isBefore(wake) }.takeWhile { it.awake }
-    return EnergyShown(e, day.lastOrNull() ?: last, wake, now != null)
+    // Without a minute after the wake-up, a past day has no value: a wake moment in the night is not its end.
+    val point = (if (now != null) e.curve.lastOrNull { !it.ts.isAfter(now) }
+        else e.curve.dropWhile { it.ts.isBefore(wake) }.takeWhile { it.awake }.lastOrNull()) ?: return null
+    return EnergyShown(e, point, wake, now != null)
 }
+
+/** The night is known, but the app has no data after the wake-up: the band was off, or its battery was empty. */
+internal const val NO_DAY_DATA = "No data from the Loop for this day after you woke up."
 
 /**
  * The Energy battery: 5 bars of 20% (docs/scores.md, "The bars"). With 1 bar or none, the bars are amber: consider
@@ -665,7 +669,11 @@ internal fun EnergyCurve(s: EnergyShown, date: LocalDate, heightDp: Int, guides:
  */
 @Composable
 private fun EnergyCard(view: DayView, now: LocalDateTime?, onOpen: (() -> Unit)?) {
-    val s = energyShown(view.energy, view.date, now) ?: return
+    val s = energyShown(view.energy, view.date, now)
+    if (s == null) {
+        if (view.energy?.night != null) Note(NO_DAY_DATA)
+        return
+    }
     val word = Reading.energy(s.value)
     val desc = "Energy ${s.value} percent, ${Reading.bars(s.value)} of 5 bars, ${s.time}" + (word?.let { ", ${it.text}" } ?: "")
     Card(onClick = onOpen, clickLabel = "Open Energy") {

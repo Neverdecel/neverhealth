@@ -636,7 +636,8 @@ private fun EnergyDetail(d: Detail, now: LocalDateTime?, methodOpen: Boolean, us
         }
     }
     if (s == null) {
-        Note("The battery starts with the charge of your night. The app has no night from the Loop for this day" + (if (now != null) " yet" else "") +
+        if (d.energy?.night != null) Note(NO_DAY_DATA)
+        else Note("The battery starts with the charge of your night. The app has no night from the Loop for this day" + (if (now != null) " yet" else "") +
             ", thus it cannot calculate the battery.")
         return
     }

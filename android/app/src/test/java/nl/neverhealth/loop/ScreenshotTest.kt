@@ -150,6 +150,13 @@ class ScreenshotTest {
             "sleepEndTime":"${next}T06:00:00+01:00","sleepWakePhases":[{"secondsFromSleepStart":0,"state":"NONREM12"},
             {"secondsFromSleepStart":6300,"state":"WAKE"},{"secondsFromSleepStart":7800,"state":"NONREM12"}]}}]""")
         energyShot("energy-past-day", again, day, next.atTime(9, 0))
+        // A past day whose last sample is at 04:30, after a wake moment in the night (band off or empty).
+        val off = store(EnergyDay.BAD_NIGHT, day.atTime(4, 30))
+        energyShot("energy-no-day-data", off, day, next.atTime(9, 0))
+        val offScores = ScoreStore(tmp.newFolder())
+        ScoreRows.update(off, offScores, null, ftu, next, next)
+        val offWeek = TodayData.load(off, offScores, next, ScoreRows.vo2max(ftu))
+        shot("today-no-day-data") { TodayScreen(state(next.atTime(9, 0), offWeek), onFix = {}, day = day) }
         // The same evening, during the wake period: today shows this minute.
         energyShot("energy-asleep-again", again, day, day.atTime(23, 30))
         // The heart rate did not settle: the settle point is the end of the night.

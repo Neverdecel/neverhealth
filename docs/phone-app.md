@@ -782,6 +782,9 @@ Rules:
    continues without a read, but the effort does not.
 5. Without a night on the date, there is no battery and no split. This is also the state before the first
    read of the day. The screen tells why.
+6. When the last heart rate sample of a past day is before the wake-up, the day has no battery and no split.
+   The band was off, or its battery was empty. The Energy screen and the Today screen then show "No data from
+   the Loop for this day after you woke up."
 
 ### The headline
 

@@ -278,6 +278,35 @@ class EnergySplitTest {
         assertTrue(differences.getValue("awake again soon after the sleep onset").any { it > 1 })
     }
 
+    /** The last heart rate sample is in the night, after a wake moment: the band was off when the user woke up. */
+    @Test
+    fun aPastDayWithoutDataAfterTheWakeUpHasNoValue() {
+        val end = day.atTime(7, 0)
+        val from = end.minusHours(8)
+        val night = Energy.Night(day, from, end, listOf(from to day.atTime(3, 0), day.atTime(3, 20) to end))
+        // The curve starts at the end of the first night, thus the wake moment needs a night before it.
+        val before = Energy.Night(day.minusDays(1), from.minusDays(1), end.minusDays(1), listOf(from.minusDays(1) to end.minusDays(1)))
+        fun shown(last: LocalDateTime): Pair<Energy.Result, EnergyShown?> {
+            val inp = Energy.Inputs(recorded = { mapOf(day to night, day.minusDays(1) to before)[it] }, activityOf = { emptyList() },
+                samplesOf = { d -> if (d == day) generateSequence(day.atStartOfDay()) { it.plusMinutes(1) }.takeWhile { !it.isAfter(last) }.map { HrPoint(it, 65f) }.toList() else emptyList() },
+                trainingsOf = { emptyList() }, metOf = { emptyList() })
+            val e = Energy.day(day, inp, 190.0, restHr = 60.0, raisedLimit = 90.0, vo2max = vo2)
+            return e to energyShown(e, day, null)
+        }
+        for (last in listOf(day.atTime(3, 10), day.atTime(5, 0), day.atTime(6, 59))) {
+            val (e, s) = shown(last)
+            assertTrue("$last", e.curve.any { it.awake }) // the wake moment that the screen showed before
+            assertNull("$last", s)
+            assertNull("$last", e.energy)
+            assertNull("$last", e.energyLow)
+        }
+        // From the minute of the wake-up, there is a value and a split.
+        val (e, s) = shown(end)
+        assertEquals(end, s!!.point.ts)
+        assertEquals(e.energy, s.value)
+        assertNotNull(EnergySplit.of(e, s.point, 190.0, vo2))
+    }
+
     @Test
     fun longWakeMoments() {
         val t = day.atTime(0, 0)
