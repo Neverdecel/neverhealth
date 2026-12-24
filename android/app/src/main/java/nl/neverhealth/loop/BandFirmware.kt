@@ -1,5 +1,6 @@
 package nl.neverhealth.loop
 
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -32,7 +33,14 @@ data class BandFirmware(val version: String, val readAt: LocalDateTime) {
          */
         suspend fun read(log: (String) -> Unit, maxMs: Long = MAX_MS, get: suspend () -> ByteArray): BandFirmware? {
             val problem = try {
-                val file = withTimeoutOrNull(maxMs) { get() }
+                val file = withTimeoutOrNull(maxMs) {
+                    try {
+                        get()
+                    } catch (e: Throwable) {
+                        ensureActive() // the SDK wraps the cancellation at the limit in a normal Exception
+                        throw e
+                    }
+                }
                 val version = file?.let(::version)
                 if (version != null) return BandFirmware(version, LocalDateTime.now())
                 if (file == null) "duurde te lang" else "geen versie in het bestand"

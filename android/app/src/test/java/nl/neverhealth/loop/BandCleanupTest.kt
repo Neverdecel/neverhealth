@@ -637,9 +637,15 @@ class BandCleanupTest {
         assertFalse(Regex("""api\.(delete|remove|doFactoryReset|doRestart|writeFile)(?!StoredDeviceData)""").containsMatchIn(all))
         val loop = sources.getValue("Loop.kt")
         assertEquals(1, Regex("""BandCleaner\(""").findAll(all.replace("class BandCleaner(", "")).count())
-        assertTrue("gate.busy(openExercise, waiting.value, TrainingState.running.value, LiveBand.wanted)" in loop)
+        assertTrue("val bandBusy = { gate.busy(openExercise, waiting.value, TrainingState.running.value, LiveBand.wanted) }" in loop)
         assertTrue("retries::ids, outbox, gate::level," in loop)
-        assertTrue(Regex("""LiveBand\.wanted\) }, \{ connected\.value }, log,\s+\)\.run\(started, summary\)""").containsMatchIn(loop))
+        assertTrue(Regex("""gate::level,\s+bandBusy, \{ connected\.value }, log,\s+\)\.run\(started, summary\)""").containsMatchIn(loop))
+        // The firmware version: one call, of this file, as the last step after the data and the cleanup.
+        assertEquals("/DEVICE.BPB", BandFirmware.PATH)
+        assertEquals(1, Regex("""BandFirmware\.read\(""").findAll(all).count())
+        val firmware = Regex("""if \(!bandBusy\(\)\) summary\.firmware = BandFirmware\.read\(log\) \{ api\.getFile\(deviceId, BandFirmware\.PATH\) }\s+} finally \{""").find(loop)
+        assertTrue(firmware != null && firmware.range.first > loop.indexOf(").run(started, summary)") && firmware.range.first > loop.indexOf(".days(SdkFiles("))
+        assertTrue(loop.indexOf(").run(started, summary)") > loop.indexOf(".days(SdkFiles(") && ".days(SdkFiles(" in loop)
         // The full class: the date goes to the SDK as it is.
         assertEquals("""private class SdkAutoFiles(private val id: String) : AutoFiles {
             override suspend fun names() = api.getFileList(id, BandCleaner.FOLDER, false)

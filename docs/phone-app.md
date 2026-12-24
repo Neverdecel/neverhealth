@@ -493,6 +493,9 @@ How the app reads the version (`BandFirmware.kt`):
 - It reads the file one time in each read of the band, after the data and the cleanup. It stops after 5
   seconds. The SDK can then need a maximum of 7 seconds more to end the transfer. The live data and a training
   do not read it.
+- It does not read the file when a training, a different read or the live data needs the band. The cleanup has the
+  same rule (`BandGate.busy`). The live data runs while the app is open, thus the version comes from a read in the
+  background.
 - A failure gives one line in the app log: `Firmwareversie van de Loop niet gelezen`. It is not a read error. It
   has no effect on the days of the next read or on the cleanup. The last version stays, with its date.
 - When Android stops the job during this file, the data of the read is already complete, and it counts.
@@ -514,7 +517,7 @@ The SDK has the function `updateFirmware`. These facts come from the source of S
    (`BATTERY_TOO_LOW`), but an answer to the write comes after the reset.
 3. It keeps the backup of the settings only in the memory of the app. When Android stops the app after the reset,
    the backup is lost. The function also continues when it cannot save or restore a file: it only writes a line to
-   its log.
+   its log. When it cannot make a folder, the restore stops, and the files after it do not come back.
 4. It ignores a lost connection during the write, because the band also disconnects when it starts again. It then
    connects again and reports a successful update. It does not read the version again.
 

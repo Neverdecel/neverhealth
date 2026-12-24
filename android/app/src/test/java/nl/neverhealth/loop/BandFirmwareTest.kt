@@ -68,9 +68,16 @@ class BandFirmwareTest {
         assertFalse(log.any { "TESTDEV1" in it })
     }
 
+    /** The band does not answer. `getFile` of the SDK wraps each error, also a cancellation, in a normal Exception. */
+    private suspend fun noAnswer(): ByteArray = try {
+        awaitCancellation()
+    } catch (e: Throwable) {
+        throw Exception(e)
+    }
+
     @Test
     fun aBandThatDoesNotAnswerStopsAtTheLimit() {
-        assertNull(read(maxMs = 50) { awaitCancellation() })
+        assertNull(read(maxMs = 50) { noAnswer() })
         assertEquals(listOf("Firmwareversie van de Loop niet gelezen: duurde te lang"), log)
     }
 
@@ -81,7 +88,7 @@ class BandFirmwareTest {
         runBlocking {
             val asked = CompletableDeferred<Unit>()
             val job = launch {
-                BandFirmware.read(log::add) { asked.complete(Unit); awaitCancellation() }
+                BandFirmware.read(log::add) { asked.complete(Unit); noAnswer() }
                 after = true
             }
             asked.await()
@@ -89,6 +96,8 @@ class BandFirmwareTest {
             job.join()
         }
         assertTrue(after)
+        assertEquals(1, log.size)
+        assertFalse(log.single(), "duurde te lang" in log.single())
     }
 
     @Test
