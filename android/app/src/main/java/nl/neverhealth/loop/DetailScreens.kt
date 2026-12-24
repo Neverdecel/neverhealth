@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -234,10 +235,11 @@ data class Detail(
 
 /**
  * [now]: the current time; for today the screens show the Energy of this minute and the Load "so far".
- * [methodOpen]: the start state of the full method on the Energy screen.
+ * [methodOpen]: the start state of the full method on the Energy screen. [usual]: the earlier days for its headline.
  */
 @Composable
-fun DetailScreen(score: Score, detail: Detail?, now: LocalDateTime? = null, methodOpen: Boolean = false, onBack: () -> Unit) {
+fun DetailScreen(score: Score, detail: Detail?, now: LocalDateTime? = null, methodOpen: Boolean = false,
+    usual: EnergyUsual.Days? = null, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Dk.bg).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         DetailHeader(score, detail?.date, onBack)
         if (detail == null) return@Column
@@ -246,7 +248,7 @@ fun DetailScreen(score: Score, detail: Detail?, now: LocalDateTime? = null, meth
             Score.SLEEP -> SleepDetail(detail)
             Score.READINESS -> ReadinessDetail(detail)
             Score.LOAD -> LoadDetail(detail, today)
-            Score.ENERGY -> EnergyDetail(detail, now?.takeIf { today }, methodOpen)
+            Score.ENERGY -> EnergyDetail(detail, now?.takeIf { today }, methodOpen, usual)
         }
         TrendCard(score, detail)
     }
@@ -620,7 +622,7 @@ private fun LoadCurve(d: Detail) {
 // ── Energy ──────────────────────────────────────────────────────────────────
 
 @Composable
-private fun EnergyDetail(d: Detail, now: LocalDateTime?, methodOpen: Boolean) {
+private fun EnergyDetail(d: Detail, now: LocalDateTime?, methodOpen: Boolean, usual: EnergyUsual.Days?) {
     val s = energyShown(d.energy, d.date, now)
     Top(Score.ENERGY, d.row, listOf(
         (s?.low?.let { "$it%" } ?: "–") to (if (s?.now == true) "Lowest so far" else "Lowest"),
@@ -642,7 +644,7 @@ private fun EnergyDetail(d: Detail, now: LocalDateTime?, methodOpen: Boolean) {
     Verdict(word, "Calculated from your sleep, movement and heart rate. It does not know how you feel." +
         if (word?.warn == true) " 1 bar or none: consider going to bed." else "")
     val split = EnergySplit.of(s.e, s.point, d.row?.hrMax, d.vo2max)
-    if (split != null) UsedCard(split, s)
+    if (split != null) UsedCard(split, s, usual)
     Card {
         Kicker("Through the day", Modifier.padding(bottom = 2.dp))
         EnergyCurve(s, d.date, 110, guides = true, marks = Stress.marks(d.row))
@@ -658,9 +660,14 @@ private class UsedStep(val name: String, val text: String, val value: String, va
 
 /** "What used your battery": from the start value to the shown value. The numbers add up (EnergySplit). */
 @Composable
-private fun UsedCard(split: EnergySplit, s: EnergyShown) = Card {
+private fun UsedCard(split: EnergySplit, s: EnergyShown, usual: EnergyUsual.Days?) = Card {
     Kicker(if (s.now) "What used your battery today" else "What used your battery this day")
-    Text(usedMost(split), fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, color = Dk.ink, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp))
+    // The effort is known up to the last read, thus the comparison is at that time.
+    val until = split.readTo?.takeIf { it.isBefore(s.point.ts) } ?: s.point.ts
+    val minutes = Duration.between(split.from, until).toMinutes().toInt()
+    val (title, text) = remember(split.start, split.end, usual, minutes, s.now) { headline(split, usual?.let { EnergyUsual.compare(it, minutes) }, s.now) }
+    Text(title, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, color = Dk.ink, modifier = Modifier.padding(top = 4.dp))
+    Text(text, fontSize = 12.sp, lineHeight = 16.sp, color = Dk.ink2, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp))
     // Below 0, the track gets longer to the left, so that each bar keeps its true length.
     val low = minOf(0, split.start, split.end)
     for (step in usedSteps(split, s)) StepRow(step, low)
@@ -670,16 +677,35 @@ private fun UsedCard(split: EnergySplit, s: EnergyShown) = Card {
     }
 }
 
-internal fun usedMost(split: EnergySplit): String = when (split.most) {
-    EnergySplit.Kind.AWAKE -> "Time awake used the most"
-    EnergySplit.Kind.MOVEMENT -> "Movement used the most"
-    EnergySplit.Kind.HEART -> "A raised heart rate used the most"
-    else -> "Almost nothing used yet"
+/** The headline and one line under it (docs/phone-app.md, "The headline"). [usual]: null while the app compares. */
+internal fun headline(split: EnergySplit, usual: EnergyUsual.Result?, now: Boolean): Pair<String, String> {
+    val neutral = "${split.start.coerceIn(0, 100)}% at the start, ${split.shown}% ${if (now) "now" else "at the end"}"
+    if (usual == null) return neutral to "Comparing with your earlier days…"
+    val top = usual.unusual.firstOrNull()
+    if (top != null) {
+        val text = when (top.what) {
+            EnergyUsual.What.START -> if (top.more) "Started higher than usual" else "Started lower than usual"
+            EnergyUsual.What.MOVEMENT -> "Movement used ${if (top.more) "more" else "less"} than usual"
+            EnergyUsual.What.HEART -> "Raised heart rate used ${if (top.more) "more" else "less"} than usual"
+        }
+        val (start, used) = usual.unusual.partition { it.what == EnergyUsual.What.START }
+        val sentences = start.map { "Your usual start: ${Scores.roundHalfUp(it.usual.median)}%." } + listOfNotNull(used.takeIf { it.isNotEmpty() }?.joinToString(
+            ", ", "Your usual by ${if (now) "now" else "then"}: ", ".") {
+            (if (it.what == EnergyUsual.What.MOVEMENT) "movement " else "raised heart rate ") + signedInt(-it.usual.median)
+        })
+        return text to sentences.joinToString(" ")
+    }
+    return when {
+        usual.complete -> (if (now) "A usual day so far" else "A usual day") to "Compared with ${usual.days} earlier days, at the same time after you woke up."
+        usual.missing == EnergyUsual.What.START -> neutral to "Not compared with earlier days: the start is not measured."
+        usual.missing != null -> neutral to "Not compared with earlier days: a part of this day is not known."
+        else -> neutral to "Compares with your own days after ${Scores.MIN_DAYS} complete days. Now: ${usual.days}."
+    }
 }
 
 private fun usedSteps(split: EnergySplit, s: EnergyShown): List<UsedStep> {
     val out = mutableListOf(UsedStep("Start", if (split.start < 0) "At ${split.from.format(HHMM)}. Below empty, shows as 0%" else "When you woke up, at ${split.from.format(HHMM)}",
-        percentText(split.start), 0, split.start, total = true))
+        percentText(split.start), 0, split.start, total = true, warn = split.start < 0))
     var level = split.start
     for (p in split.parts) {
         val n = p.points
@@ -694,7 +720,7 @@ private fun usedSteps(split: EnergySplit, s: EnergyShown): List<UsedStep> {
             EnergySplit.Kind.HEART -> "Raised heart rate" to when (n) {
                 null -> "Not known, thus not counted"
                 0 -> "Nothing extra"
-                else -> "Effort beyond your movement, for example cycling"
+                else -> "Effort that movement does not explain"
             }
         }
         out.add(UsedStep(name, text, n?.let { signedInt(it.toDouble()) } ?: "–", n?.let { level }, n?.let { level + it }))
@@ -833,7 +859,7 @@ private fun methodText(d: Detail, s: EnergyShown, split: EnergySplit): List<Pair
     )
 }
 
-/** Stress while still (docs/scores.md, method version 6). Information only: it does not drain the battery. */
+/** Stress while still (docs/scores.md, method version 6). Information only: the minutes do not drain the battery. */
 @Composable
 private fun StressCard(row: ScoreRow?) {
     val still = row?.stillMin ?: return
@@ -864,7 +890,7 @@ private fun StressCard(row: ScoreRow?) {
                     "${Stress.HR_MARGIN.roundToInt()} bpm above your calm level (${calmHr.roundToInt()} bpm) and your HRV is " +
                     "below ${(Stress.RMSSD_FACTOR * 100).roundToInt()}% of your calm level (${calmRmssd.roundToInt()} ms). " +
                     "The calm level is the calmest quarter of your still periods in 28 days. The amber marks on the curve " +
-                    "show when. This is information only: stress does not drain the battery yet. The limits are provisional."
+                    "show when. These minutes do not drain the battery. A clearly raised heart rate can. The limits are provisional."
             },
         )
     }

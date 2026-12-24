@@ -726,7 +726,7 @@ Version 0.13.0 adds method version 6: the stress while still. See
 
 - **Energy screen**: a card "Stress while still" under the parts of Energy, with the stress minutes
   and their part of the still time. Amber marks on the curve show the stress periods. The value is
-  information only. It does not drain the battery.
+  information only. These minutes do not drain the battery. A clearly raised heart rate can.
 - The app reads the beat-to-beat record (`ble_ppi247`, 10 to 20 MB each day) as a stream. It keeps
   the still periods of each date in the score row. Thus each update reads only the records of the
   dates that change.
@@ -783,6 +783,39 @@ Rules:
 5. Without a night on the date, there is no battery and no split. This is also the state before the first
    read of the day. The screen tells why.
 
+### The headline
+
+The headline of the split tells what is unusual on this day, against the own earlier days. It is not a
+score. It uses the rule of [scores.md](scores.md), "The personal normal".
+
+1. Three values count: the start value, the points that the movement used, and the points that the raised
+   heart rate used. The time awake does not count, because it uses the same points on each day at the
+   same time after the wake-up.
+2. The app compares the movement and the raised heart rate at the same number of minutes after the
+   wake-up. For today, this is the time of the last read. An earlier day that ended before that number of
+   minutes counts with its value at the end of its date.
+3. The earlier days are the 28 days before the date. Each value needs 14 earlier days.
+4. The normal range is the median ± 2 × spread. The spread is at least 2 points, as for the arc of a
+   score. Thus a difference of 4 points or less is never unusual.
+5. A value counts only when its inputs are known. For the movement and the raised heart rate, the samples
+   must cover 90% of the time since the wake-up. A MET sample covers at most 60 seconds and a heart rate
+   sample at most 10 minutes, as in the calculation. The 90% has no source. It is a reading aid.
+6. The start value of the first night of a run does not count, because the battery then always starts
+   full.
+
+| Case | Headline | Line under it |
+|---|---|---|
+| One or more values are outside their normal range | The value with the largest distance from its median, in points. For example "Movement used more than usual" or "Started lower than usual" | The median of each unusual value |
+| The three values are inside their normal range | "A usual day so far", or "A usual day" for a past date | The number of earlier days |
+| No unusual value, and a value has fewer than 14 earlier days | Neutral, for example "77% at the start, 7% now" | The number of complete days up to now |
+| No unusual value, and a value of the date itself is not known | Neutral | The start is not measured, or a part of this day is not known |
+
+The comparison is in `EnergyUsual.kt`. It reads the earlier days from the local copy, without the curve of
+the reservoir. The screen does not wait for it. It shows the neutral headline until the comparison is
+ready.
+
+### The start value and the method
+
 The card "Why it started at …" gives facts of the last night: the time asleep and the sleep need, the
 time of the settle point, and the fill factor q. It gives no points for them, because they depend on each
 other: q and the half speed multiply each other, they apply only to minutes asleep, and an emptier
@@ -824,6 +857,7 @@ Code, in `android/app/src/main/java/nl/neverhealth/loop/`:
 | `Scores.kt` | The formulas of the scores. A copy of `scores.py` on the laptop. See [scores.md](scores.md). |
 | `Energy.kt` | Energy. A copy of `energy.py` on the laptop. See [scores.md](scores.md), "Energy". |
 | `EnergySplit.kt` | The split of the battery for the Energy screen, without SDK classes |
+| `EnergyUsual.kt` | The headline of the split: the day against the own earlier days |
 | `Stress.kt` | The stress while still. A copy of `stress.py` on the laptop. |
 | `ScoreRows.kt` | Makes the score rows from the local copy and keeps them in `files/scores/<date>.json` |
 | `TodayScreen.kt` | The home screen and the colors of the redesign |

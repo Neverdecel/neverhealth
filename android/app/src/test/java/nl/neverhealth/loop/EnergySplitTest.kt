@@ -74,7 +74,6 @@ class EnergySplitTest {
         assertEquals(e.energy, s.start)
         assertEquals(s.start, s.end)
         assertEquals(listOf(0, 0, 0, 0), s.parts.map { it.points })
-        assertNull(s.most)
     }
 
     @Test
@@ -87,7 +86,6 @@ class EnergySplitTest {
         assertEquals(-34.7, s.part(Kind.AWAKE).exact!!, 0.05)
         assertEquals(0, s.part(Kind.MOVEMENT).points)
         assertEquals(0, s.part(Kind.HEART).points)
-        assertEquals(Kind.AWAKE, s.most)
     }
 
     /** One hour of movement, then one hour of the same effort that only the heart rate shows. */
@@ -121,7 +119,6 @@ class EnergySplitTest {
         val s = e.split(22)!!
         assertTrue("${s.end}", s.end < 0)
         assertEquals(0, s.shown)
-        assertEquals(Kind.MOVEMENT, s.most)
     }
 
     @Test

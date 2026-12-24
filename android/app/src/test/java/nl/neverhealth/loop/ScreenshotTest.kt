@@ -88,44 +88,68 @@ class ScreenshotTest {
         for (score in Score.entries) shot("detail-${score.name.lowercase()}") { DetailScreen(score, detail, now) {} }
     }
 
-    /** The Energy screen on five synthetic days: on the smallest usual width, and with a large font. */
+    /** The Energy screen of [day]; [seen]: the current time. */
+    private fun energyShot(name: String, local: LocalStore, day: LocalDate, seen: LocalDateTime, person: Ftu = ftu, open: Boolean = false, stress: Boolean = false) {
+        val scores = ScoreStore(tmp.newFolder())
+        ScoreRows.update(local, scores, null, person, day, day)
+        val loaded = Detail.load(local, scores, day, person, seen.toLocalDate())
+        // The stress card: invented values.
+        val detail = if (stress) loaded.copy(row = loaded.row?.copy(stillMin = 480.0, stressMin = 55.0, calmHr = 62.0, calmRmssd = 48.0)) else loaded
+        val usual = EnergyUsual.load(local, scores, day, person)
+        shot(name) { DetailScreen(Score.ENERGY, detail, seen, methodOpen = open, usual = usual) {} }
+    }
+
+    private fun window(height: Int, font: Float = 1f) {
+        RuntimeEnvironment.setQualifiers("w360dp-h${height}dp-xhdpi")
+        RuntimeEnvironment.setFontScale(font)
+    }
+
+    /** The Energy screen on synthetic days with 24 earlier days: on the smallest usual width, and with a large font. */
     @Test
     fun energyDays() {
         val day = LocalDate.of(2026, 11, 10)
-        // The last read is old, and the band settings have no VO2max. Then the battery does not count an effort.
-        RuntimeEnvironment.setQualifiers("w360dp-h1450dp-xhdpi")
-        for ((name, person) in listOf("energy-old-read" to ftu, "energy-no-vo2max" to ftu.copy(vo2Max = 0))) {
-            val local = LocalStore(tmp.newFolder()).apply { energyDay(EnergyDay.HARD, day, day.atTime(15, 0)) }
-            val scores = ScoreStore(tmp.newFolder())
-            ScoreRows.update(local, scores, null, person, day, day)
-            val detail = Detail.load(local, scores, day, person, day)
-            shot(name) { DetailScreen(Score.ENERGY, detail, day.atTime(20, 15)) {} }
-        }
-        // A past day without a night before it: the battery starts full.
-        run {
-            val local = LocalStore(tmp.newFolder()).apply { energyDay(EnergyDay.BAD_NIGHT, day, day.atTime(23, 30)) }
-            for (kind in listOf("ble_sleep", "ble_activity_samples")) File(local.dir, "$kind/${day.minusDays(1)}.json").delete()
-            val scores = ScoreStore(tmp.newFolder())
-            ScoreRows.update(local, scores, null, ftu, day, day)
-            val detail = Detail.load(local, scores, day, ftu, day.plusDays(1))
-            // The stress card: invented values.
-            val row = detail.row?.copy(stillMin = 480.0, stressMin = 55.0, calmHr = 62.0, calmRmssd = 48.0)
-            shot("energy-first-night") { DetailScreen(Score.ENERGY, detail.copy(row = row), day.plusDays(1).atTime(9, 0)) {} }
-        }
         for (kind in EnergyDay.entries) {
             val now = day.atTime(if (kind == EnergyDay.EMPTY) 22 else 20, 15)
-            val local = LocalStore(tmp.newFolder()).apply { energyDay(kind, day, now.minusMinutes(4)) }
-            val scores = ScoreStore(tmp.newFolder())
-            ScoreRows.update(local, scores, null, ftu, day, day)
-            val detail = Detail.load(local, scores, day, ftu, day)
+            val local = LocalStore(tmp.newFolder()).apply { energyDay(kind, day, now.minusMinutes(4), history = 24) }
             val name = "energy-${kind.name.lowercase().replace('_', '-')}"
-            for ((suffix, font, open) in listOf(Triple("", 1f, false), Triple("-large-font", 1.5f, false), Triple("-method", 1f, true))) {
-                val height = if (kind == EnergyDay.NO_NIGHT) 600 else if (font > 1) 2100 else if (open) 2150 else 1450
-                RuntimeEnvironment.setQualifiers("w360dp-h${height}dp-xhdpi")
-                RuntimeEnvironment.setFontScale(font)
-                shot(name + suffix) { DetailScreen(Score.ENERGY, detail, now, methodOpen = open) {} }
-            }
+            val short = kind == EnergyDay.NO_NIGHT
+            window(if (short) 600 else 1500)
+            energyShot(name, local, day, now)
+            window(if (short) 600 else 2250, font = 1.5f)
+            energyShot("$name-large-font", local, day, now)
+            window(if (short) 600 else 2200)
+            energyShot("$name-method", local, day, now, open = true)
         }
+    }
+
+    /** The Energy screen with few earlier days, with old or missing data, and on past days. */
+    @Test
+    fun energyStates() {
+        val day = LocalDate.of(2026, 11, 10)
+        val now = day.atTime(20, 15)
+        window(1500)
+        fun store(kind: EnergyDay, until: LocalDateTime, history: Int = 24) = LocalStore(tmp.newFolder()).apply { energyDay(kind, day, until, history) }
+        energyShot("energy-few-days", store(EnergyDay.CALM, now, history = 9), day, now)
+        energyShot("energy-old-read", store(EnergyDay.HARD, day.atTime(15, 0)), day, now)
+        // The band settings have no VO2max. Then the battery does not count an effort.
+        energyShot("energy-no-vo2max", store(EnergyDay.HARD, now), day, now, person = ftu.copy(vo2Max = 0))
+        // The comparison of the earlier days is not ready.
+        val local = store(EnergyDay.CALM, now)
+        val scores = ScoreStore(tmp.newFolder())
+        ScoreRows.update(local, scores, null, ftu, day, day)
+        val detail = Detail.load(local, scores, day, ftu, day)
+        shot("energy-comparing") { DetailScreen(Score.ENERGY, detail, now) {} }
+        // A past day without a night before it: the battery starts full.
+        val first = store(EnergyDay.BAD_NIGHT, day.atTime(23, 30), history = 1)
+        for (kind in listOf("ble_sleep", "ble_activity_samples")) File(first.dir, "$kind/${day.minusDays(1)}.json").delete()
+        energyShot("energy-first-night", first, day, day.plusDays(1).atTime(9, 0), stress = true)
+        // A past day on which the next night starts at 21:30, with a wake period from 23:15 to 23:40.
+        val again = store(EnergyDay.CALM, day.atTime(23, 59))
+        val next = day.plusDays(1)
+        again.raw("ble_sleep", "$next", """[{"date":"$next","result":{"sleepResultDate":"$next","sleepStartTime":"${day}T21:30:00+01:00",
+            "sleepEndTime":"${next}T06:00:00+01:00","sleepWakePhases":[{"secondsFromSleepStart":0,"state":"NONREM12"},
+            {"secondsFromSleepStart":6300,"state":"WAKE"},{"secondsFromSleepStart":7800,"state":"NONREM12"}]}}]""")
+        energyShot("energy-asleep-again", again, day, next.atTime(9, 0))
     }
 
     @Test

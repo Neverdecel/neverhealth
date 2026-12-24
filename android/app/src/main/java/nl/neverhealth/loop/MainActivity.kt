@@ -470,7 +470,15 @@ class MainActivity : ComponentActivity() {
                         .getOrNull()
                 }
             }
-            DetailScreen(score, detail, now) { open = null }
+            // The comparison reads up to 28 earlier days. The screen does not wait for it.
+            val usual by produceState<EnergyUsual.Days?>(null, score, date, last) {
+                if (score == Score.ENERGY) value = withContext(Dispatchers.IO) {
+                    runCatching { EnergyUsual.load(SharedLocal.get(this@MainActivity), SharedScores.get(this@MainActivity), date, cfg.ftuOn(date)) }
+                        .onFailure { status.log("Vergelijking van Energy mislukt: ${it.javaClass.simpleName} ${it.message}") }
+                        .getOrDefault(EnergyUsual.Days(null, emptyList()))
+                }
+            }
+            DetailScreen(score, detail, now, usual = usual) { open = null }
         } else {
             var tab by rememberSaveable { mutableStateOf(Tab.TODAY.name) }
             val current = runCatching { Tab.valueOf(tab) }.getOrDefault(Tab.TODAY)

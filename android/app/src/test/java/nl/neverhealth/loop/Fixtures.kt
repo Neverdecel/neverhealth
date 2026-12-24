@@ -182,27 +182,31 @@ fun LocalStore.synthetic(day: LocalDate, until: LocalDateTime, nights: Int = 20,
 }
 
 /** The synthetic days for the Energy screen (ScreenshotTest). */
-enum class EnergyDay { CALM, HARD, BAD_NIGHT, EMPTY, NO_NIGHT }
+enum class EnergyDay { CALM, HARD, BAD_NIGHT, EMPTY, NO_NIGHT, WALK, START_BELOW }
 
 /**
  * The synthetic person with a different [day]: its movement, its heart rate and the last nights. The heart rate and
- * the MET have a sample each minute.
+ * the MET have a sample each minute. [history]: the days before it with this data, at least 1; each third one has a
+ * walk of 20 minutes.
  */
-fun LocalStore.energyDay(kind: EnergyDay, day: LocalDate, until: LocalDateTime) {
+fun LocalStore.energyDay(kind: EnergyDay, day: LocalDate, until: LocalDateTime, history: Int = 1) {
     synthetic(day, until, 24, lastNight = kind != EnergyDay.NO_NIGHT)
     File(dir, "ble_training").deleteRecursively()
     val time = DateTimeFormatter.ofPattern("HH:mm:ss.SSS")
     val rnd = Random(11)
 
     // Short nights with an HRV below the normal; the heart rate of the last one stays high until 02:30.
-    val short = when (kind) { EnergyDay.BAD_NIGHT -> 1; EnergyDay.EMPTY -> 3; else -> 0 }
+    val short = when (kind) { EnergyDay.BAD_NIGHT -> 1; EnergyDay.EMPTY -> 3; EnergyDay.START_BELOW -> 8; else -> 0 }
+    // START_BELOW: nights of 3 hours, from 03:00.
+    val (bed, stages) = if (kind == EnergyDay.START_BELOW) "03:00" to """{"secondsFromSleepStart":0,"state":"NONREM12"},
+        {"secondsFromSleepStart":3600,"state":"NONREM3"}""" else "00:40" to """{"secondsFromSleepStart":0,"state":"NONREM12"},
+        {"secondsFromSleepStart":5400,"state":"WAKE"},{"secondsFromSleepStart":7200,"state":"NONREM12"},
+        {"secondsFromSleepStart":10800,"state":"NONREM3"},{"secondsFromSleepStart":13800,"state":"REM"},
+        {"secondsFromSleepStart":16200,"state":"NONREM12"}"""
     for (i in 0 until short) {
         val date = day.minusDays(i.toLong())
         raw("ble_sleep", "$date", """[{"date":"$date","result":{"sleepResultDate":"$date","sleepGoalMinutes":480,
-            "sleepStartTime":"${date}T00:40:00+01:00","sleepEndTime":"${date}T06:00:00+01:00","sleepWakePhases":[
-            {"secondsFromSleepStart":0,"state":"NONREM12"},{"secondsFromSleepStart":5400,"state":"WAKE"},
-            {"secondsFromSleepStart":7200,"state":"NONREM12"},{"secondsFromSleepStart":10800,"state":"NONREM3"},
-            {"secondsFromSleepStart":13800,"state":"REM"},{"secondsFromSleepStart":16200,"state":"NONREM12"}]}}]""")
+            "sleepStartTime":"${date}T$bed:00+01:00","sleepEndTime":"${date}T06:00:00+01:00","sleepWakePhases":[$stages]}}]""")
         raw("ble_nightly_recharge", "$date", """[{"sleepResultDate":"$date","meanNightlyRecoveryRRI":830,
             "meanNightlyRecoveryRMSSD":34,"meanNightlyRecoveryRespirationInterval":4200}]""")
     }
@@ -212,6 +216,7 @@ fun LocalStore.energyDay(kind: EnergyDay, day: LocalDate, until: LocalDateTime) 
         h < 1 && short > 0 -> Triple("SEDENTARY", 1.2, 72)
         h < 2.5 && short > 0 -> Triple("SLEEP", 0.9, 74)
         h < 7 -> if (kind == EnergyDay.NO_NIGHT) Triple("SEDENTARY", 1.0, 60) else Triple("SLEEP", 0.9, 56)
+        kind == EnergyDay.WALK && h in 9.0..<11.0 -> Triple("CONTINUOUS_MODERATE", 5.0, 100)
         kind == EnergyDay.HARD && h in 8.0..<9.0 -> Triple("CONTINUOUS_MODERATE", 2.0, 138)
         kind == EnergyDay.HARD && h in 14.0..<15.5 -> Triple("CONTINUOUS_MODERATE", 4.8, 100)
         kind == EnergyDay.EMPTY && h in 9.0..<11.0 -> Triple("CONTINUOUS_VIGOROUS", 7.0, 148)
@@ -219,10 +224,16 @@ fun LocalStore.energyDay(kind: EnergyDay, day: LocalDate, until: LocalDateTime) 
         h in 12.0..<12.7 || h in 17.5..<18.2 -> Triple("LIGHT", 2.4, 84)
         else -> Triple("SEDENTARY", 1.2, 72)
     }
-    for (date in listOf(day.minusDays(1), day)) {
+    for (date in (history downTo 0).map { day.minusDays(it.toLong()) }) {
         val minutes = java.time.Duration.between(date.atStartOfDay(), if (date == day) until else date.plusDays(1).atStartOfDay()).toMinutes().toInt()
-        // The day before is calm, so the resting heart rate and the raised limit are those of the person.
-        fun of(m: Int) = if (date == day) at(m / 60.0) else if (m < 420) Triple("SLEEP", 0.9, 56) else Triple("SEDENTARY", 1.2, 72)
+        // The days before are calm, so the resting heart rate and the raised limit are those of the person.
+        val walk = history > 1 && date.toEpochDay() % 3 == 0L
+        fun of(m: Int) = when {
+            date == day -> at(m / 60.0)
+            m < 420 -> Triple("SLEEP", 0.9, 56)
+            walk && m in 720 until 740 -> Triple("CONTINUOUS_MODERATE", 4.6, 96)
+            else -> Triple("SEDENTARY", 1.2, 72)
+        }
         val hr = (0 until minutes).joinToString(",") { m ->
             """{"hrSamples":[${of(m).third + rnd.nextInt(-3, 4)}],"startTime":"${date.atStartOfDay().plusMinutes(m.toLong()).format(time)}","triggerType":"TRIGGER_TYPE_TIMED"}"""
         }

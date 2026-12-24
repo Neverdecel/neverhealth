@@ -32,12 +32,13 @@ class EnergySplit(
 
     fun part(kind: Kind): Part = parts.first { it.kind == kind }
 
-    /** The part that used the most. Null when no part used one full point. */
-    val most: Kind? get() = parts.filter { (it.exact ?: 0.0) <= -1.0 }.minByOrNull { it.exact!! }?.kind
-
     companion object {
         /** The battery scale of [Energy.battery], without its limits. */
         private fun percent(v: Double) = (v - Energy.E_EMPTY) / (100 - Energy.E_EMPTY) * 100
+
+        /** The physical load from [wake] with the MET as the effort: without the heart rate. */
+        internal fun movementOnly(eff: List<Energy.Effort>, wake: LocalDateTime, vo2max: Double) =
+            Energy.Load(eff.filter { !it.ts.isBefore(wake) }.map { Energy.Effort(it.ts, it.dt, it.met, it.met) }, vo2max)
 
         /** [hrMax] and [vo2max]: the same values as for [Energy.day]. Null without a night or before the wake-up. */
         fun of(e: Energy.Result, point: Energy.Point, hrMax: Double?, vo2max: Double?): EnergySplit? {
@@ -66,7 +67,7 @@ class EnergySplit(
             val heartKnown = loadKnown && e.restDayHr != null && e.hrRaisedLimit != null && hrMax != null && hrMax > e.restDayHr
             var moved = 0.0
             if (loadKnown) {
-                val load = Energy.Load(e.efforts.filter { !it.ts.isBefore(wake) }.map { Energy.Effort(it.ts, it.dt, it.met, it.met) }, vo2max!!)
+                val load = movementOnly(e.efforts, wake, vo2max!!)
                 moved = Energy.D * (load.at(point.ts) - load.at(a.ts))
             }
             val heart = point.load - a.load - moved
