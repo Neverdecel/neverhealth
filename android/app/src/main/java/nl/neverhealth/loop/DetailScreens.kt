@@ -808,20 +808,24 @@ private fun MethodCard(d: Detail, s: EnergyShown, split: EnergySplit, startOpen:
 
 private fun methodText(d: Detail, s: EnergyShown, split: EnergySplit): List<Pair<String, String>> {
     fun one(v: Double) = String.format(EN, "%.1f", v)
+    fun two(v: Double) = String.format(EN, "%.2f", v)
     val p = s.point
     val limit = d.row?.hrRaisedLimit?.let { "${it.roundToInt()} bpm" } ?: "your raised level"
-    // The parts of the physical load, in its own units: 30 of them are the full battery.
-    fun load(kind: EnergySplit.Kind) = split.part(kind).exact?.let { one(abs(it) * 0.3) } ?: "not known"
+    // The parts of the physical load, in tenths of its own units: 30 units are the full battery. The heart rate part
+    // is the remaining part, so that the two numbers add up to the load.
+    val moved = split.part(EnergySplit.Kind.MOVEMENT).exact?.let { (abs(it) * 3).roundToInt() }
+    val heart = if (moved == null || split.part(EnergySplit.Kind.HEART).exact == null) null else maxOf(0, (p.load * 10).roundToInt() - moved)
+    fun tenths(v: Int?) = v?.let { one(it / 10.0) } ?: "not known"
     return listOf(
-        "Formula" to "(reservoir − physical load − 70) / 30 × 100 = (${one(p.reservoir)} − ${one(p.load)} − 70) / 30 × 100 = ${percentText(split.end)}" +
+        "Formula" to "(reservoir − physical load − 70) / 30 × 100 = (${two(p.reservoir)} − ${two(p.load)} − 70) / 30 × 100 = ${percentText(split.end)}" +
             if (split.end < 0) ", shown as 0%." else ".",
         "Scale" to "100% is a full reservoir. 0% is like 29 hours awake. 4 or 5 bars: plenty. 2 or 3 bars: fair. 1 bar or none: low.",
         "Reservoir: ${one(p.reservoir)}" to "Your store of sleep, from the SAFTE model (Hursh et al. 2004). Each hour awake uses 3.5% of the battery. " +
             "The app follows up to 7 nights in a row.",
         "Charge in the night" to "Nothing in the first 5 minutes asleep, and in the 5 minutes after a wake moment longer than 1 minute. " +
             "Half speed until your heart rate is calm. Slower when your body signals are below your normal.",
-        "Physical load: ${if (split.part(EnergySplit.Kind.MOVEMENT).exact == null) "not known" else one(p.load)}" to
-            "Movement ${load(EnergySplit.Kind.MOVEMENT)}, raised heart rate ${load(EnergySplit.Kind.HEART)}. An effort counts from 24% of your maximum (Wu and Wang 2002).",
+        "Physical load: ${if (moved == null) "not known" else one(p.load)}" to
+            "Movement ${tenths(moved)}, raised heart rate ${tenths(heart)}. An effort counts from 24% of your maximum (Wu and Wang 2002).",
         "Raised heart rate" to "It counts above $limit, and only for the effort that your movement does not explain. Sport, stress, heat or illness can be the cause." +
             (d.row?.raisedHrMin?.let { " Raised while you sat still: ${it.roundToInt()} min." } ?: ""),
         "Not in the battery" to "How you feel, and the time of day. Alertness often has a dip after lunch and a lift in the early evening.",

@@ -101,6 +101,17 @@ class ScreenshotTest {
             val detail = Detail.load(local, scores, day, person, day)
             shot(name) { DetailScreen(Score.ENERGY, detail, day.atTime(20, 15)) {} }
         }
+        // A past day without a night before it: the battery starts full.
+        run {
+            val local = LocalStore(tmp.newFolder()).apply { energyDay(EnergyDay.BAD_NIGHT, day, day.atTime(23, 30)) }
+            for (kind in listOf("ble_sleep", "ble_activity_samples")) File(local.dir, "$kind/${day.minusDays(1)}.json").delete()
+            val scores = ScoreStore(tmp.newFolder())
+            ScoreRows.update(local, scores, null, ftu, day, day)
+            val detail = Detail.load(local, scores, day, ftu, day.plusDays(1))
+            // The stress card: invented values.
+            val row = detail.row?.copy(stillMin = 480.0, stressMin = 55.0, calmHr = 62.0, calmRmssd = 48.0)
+            shot("energy-first-night") { DetailScreen(Score.ENERGY, detail.copy(row = row), day.plusDays(1).atTime(9, 0)) {} }
+        }
         for (kind in EnergyDay.entries) {
             val now = day.atTime(if (kind == EnergyDay.EMPTY) 22 else 20, 15)
             val local = LocalStore(tmp.newFolder()).apply { energyDay(kind, day, now.minusMinutes(4)) }
