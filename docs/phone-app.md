@@ -829,6 +829,14 @@ ready.
 
 ### The start value and the method
 
+For a past day, the number, the dot of the graph, the last row of the split and the lowest value all end at
+the last awake minute before the sleep of the next night. The stored `energy_low` (scores.md, "The values in
+the score row") stays the lowest value of all awake minutes of the date, also of the wake moments after the
+start of the next night. Thus the lowest value on the screen can be higher than `energy_low`. It is never
+lower. The two values are different only when the user is awake or makes an effort after the start of the next
+night and before midnight, before the sleep charges more than this uses. Each hour awake uses 3.5 points. An
+effort uses more.
+
 The card "Why it started at …" gives facts of the last night: the time asleep and the sleep need, the
 number of wake moments longer than 1 minute, the time of the settle point, and the fill factor q. When the
 heart rate did not settle in the night, the card tells that. It gives no points for them, because they depend on each

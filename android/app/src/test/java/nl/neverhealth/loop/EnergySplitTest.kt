@@ -190,7 +190,7 @@ class EnergySplitTest {
         assertEquals(listOf(-53, -10), EnergySplit.whole(listOf(-53.0, -10.8), Scores.roundHalfUp(13.6) - Scores.roundHalfUp(77.4)))
     }
 
-    /** A past day ends before the sleep of the next night. The curve and the lowest value keep the end of the date. */
+    /** A past day ends before the sleep of the next night: the number, the split, the graph and the lowest value. */
     @Test
     fun aPastDayEndsAtBedtime() {
         val bed = day.atTime(21, 30)
@@ -199,15 +199,83 @@ class EnergySplitTest {
         val e = energy(next = next)
         val s = energyShown(e, day, null)!!
         assertEquals(day.atTime(21, 29), s.point.ts)
-        assertEquals(day.atTime(23, 39), s.last.ts)
         val split = EnergySplit.of(e, s.point, 190.0, vo2)!!
         assertEquals(0, split.asleepMin)
         assertEquals(s.value, split.shown)
-        assertTrue(s.value < Scores.roundHalfUp(s.last.energy))
+        assertEquals(s.point, s.curve.last())
+        assertEquals(s.value, s.low)
+        // The wake period from 23:15 is after the end of the day.
+        assertTrue(s.value < Scores.roundHalfUp(e.curve.first { it.ts == day.atTime(23, 39) }.energy))
         // Today shows this minute, also in the next night.
         assertEquals(day.atTime(23, 20), energyShown(e, day, day.atTime(23, 20))!!.point.ts)
         // Without a next night before midnight, the day ends at the end of the curve.
         assertEquals(day.atTime(23, 59), energyShown(energy(), day, null)!!.point.ts)
+    }
+
+    /**
+     * Random past days: naps, short wake moments, long wake periods, a sleep after midnight, and nights from the
+     * activity classes. The shown values agree, and the shown lowest value is compared with `energy_low` of the row.
+     */
+    @Test
+    fun theShownLowestAgainstTheStoredOne() {
+        val rnd = Random(9)
+        val differences = sortedMapOf<String, MutableList<Int>>()
+        val kinds = listOf("no wake moments", "short wake moments", "awake again soon after the sleep onset", "after midnight")
+        val next = day.plusDays(1)
+        repeat(2_000) { n ->
+            val kind = kinds[n % kinds.size]
+            val bed = if (kind == "after midnight") next.atStartOfDay().plusMinutes(rnd.nextLong(0, 90)) else day.atTime(20, 0).plusMinutes(rnd.nextLong(0, 200))
+            val asleep = mutableListOf<Interval>()
+            var t = bed
+            val stop = next.atTime(8, 0)
+            if (kind == "awake again soon after the sleep onset") {
+                asleep.add(t to t.plusMinutes(rnd.nextLong(3, 40)))
+                t = asleep.last().second.plusMinutes(rnd.nextLong(20, 150))
+            }
+            while (t.isBefore(stop)) {
+                val e = if (kind == "no wake moments") stop else minOf(stop, t.plusMinutes(rnd.nextLong(20, 120)))
+                asleep.add(t to e)
+                t = e.plusSeconds(30L * rnd.nextInt(1, 10))
+            }
+            // A third of the nights has no sleep record: the night comes from the activity classes. Each day has a nap.
+            val record = n % 3 != 0
+            val nap = day.atTime(14, 0) to day.atTime(14, 0).plusMinutes(rnd.nextLong(15, 90))
+            val spans = (listOf(nap) + if (record) emptyList() else asleep).map { Span(it.first, it.second, Activity.SLEEP) }
+            val last = day.atTime(7, 0)
+            val nights = mapOf(day to Energy.Night(day, last.minusHours(7), last, listOf(last.minusHours(7) to last))) +
+                if (record) mapOf(next to Energy.Night(next, bed, stop, asleep)) else emptyMap()
+            val run = rnd.nextInt(8, 23)
+            val times = (0 until 1440).map { day.atStartOfDay().plusMinutes(it.toLong()) }
+            val inp = Energy.Inputs(
+                recorded = { nights[it] },
+                activityOf = { d -> spans.filter { it.start.toLocalDate() == d } },
+                samplesOf = { d -> if (d == day) times.map { HrPoint(it, 65f) } else emptyList() },
+                trainingsOf = { emptyList() },
+                metOf = { d -> if (d == day) times.map { MetSample(it, if (it.hour == run) 6.0 else 1.2) } else emptyList() },
+            )
+            // As ScoreRows and as the screen of a past day: both end at the last sample of the date.
+            val e = Energy.day(day, inp, 190.0, restHr = 60.0, raisedLimit = 90.0, vo2max = vo2)
+            val s = energyShown(e, day, null)!!
+            val split = EnergySplit.of(e, s.point, 190.0, vo2)!!
+            assertEquals("$n $kind number and split", s.value, split.shown)
+            assertEquals("$n $kind graph and number", s.value, Scores.roundHalfUp(s.curve.last().energy))
+            assertEquals("$n $kind", 0, split.asleepMin)
+            assertTrue("$n $kind graph awake", s.curve.all { it.awake })
+            val stored = e.energyLow!!
+            val shown = s.low!!
+            assertTrue("$n $kind $stored $shown", stored <= shown)
+            // The difference is at most what the later awake minutes and their effort use, and the rounding.
+            val later = e.curve.filter { it.ts.isAfter(s.point.ts) }
+            val most = if (later.isEmpty()) 0.0 else (later.count { it.awake } * 100 * 0.5 / Energy.RC + later.last().load - s.point.load) / 30 * 100
+            assertTrue("$n $kind $stored $shown $most", shown - stored <= most + 1)
+            if (kind == "no wake moments" || kind == "after midnight") assertEquals("$n $kind", stored, shown)
+            // Without an effort after the end of the day, only the time awake makes the difference.
+            val effort = later.isNotEmpty() && later.last().load > s.point.load
+            if (kind == "short wake moments" && !effort) assertTrue("$n $stored $shown", shown - stored <= 1)
+            differences.getOrPut(kind + if (effort) ", effort after it" else "") { mutableListOf() }.add(shown - stored)
+        }
+        for ((kind, d) in differences) println("Lowest, $kind: ${d.count { it > 0 }} of ${d.size} days differ, at most ${d.max()} points; ${d.groupingBy { it }.eachCount().toSortedMap()}")
+        assertTrue(differences.getValue("awake again soon after the sleep onset").any { it > 1 })
     }
 
     @Test
