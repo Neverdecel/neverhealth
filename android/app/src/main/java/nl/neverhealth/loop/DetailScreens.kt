@@ -520,7 +520,7 @@ private fun NightHr(n: Night, band: Pair<Double, Double>?) {
     val from = n.start.minusMinutes(30)
     val to = n.end.plusMinutes(30)
     Canvas(Modifier.fillMaxWidth().height(96.dp).semantics { contentDescription = "Heart rate through the night against your normal band" }) {
-        val axis = 14.dp.toPx()
+        val axis = maxOf(14.dp.toPx(), tm.measure("00", TextStyle(fontSize = 9.sp)).size.height + 2.dp.toPx())
         val h = size.height - axis
         val values = n.hr.map { it.bpm.toDouble() } + listOfNotNull(band?.first, band?.second)
         val lo = values.min() - 4
@@ -542,9 +542,14 @@ private fun NightHr(n: Night, band: Pair<Double, Double>?) {
 private fun DrawScope.timeLabels(tm: TextMeasurer, from: LocalDateTime, to: LocalDateTime, step: Long = 2, x: (LocalDateTime) -> Float) {
     var t = from.withMinute(0).withSecond(0).withNano(0).plusHours(1)
     if (step == 2L && t.hour % 2 == 0) t = t.plusHours(1)
+    var free = 0f // where the next label can start
     while (t.isBefore(to)) {
         val l = tm.measure(t.format(HHMM), TextStyle(fontSize = 9.sp, color = Dk.ink2))
-        drawText(l, topLeft = Offset((x(t) - l.size.width / 2).coerceIn(0f, size.width - l.size.width), size.height - l.size.height))
+        val at = (x(t) - l.size.width / 2).coerceIn(0f, size.width - l.size.width)
+        if (at >= free) {
+            drawText(l, topLeft = Offset(at, size.height - l.size.height))
+            free = at + l.size.width + 4.dp.toPx()
+        }
         t = t.plusHours(step)
     }
 }
@@ -560,12 +565,28 @@ private fun InputRow(inp: InputView, share: Int?) {
     }
     val desc = "${inp.name} ${inp.text}, ${shareSpoken(share)}" +
         (pts?.let { ", ${signed(it)} points" } ?: ", no normal yet")
+    val bar: @Composable (Modifier) -> Unit = { modifier ->
+        Canvas(modifier.height(14.dp)) { rangeBar(inp.value, inp.low, inp.high, if (pts != null && pts <= -0.5) Dk.amber else Dk.ink) }
+    }
+    if (grownText()) {
+        // As the parts of Sleep: the name, the points and the share in one row, the value and the bar under them.
+        Column(Modifier.fillMaxWidth().padding(vertical = 7.dp).semantics(mergeDescendants = true) { contentDescription = desc }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(inp.name, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = Dk.label, modifier = Modifier.weight(1f))
+                Text(pts?.let { signed(it) } ?: "–", style = figure, fontSize = 15.sp, color = color)
+                Text(shareText(share), fontSize = 10.sp, color = Dk.ink2, textAlign = TextAlign.End, modifier = Modifier.padding(start = 10.dp))
+            }
+            Text(inp.text, fontSize = 11.sp, color = Dk.ink2)
+            bar(Modifier.fillMaxWidth().padding(top = 3.dp))
+        }
+        return
+    }
     Row(Modifier.fillMaxWidth().height(50.dp).semantics(mergeDescendants = true) { contentDescription = desc }, verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.width(92.dp)) {
             Text(inp.name, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = Dk.label)
             Text(inp.text, fontSize = 11.sp, color = Dk.ink2, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
         }
-        Canvas(Modifier.weight(1f).height(14.dp)) { rangeBar(inp.value, inp.low, inp.high, if (pts != null && pts <= -0.5) Dk.amber else Dk.ink) }
+        bar(Modifier.weight(1f))
         Text(pts?.let { signed(it) } ?: "–", style = figure, fontSize = 15.sp, color = color, textAlign = TextAlign.End, modifier = Modifier.width(48.dp))
         Text(shareText(share), fontSize = 10.sp, color = Dk.ink2, textAlign = TextAlign.End, modifier = Modifier.width(34.dp))
     }
@@ -616,16 +637,21 @@ private fun LoadDetail(d: Detail, today: Boolean) {
     Card {
         Kicker("Heart rate zones", Modifier.padding(bottom = 6.dp))
         val most = d.zones.maxOfOrNull { it.minutes }?.takeIf { it > 0 } ?: 1.0
+        // With grown text, the texts set the width of their columns.
+        val grown = grownText()
+        val nameW = if (grown) textWidth(d.zones.map { it.name }, TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold)) + 6.dp else 28.dp
+        val fromW = if (grown) textWidth(d.zones.map { "${it.fromBpm}+" }, TextStyle(fontSize = 10.sp)) + 8.dp else 40.dp
+        val minW = if (grown) textWidth(d.zones.map { "${it.minutes.roundToInt()} min" }, TextStyle(fontSize = 11.sp)) + 8.dp else 56.dp
         for (z in d.zones.reversed()) {
-            Row(Modifier.fillMaxWidth().height(24.dp).semantics(mergeDescendants = true) { contentDescription = "${z.name} from ${z.fromBpm} bpm: ${z.minutes.roundToInt()} minutes" },
+            Row(Modifier.fillMaxWidth().then(if (grown) Modifier.heightIn(min = 24.dp) else Modifier.height(24.dp)).semantics(mergeDescendants = true) { contentDescription = "${z.name} from ${z.fromBpm} bpm: ${z.minutes.roundToInt()} minutes" },
                 verticalAlignment = Alignment.CenterVertically) {
-                Text(z.name, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = z.color, modifier = Modifier.width(28.dp))
-                Text("${z.fromBpm}+", fontSize = 10.sp, color = Dk.ink2, modifier = Modifier.width(40.dp))
+                Text(z.name, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = z.color, modifier = Modifier.width(nameW))
+                Text("${z.fromBpm}+", fontSize = 10.sp, color = Dk.ink2, modifier = Modifier.width(fromW))
                 Canvas(Modifier.weight(1f).height(8.dp)) {
                     drawRoundRect(Dk.track, cornerRadius = CornerRadius(size.height / 2))
                     if (z.minutes >= 0.5) drawRoundRect(z.color, size = Size(maxOf(size.width * (z.minutes / most).toFloat(), size.height), size.height), cornerRadius = CornerRadius(size.height / 2))
                 }
-                Text("${z.minutes.roundToInt()} min", fontSize = 11.sp, color = Dk.ink, textAlign = TextAlign.End, modifier = Modifier.width(56.dp))
+                Text("${z.minutes.roundToInt()} min", fontSize = 11.sp, color = Dk.ink, textAlign = TextAlign.End, modifier = Modifier.width(minW))
             }
         }
     }
@@ -637,7 +663,7 @@ private fun LoadDetail(d: Detail, today: Boolean) {
                     Text("${t.training.start.format(HHMM)}–${t.training.end.format(HHMM)} · ${hm(t.training.durationS)}" +
                         (t.training.hrAvg?.let { " · $it bpm" } ?: ""), fontSize = 12.sp, color = Dk.ink2, modifier = Modifier.padding(top = 2.dp))
                 }
-                Text("+${t.points}", style = figure, fontSize = 22.sp, color = Dk.load)
+                Text("+${t.points}", style = figure, fontSize = 22.sp, color = Dk.load, modifier = Modifier.padding(start = 10.dp))
             }
         }
     }

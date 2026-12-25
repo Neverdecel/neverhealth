@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -130,13 +131,15 @@ data class TrendsState(val today: LocalDate, val rows: Map<LocalDate, ScoreRow>?
 @Composable
 fun TrendsScreen(state: TrendsState) {
     var span by remember { mutableStateOf(TrendRange.MONTH) }
-    Column(Modifier.fillMaxSize().background(Dk.bg).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+    val grown = grownText()
+    GrownText { Column(Modifier.fillMaxSize().background(Dk.bg).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
         Title("Trends")
         Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp).fillMaxWidth().panel(14.dp).padding(4.dp)) {
             for (s in TrendRange.entries) {
                 val on = s == span
                 Box(
-                    Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(10.dp)).background(if (on) Dk.now.chosen else Color.Transparent)
+                    // With grown text, a longer name gets more room.
+                    Modifier.weight(if (grown) s.label.length + 3f else 1f).then(if (grown) Modifier.heightIn(min = 36.dp) else Modifier.height(36.dp)).clip(RoundedCornerShape(10.dp)).background(if (on) Dk.now.chosen else Color.Transparent)
                         .clickable(role = Role.Tab) { span = s }.semantics { selected = on },
                     contentAlignment = Alignment.Center,
                 ) { Text(s.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (on) Dk.now.chosenInk else Dk.ink2) }
@@ -153,7 +156,7 @@ fun TrendsScreen(state: TrendsState) {
             Text(buckets.first().first.format(SHORT), fontSize = 10.sp, color = Dk.ink2)
             Text(if (span == TrendRange.HALF_YEAR) "This week" else "Today", fontSize = 10.sp, color = Dk.ink2)
         }
-    }
+    } }
 }
 
 /** The periods of a span, oldest first: days, or weeks (Monday to Sunday) for 6 months. */
@@ -248,7 +251,7 @@ data class LoopState(
 
 @Composable
 fun LoopScreen(state: LoopState, onFix: () -> Unit) {
-    Column(Modifier.fillMaxSize().background(Dk.bg).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+    GrownText { Column(Modifier.fillMaxSize().background(Dk.bg).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
         Title("Loop")
         Card(top = 8) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -298,9 +301,15 @@ fun LoopScreen(state: LoopState, onFix: () -> Unit) {
         }
         Card {
             Kicker("Where your data goes", Modifier.padding(bottom = 12.dp))
-            Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
+            val way = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
                 contentDescription = "From the Loop to this phone, ${state.localDays} days. Then encrypted to your bucket, all data."
-            }, verticalAlignment = Alignment.CenterVertically) {
+            }
+            // With large text, the three places do not fit next to each other: they go under each other.
+            if (largeText()) Column(way, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                StopRow("Loop", "band") {}
+                StopRow("Phone", "${state.localDays} days") { Arrow() }
+                StopRow("Bucket", "all") { Arrow(lock = true) }
+            } else Row(way, verticalAlignment = Alignment.CenterVertically) {
                 Stop("Loop", "band", Modifier.weight(1f))
                 Arrow()
                 Stop("Phone", "${state.localDays} days", Modifier.weight(1f))
@@ -314,17 +323,26 @@ fun LoopScreen(state: LoopState, onFix: () -> Unit) {
             state.storage?.let { (free, total) ->
                 val used = (total - free).coerceAtLeast(0)
                 val frac = if (total > 0) used.toFloat() / total else 0f
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp).semantics(mergeDescendants = true) {
+                val grown = grownText()
+                val line = Modifier.fillMaxWidth().padding(top = 8.dp).semantics(mergeDescendants = true) {
                     contentDescription = "Storage on the Loop: ${mb(used)} of ${mb(total)} megabytes used"
-                }, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Storage on the Loop", fontSize = 13.sp, color = Dk.ink2, modifier = Modifier.weight(1f))
-                    Canvas(Modifier.width(56.dp).height(5.dp)) {
+                }
+                val name: @Composable (Modifier) -> Unit = { Text("Storage on the Loop", fontSize = 13.sp, color = Dk.ink2, modifier = it) }
+                val value: @Composable (Modifier) -> Unit = { modifier ->
+                    Canvas(modifier.height(5.dp)) {
                         drawRoundRect(Dk.track, cornerRadius = CornerRadius(size.height / 2))
                         drawRoundRect(if (frac >= 0.8f) Dk.amber else Dk.ink2, size = Size(size.width * frac.coerceIn(0f, 1f), size.height),
                             cornerRadius = CornerRadius(size.height / 2))
                     }
                     Text("${mb(used)} / ${mb(total)} MB", fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                         color = if (frac >= 0.8f) Dk.amber else Dk.ink, modifier = Modifier.padding(start = 10.dp))
+                }
+                if (grown) Column(line) {
+                    name(Modifier)
+                    Row(verticalAlignment = Alignment.CenterVertically) { value(Modifier.weight(1f)) }
+                } else Row(line, verticalAlignment = Alignment.CenterVertically) {
+                    name(Modifier.weight(1f))
+                    value(Modifier.width(56.dp))
                 }
             }
         }
@@ -349,7 +367,7 @@ fun LoopScreen(state: LoopState, onFix: () -> Unit) {
             }
         }
         Note(state.footer)
-    }
+    } }
 }
 
 private fun mb(bytes: Long) = String.format(EN, "%.1f", bytes / 1_000_000.0)
@@ -358,6 +376,14 @@ private fun mb(bytes: Long) = String.format(EN, "%.1f", bytes / 1_000_000.0)
 private fun Stop(name: String, sub: String, modifier: Modifier) = Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
     Text(name.uppercase(EN), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = Dk.ink)
     Text(sub, fontSize = 11.sp, color = Dk.ink2, modifier = Modifier.padding(top = 3.dp))
+}
+
+/** A place with large text: the arrow to it, its name and what it holds, in one row. */
+@Composable
+private fun StopRow(name: String, sub: String, arrow: @Composable () -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
+    Box(Modifier.width(40.dp).height(32.dp)) { arrow() }
+    Text(name.uppercase(EN), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = Dk.ink, modifier = Modifier.weight(1f))
+    Text(sub, fontSize = 11.sp, color = Dk.ink2)
 }
 
 @Composable

@@ -18,6 +18,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -152,6 +154,14 @@ internal fun grownText(): Boolean = LocalDensity.current.fontScale > 1.1f
 /** Text so large that columns next to each other do not fit on 360 dp: they go under each other. */
 @Composable
 internal fun largeText(): Boolean = LocalDensity.current.fontScale >= 1.4f
+
+/** The width of a column that shows the longest of [texts] on one line. */
+@Composable
+internal fun textWidth(texts: List<String>, style: TextStyle): Dp {
+    val tm = rememberTextMeasurer()
+    val full = LocalTextStyle.current.merge(style)
+    return with(LocalDensity.current) { (texts.maxOf { tm.measure(it, full, softWrap = false).size.width } + 1).toDp() }
+}
 
 /** With grown text, each text gets the line height of its own size, not the 24 sp of the Material body text. */
 @Composable
