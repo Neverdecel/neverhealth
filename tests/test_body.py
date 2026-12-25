@@ -69,6 +69,49 @@ def test_a_measured_peak_stays_above_a_lower_setting(tmp_path):
     assert before[END]["hr_max"] == max(188, peak)
 
 
+def _snapshot(store: RawStore, day: date, **values) -> None:
+    """A Polar snapshot. A value None: Polar did not send the field."""
+    data = {"gender": "MALE", "resting_heart_rate": 54, "maximum_heart_rate": 188, "vo2_max": 47} | values
+    store.put("physical_info", day.isoformat(), {k: v for k, v in data.items() if v is not None}, source="test")
+
+
+def _person(store: RawStore) -> None:
+    generate(store, days=24, end=END)
+    (store.root / "physical_info" / f"{END}.json").unlink()  # synthetic: each test writes its own snapshots
+
+
+NEWER = {"gender": "FEMALE", "resting_heart_rate": 44, "maximum_heart_rate": 205, "vo2_max": 60}
+
+
+@pytest.mark.parametrize("first, changed", [
+    ({}, {"trimp", "hr_rest", "hr_max", "load", "physical_load"}),
+    ({"vo2_max": None}, {"trimp", "hr_max", "physical_load"}),
+    ({"resting_heart_rate": None}, {"trimp", "hr_rest", "hr_max"}),
+    ({"maximum_heart_rate": None}, {"trimp", "hr_rest", "hr_max"}),
+], ids=["all values", "the first with a VO2max", "the first with a resting heart rate", "the first with a maximum"])
+def test_a_later_snapshot_changes_no_earlier_score(tmp_path, first, changed):
+    store, db = RawStore(tmp_path / "raw"), tmp_path / "db.duckdb"
+    _person(store)
+    _snapshot(store, END - timedelta(days=16), **first)
+    before = _rows(store, db)
+    start = END - timedelta(days=6)
+    _snapshot(store, start, **NEWER)
+    after = _rows(store, db)
+    assert [d for d in before if d < start and after[d] != before[d]] == []
+    # From its own date, the snapshot applies.
+    assert changed <= {c for d in before if d >= start for c in before[d] if after[d][c] != before[d][c]}
+
+
+def test_equal_snapshots_change_no_score(tmp_path):
+    store, db = RawStore(tmp_path / "raw"), tmp_path / "db.duckdb"
+    _person(store)
+    _snapshot(store, END)
+    before = _rows(store, db)
+    for days in (16, 6, 1):
+        _snapshot(store, END - timedelta(days=days))
+    assert _rows(store, db) == before
+
+
 @pytest.mark.parametrize("kwargs, text", [
     ({"birth_date": "1990-02-30"}, "bestaat niet"),
     ({"birth_date": "2030-01-01"}, "leeftijd"),
