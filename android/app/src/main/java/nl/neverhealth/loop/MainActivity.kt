@@ -330,7 +330,7 @@ class MainActivity : ComponentActivity() {
             runCatching { Loop.firstTimeUse(cfg.deviceId, cfg.ftuOn(LocalDate.now())!!) }
                 .onSuccess {
                     setup.ftuNeeded = false
-                    CleanupState.get(this@MainActivity).reset() // a band without setup had a factory reset
+                    CleanupState.get(this@MainActivity).reset(AutoIndex.get(this@MainActivity, cfg.deviceId)) // a band without setup had a factory reset
                     status.log("Eerste ingebruikname klaar")
                 }
                 .onFailure {

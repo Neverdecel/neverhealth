@@ -173,10 +173,10 @@ class BandRead(
     private val log: (String) -> Unit,
 ) {
     /**
-     * Read [from]..[today], the newest day first. The order is the order in which the user needs the data: the night and
-     * the small files of each day, the trainings, the heart rate, and last the beat-to-beat data, which is the largest.
-     * One download of a 24/7 file gives the two last kinds ([AutoRead]). [progress] gets the days and the kind, for the
-     * screen.
+     * Read [from]..[today], the newest day first: the nights, the trainings, the 24/7 files ([AutoRead]), and then the
+     * activity, the day totals and the skin temperature. The band writes its last data after the start of the sync,
+     * thus the small files of today come after the large downloads. When the night of today was not complete at the
+     * start, the read asks for it one more time at the end. [progress] gets the days and the kind, for the screen.
      */
     suspend fun days(band: BandFiles, from: LocalDate, today: LocalDate, index: AutoIndex, steps: Steps, progress: (String, String) -> Unit) {
         val fmt = DateTimeFormatter.ofPattern("d MMM", Locale.UK)
@@ -186,29 +186,47 @@ class BandRead(
             progress(day.format(fmt), kind)
             take(kind, "$day", fetch)
         }
+        /** Sleep first: the recharge that stays belongs to the night that stays. Returns true when both are complete. */
+        suspend fun night(day: LocalDate): Boolean {
+            var sleep: Any? = null
+            var recharge: Any? = null
+            one("ble_sleep", day) { band.sleep(day).also { sleep = it } }
+            one("ble_nightly_recharge", day) { band.recharge(day).also { recharge = it } }
+            return NIGHT_FIELDS.all { nightHas(sleep, it) } && hasContent(recharge?.let(Records.gson::toJsonTree))
+        }
+        val complete = days.map { night(it) }.first()
+        steps.done("nacht")
+        progress(range, "ble_training")
+        for (ref in files("ble_training", from, today) { band.trainings(from, today) }.orEmpty()) training("${ref.date}_${ref.path.trim('/')}", ref.size, ref.load)
+        steps.done("trainingen")
+        progress(range, "ble_hr247")
+        val found = auto(band, from, today, index) { day, files ->
+            steps.done("24/7 ophalen")
+            one("ble_hr247", day) { files.map(band::autoHr) }
+            one("ble_ppi247", day) { files.flatMap(band::autoPpi) }
+            steps.done("24/7 opslaan")
+        }
+        for (day in days.filter { it !in found }) for (kind in AUTO_KINDS) one(kind, day) { null }
+        steps.done("24/7 ophalen")
         for (day in days) {
-            one("ble_sleep", day) { band.sleep(day) }
-            one("ble_nightly_recharge", day) { band.recharge(day) }
             one("ble_activity_samples", day) { band.activity(day) }
             one("ble_daily_summary", day) { band.dayTotals(day) }
             one("ble_skin_temp", day) { band.skinTemperature(day) }
         }
         steps.done("dagbestanden")
-        progress(range, "ble_training")
-        for (ref in files("ble_training", from, today) { band.trainings(from, today) }.orEmpty()) training("${ref.date}_${ref.path.trim('/')}", ref.size, ref.load)
-        steps.done("trainingen")
-        progress(range, "ble_hr247")
-        val auto = auto(band, from, today, index)
-        steps.done("24/7 ophalen")
-        for (day in days) one("ble_hr247", day) { auto[day]?.map(band::autoHr) }
-        for (day in days) one("ble_ppi247", day) { auto[day]?.flatMap(band::autoPpi) }
+        if (!complete) {
+            val now = night(today)
+            steps.done("nacht opnieuw")
+            if (now) log("De nacht was pas aan het einde van de uitlezing compleet")
+        }
         for (day in days) checkDay(day, today)
-        steps.done("24/7 opslaan")
     }
 
-    /** The 24/7 files of each day. The two kinds come from the same file, thus an error counts for both. */
-    private suspend fun auto(band: BandFiles, from: LocalDate, today: LocalDate, index: AutoIndex): Map<LocalDate, List<ByteArray>> {
-        val read = AutoRead(band, index)
+    /**
+     * The 24/7 files. Returns the days with a file. The two kinds come from the same file, thus an error counts for both.
+     */
+    private suspend fun auto(band: BandFiles, from: LocalDate, today: LocalDate, index: AutoIndex, onDay: suspend (LocalDate, List<ByteArray>) -> Unit): Set<LocalDate> {
+        val read = AutoRead(band, index, onDay)
         val lost = try {
             read.run(from, today)
             null
@@ -227,7 +245,8 @@ class BandRead(
                 log("$kind $from..$today: ${lost.javaClass.simpleName} ${lost.message}")
             }
         }
-        s.auto = "${read.downloads} van ${read.listed} 24/7-bestanden, ${read.bytes / 1000} kB"
+        s.auto = "${read.downloads} van ${read.listed} 24/7-bestanden, ${read.bytes / 1000} kB" +
+            if (read.untimed > 0) ", ${read.untimed} zonder tijd in de lijst" else ""
         return read.days
     }
 
@@ -352,6 +371,10 @@ class BandRead(
         }
     }
 
+    private fun nightHas(sleep: Any?, field: String): Boolean = Records.gson.toJsonTree(sleep).let { nights ->
+        nights.isJsonArray && nights.asJsonArray.any { n -> ((n as? JsonObject)?.get("result") as? JsonObject)?.get(field)?.isJsonNull == false }
+    }
+
     /** The SDK gives `[{}]` for a day without activity files. */
     private fun hasContent(data: JsonElement?): Boolean =
         data != null && data.isJsonArray && data.asJsonArray.any { it.isJsonObject && it.asJsonObject.size() > 0 }
@@ -365,6 +388,8 @@ class BandRead(
         const val RECENT_DAYS = 2L
         /** The band makes a Nightly Recharge only after enough sleep. */
         const val RECHARGE_SLEEP_S = 4 * 3600L
+        /** The band can write the skin temperature of a night later than the night. */
+        val NIGHT_FIELDS = listOf("sleepEndTime", "sleepSkinTemperatureResult")
         val AUTO_KINDS = listOf("ble_hr247", "ble_ppi247")
         val DAY_KINDS = listOf("ble_activity_samples", "ble_daily_summary", "ble_skin_temp")
     }

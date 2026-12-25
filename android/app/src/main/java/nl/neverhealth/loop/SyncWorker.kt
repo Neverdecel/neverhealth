@@ -200,24 +200,30 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                 val local = SharedLocal.get(ctx)
                 val from = status.readFrom(started, local.isEmpty())
                 val clock = SystemClock.elapsedRealtime()
-                var scored = false
-                // Also after a failed read: part of the days can be new. Method: docs/scores.md.
-                fun scores() {
-                    if (scored) return
-                    scored = true
+                var stored = false
+                /**
+                 * One time for each read, when its data is in: the scores and the plan for a missing night. Also after a
+                 * failed read: part of the days can be new. Method: docs/scores.md.
+                 */
+                fun afterData() {
+                    if (stored) return
+                    stored = true
                     val begin = SystemClock.elapsedRealtime()
                     runCatching { ScoreRows.update(local, SharedScores.get(ctx), outbox, cfg.ftu, from, settings = cfg.body.orEmpty()) }
                         .onSuccess { status.log("Scores bijgewerkt: $it dag(en), ${SystemClock.elapsedRealtime() - begin} ms") }
                         .onFailure { status.log("Scores berekenen mislukt: ${it.javaClass.simpleName} ${it.message}") }
+                    nightPlanned = runCatching { planNightRead(status, local, mode) }
+                        .onFailure { status.log("Nachtcontrole mislukt: ${it.javaClass.simpleName} ${it.message}") }
+                        .getOrDefault(false)
                 }
                 try {
                     // While Polar Flow is installed it looks after the band; we only read.
                     val summary = Loop.sync(cfg.deviceId, from, outbox, local, own = !setup.flowInstalled(), ftu = cfg.ftuOn(started.toLocalDate()), log = status::log,
                         stopExercise = status.bandExerciseOpen, liveTest = status.liveTestBuild == null,
                         restoreLocation = status.bandLocationRestore, openCleanup = { CleanupState.get(ctx) },
-                        retries = Retries(File(ctx.filesDir, "retries.json")), index = AutoIndex(File(ctx.filesDir, "auto_files.json"), cfg.deviceId),
-                        // The screen shows the new scores now. The cleanup of the band comes after it.
-                        onData = { scores(); if (it.read) status.lastLoopSync = Instant.now().toString() })
+                        retries = Retries(File(ctx.filesDir, "retries.json")), openIndex = { AutoIndex.get(ctx, cfg.deviceId) },
+                        // Before the cleanup, which can take minutes and which Android can stop.
+                        onData = { afterData(); if (it.read) status.lastLoopSync = Instant.now().toString() })
                     if (summary.exerciseStopped) status.bandExerciseOpen = false
                     if (summary.locationRestored) status.bandLocationRestore = null
                     if (summary.liveTested) status.liveTestBuild = BuildConfig.VERSION_NAME
@@ -256,10 +262,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                     retryBand = true
                     status.log("Uitlezen mislukt: ${e.javaClass.simpleName} ${e.message}")
                 }
-                scores()
-                nightPlanned = runCatching { planNightRead(status, local, mode) }
-                    .onFailure { status.log("Nachtcontrole mislukt: ${it.javaClass.simpleName} ${it.message}") }
-                    .getOrDefault(false)
+                afterData()
             }
             // State and logs go along with every run; a failed run is exactly when they are needed.
             runCatching { Diagnostics.record(ctx, outbox, cfg) }

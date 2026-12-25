@@ -251,14 +251,16 @@ object Loop {
         restoreLocation: Int? = null,
         openCleanup: () -> CleanupState,
         retries: Retries,
-        index: AutoIndex,
+        openIndex: () -> AutoIndex,
         onData: (SyncSummary) -> Unit,
     ): SyncSummary {
         val steps = Steps()
         return session(deviceId) {
             steps.done("verbinden")
             val started = LocalDateTime.now()
-            val cleanup = openCleanup() // here, not before the wait for the band: a setup in between can change it
+            // Here, not before the wait for the band: a setup in between can change them.
+            val cleanup = openCleanup()
+            val index = openIndex()
             val control = CONTROL in ready.value
             // An exercise that this app started and could not stop (connection lost at the end of a training):
             // the band records until someone stops it, and it does not sync while it records.
@@ -268,8 +270,7 @@ object Loop {
             // Only a clear "not set up" counts; an unknown answer leaves the band alone.
             val setUp = if (own && control) catching { api.isFtuDone(deviceId) }.getOrNull() else null
             // Only a factory reset removes the setup. An error of the read gives null, not false.
-            if (setUp == false && cleanup.reset()) log("Opruimen: de Loop is gereset, de controle van het laatste wissen vervalt")
-            if (setUp == false) index.clear()
+            if (setUp == false && cleanup.reset(index)) log("Opruimen: de Loop is gereset, de controle van het laatste wissen vervalt")
             if (setUp == false && ftu != null) {
                 catching { writeFtu(deviceId, ftu) }
                     .onSuccess { log("Loop was niet ingesteld (na een reset?): gegevens en klok opnieuw geschreven") }
@@ -308,7 +309,7 @@ object Loop {
                     val clock = System.nanoTime()
                     withTimeoutOrNull(CLEANUP_MAX_MS) {
                         BandCleaner(
-                            SdkAutoFiles(deviceId), local, cleanup, retries::ids, outbox, gate::level,
+                            SdkAutoFiles(deviceId), local, cleanup, retries::ids, outbox, index, gate::level,
                             bandBusy, { connected.value }, log,
                         ).run(started, summary)
                     } ?: log("Opruimen: duurde te lang, afgebroken")

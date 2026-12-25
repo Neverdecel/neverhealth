@@ -341,8 +341,12 @@ class CleanupState(private val file: File) {
         data = new
     }
 
-    /** The band lost all its data in a factory reset: the check of an open deletion has no meaning. */
-    fun reset(): Boolean {
+    /**
+     * The band lost all its data in a factory reset: the check of an open deletion has no meaning, and the dates in
+     * [index] are wrong. Returns true when a check was open.
+     */
+    fun reset(index: AutoIndex): Boolean {
+        index.clear()
         val had = data.open != null
         if (data != Data()) save(data.copy(open = null, kept = 0, oldest = null, stuckDay = null, stuckOn = emptyList()))
         return had
@@ -359,6 +363,7 @@ class BandCleaner(
     private val state: CleanupState,
     private val faults: () -> Set<String>,
     private val outbox: Outbox,
+    private val index: AutoIndex,
     private val battery: () -> Int?,
     /** [BandGate.busy] at this moment. */
     private val busy: () -> Boolean,
@@ -404,6 +409,8 @@ class BandCleaner(
             // On the disk before the deletion: when anything stops here, the next read checks the band first.
             state.save(state.data.copy(ran = "$today", open = job))
             log("Opruimen: ${days.joinToString()} wissen van de Loop (alleen 24/7 hartslag en slag-tot-slag)")
+            // Before the deletion, thus also when anything stops here: the band can use a deleted name again.
+            index.clear()
             files.delete(days.last())
             // The SDK hides each error of the deletion, also the stop of the job.
             currentCoroutineContext().ensureActive()
