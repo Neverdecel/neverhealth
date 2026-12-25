@@ -3,8 +3,9 @@
 
 `neverhealth body` writes one record for each date on which the user sets a value: raw/body_settings/<date>.json.
 A value applies from that date. Before it, and for a value that was never set, the values of Polar stay
-(physical_info). The keys are those of the settings of the phone app (Config.kt), which gets the same records.
-Body.kt on the phone has the same rule. Both run tests/fixtures/body/cases.json.
+(physical_info, see `base_on`). The keys are those of the settings of the phone app (Config.kt), which gets the same
+records. Body.kt on the phone has the same rule for the settings. Both run tests/fixtures/body/cases.json. The phone
+does not have the rule of `base_on` yet: it uses one base for each row that it calculates.
 """
 
 from __future__ import annotations
@@ -21,6 +22,8 @@ SOURCE = "neverhealth-cli"
 FIELDS = ("sex", "birthDate", "heightCm", "weightKg", "maxHr")
 # These change a score or a zone. The other fields only go to the band at its setup.
 SCORE_FIELDS = ("sex", "maxHr")
+# The values of Polar that change a score.
+BASE_FIELDS = ("sex", "restingHr", "maxHr", "vo2Max")
 # The phone calculates the days from the start date again when the new app comes within this time (ScoreRows.kt).
 PHONE_REDO_DAYS = 21
 
@@ -53,6 +56,32 @@ def load(store: RawStore) -> list[dict[str, Any]]:
             raise BodyError(f"Beschadigde lichaamsinstelling: {path}. Herstel dit bestand.") from exc
         out.append(data)
     return sorted(out, key=lambda s: s["from"])
+
+
+def snapshot(day: str, *, sex: str | None, resting_hr: float | None, max_hr: float | None,
+             vo2max: float | None) -> dict[str, Any]:
+    """The values of one Polar snapshot that change a score, with the keys of the phone app. [day]: YYYY-MM-DD."""
+    return {"from": day, "sex": "FEMALE" if (sex or "").upper().startswith("F") else "MALE",
+            "restingHr": resting_hr, "maxHr": max_hr, "vo2Max": vo2max}
+
+
+def base_on(snapshots: Iterable[Mapping[str, Any]], day: date) -> dict[str, Any]:
+    """The base of the date [day] from the Polar snapshots, in any order (docs/scores.md, "The Polar snapshots").
+
+    A snapshot applies from its own date. Only the very first one also fills the days before it, with only the
+    values that it has. The heart rates and the sex stay together: they come from the newest snapshot with both
+    heart rates. The VO2max comes from the newest snapshot that has it. A value without a snapshot is None.
+    """
+    out: dict[str, Any] = dict.fromkeys(BASE_FIELDS)
+    ordered = sorted(snapshots, key=lambda s: s["from"])
+    for s in ordered:
+        if s["from"] > max(day.isoformat(), ordered[0]["from"]):
+            break
+        if s.get("restingHr") is not None and s.get("maxHr") is not None:
+            out.update({k: s.get(k) for k in ("sex", "restingHr", "maxHr")})
+        if s.get("vo2Max") is not None:
+            out["vo2Max"] = s["vo2Max"]
+    return out
 
 
 def on(base: Mapping[str, Any], settings: Iterable[Mapping[str, Any]], day: date) -> dict[str, Any]:
