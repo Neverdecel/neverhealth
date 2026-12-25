@@ -76,18 +76,21 @@ Open work:
 
 1. A test of the automatic cleanup with a real band (docs/phone-app.md, "Clean the band"). It has only
    unit tests. Version 0.17.0 was never installed, thus 0.18.0 is the first version that runs it.
-2. Firmware updates of the band. The app shows the version, but it does not update the band. The update function
+2. A test of the new read of the 24/7 files with a real band (docs/phone-app.md, "One download for each 24/7 file").
+   Examine the line `Tijden` in `neverhealth phone-log`: the time of each step, the number of downloads, and the
+   text `zonder tijd in de lijst`.
+3. Firmware updates of the band. The app shows the version, but it does not update the band. The update function
    of the Polar SDK 9.0.0 has risks (docs/phone-app.md, "Why the app does not update the band").
-3. Day totals after a reset of the band (docs/phone-app.md, "Day totals after a reset").
-4. Body data without a Polar account. Now the base comes only from `physical_info`
+4. Day totals after a reset of the band (docs/phone-app.md, "Day totals after a reset").
+5. Body data without a Polar account. Now the base comes only from `physical_info`
    (docs/scores.md, "Body settings").
-5. Tests of the provisional constants with sufficient data: D, k and the fill factor 0.5 of Energy, the
+6. Tests of the provisional constants with sufficient data: D, k and the fill factor 0.5 of Energy, the
    margin of the settle time, the limits of the stress while still, and the 60 seconds of a short wake
    period (docs/scores.md).
-6. A limit for reads that fail on the same day each time. A read with an error does not move the start
+7. A limit for reads that fail on the same day each time. A read with an error does not move the start
    of the next read (`lastCompleteRead`). Thus each read can go back up to 60 days. Only the errors that
    the SDK hides have a limit (docs/phone-app.md, "Hidden read errors").
-7. Fonts and a light mode for the screens of the phone app.
+8. Fonts and a light mode for the screens of the phone app.
 
 ## Rules for agents
 
@@ -196,6 +199,8 @@ Open work:
   permanent. Each rule has a test in `BandCleanupTest.kt` that fails without the rule. Keep this so.
 - `ble_auto_raw` holds raw 24/7 files of the band that differ from the phone copy. It is the only copy of that
   difference. Never merge or delete it. `build.py` does not use it.
+- Never give a job that calls `setForeground` a constraint: WorkManager can start it in a loop. The body of each job
+  runs inside `JobGuard.limited` (docs/phone-app.md, "A job that Android stops again and again").
 - Phone screens are pure composables. Render them on the laptop with `-Pscreenshots` (see
   [android/README.md](android/README.md), "Screen images"). Read the PNG files to check a change.
   Keep the screen code and the parse code free of Polar SDK classes. The SDK classes do not load in

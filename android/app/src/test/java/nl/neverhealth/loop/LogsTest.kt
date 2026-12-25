@@ -7,7 +7,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.time.LocalDate
+import java.io.File
 import java.time.LocalDateTime
+import java.time.LocalTime
 
 class LogsTest {
     @get:Rule
@@ -47,5 +49,55 @@ class LogsTest {
         log.prune(14)
         assertFalse(log.file("app", LocalDate.of(2026, 11, 1)).exists())
         assertTrue(log.file("app", LocalDate.of(2026, 11, 20)).exists())
+    }
+
+    @Test
+    fun equalLinesOfALoopDoNotFillTheLog() {
+        var now = LocalDateTime.of(2026, 11, 9, 6, 0)
+        val repeats = Repeats { now }
+        val written = mutableListOf<String>()
+        // Two lines in turn, 12 times each second for 20 minutes.
+        repeat(14_400) {
+            repeats.line("gestopt")?.let(written::add)
+            repeats.line("alleen uploaden")?.let(written::add)
+            now = now.plusNanos(83_000_000)
+        }
+        assertEquals(2 * (Repeats.FIRST + 4), written.size)
+        assertEquals("gestopt (al 10000 keer, herhalingen weggelaten)", written.last { it.startsWith("gestopt") })
+        // A line that comes back later is new again.
+        now = now.plusMinutes(Repeats.QUIET_MIN + 1)
+        assertEquals("gestopt", repeats.line("gestopt"))
+    }
+
+    @Test
+    fun aKeyWithoutTheNumbersLimitsALineThatChanges() {
+        var now = LocalDateTime.of(2026, 11, 9, 6, 0)
+        val repeats = Repeats { now }
+        val written = (1..200).mapNotNull { now = now.plusSeconds(20); repeats.line("gestopt, ${it / 3} min aan", "gestopt") }
+        assertEquals(Repeats.FIRST + 2, written.size)
+        assertEquals("gestopt, 33 min aan (al 100 keer, herhalingen weggelaten)", written.last())
+    }
+
+    /** The other lines of a read are no marks: the screen would count one read more than one time. */
+    @Test
+    fun aReadGivesOneMarkOnTheLoopScreen() {
+        val worker = File("src/main/java/nl/neverhealth/loop/SyncWorker.kt").readText()
+        for (start in listOf("Sync vanaf \$from: \$summary, ", "Scores bijgewerkt: ", "Upload: ")) assertTrue(start, "status.log(\"$start" in worker)
+        val lines = listOf(
+            "Tijden (achtergrond): verbinden 4.1 s, 24/7 ophalen 6.1 s; 1 van 15 24/7-bestanden, 402 kB, 15 zonder tijd in de lijst",
+            "Scores bijgewerkt: 1 dag(en), 900 ms", "Opruimen: 80 s van deze uitlezing",
+            "Sync vanaf 2026-11-09: ${SyncSummary(queued = 5, unchanged = 2)}, 22 s", "Upload: 9 bestand(en), 700 ms", "9 bestand(en) geüpload",
+        )
+        assertEquals(listOf(SyncMark(LocalTime.of(6, 0), true)), LoopState.syncs(lines.map { "06:00:00 $it" }))
+        assertEquals(listOf(lines[3]), lines.filter(LoopState::isMark))
+    }
+
+    @Test
+    fun theLogNeverHidesALineOfTheLoopScreen() {
+        val repeats = Repeats { LocalDateTime.of(2026, 11, 9, 6, 0) }
+        for (line in listOf("Uitlezen mislukt: LoopUnreachable Loop niet bereikbaar", "Sync vanaf 2026-11-09: 0 nieuw/gewijzigd, 1 ongewijzigd, 0 fouten, 4 s")) {
+            val written = (1..9).mapNotNull { repeats.line(line) }
+            assertEquals(9, LoopState.syncs(written.map { "06:00:00 $it" }).size)
+        }
     }
 }

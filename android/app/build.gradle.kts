@@ -93,6 +93,9 @@ dependencies {
     testImplementation("io.github.takahirom.roborazzi:roborazzi:1.60.0")
     testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.60.0")
     testImplementation("androidx.compose.ui:ui-test-junit4")
+    // SyncLoopTest runs the real WorkManager. These are the versions that WorkManager and Compose bring already.
+    testImplementation("androidx.room:room-runtime:2.6.1")
+    testImplementation("androidx.lifecycle:lifecycle-service:2.8.3")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     // JVM build of libsodium so the sealing code can be tested off-device.
     testImplementation("com.goterl:lazysodium-java:5.1.4")

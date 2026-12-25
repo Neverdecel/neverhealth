@@ -234,6 +234,9 @@ data class LoopState(
     companion object {
         private val SYNC = Regex("""^(\d{2}:\d{2}):\d{2} (Sync vanaf .*: \d+ nieuw.*?(\d+) fouten|Uitlezen mislukt)""")
 
+        /** A line of the app log that [syncs] uses: the log must not hide it ([Repeats]). */
+        fun isMark(text: String) = SYNC.containsMatchIn("00:00:00 $text")
+
         /** The reads of the band in the day log of the app (the lines of SyncWorker). */
         fun syncs(lines: List<String>): List<SyncMark> = lines.mapNotNull { line ->
             val m = SYNC.find(line) ?: return@mapNotNull null

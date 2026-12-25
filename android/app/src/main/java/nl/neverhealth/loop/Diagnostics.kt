@@ -20,6 +20,9 @@ import java.time.ZoneId
  */
 object Diagnostics {
     private const val SOURCE = "neverhealth-app"
+    /** The unique jobs of [SyncWorker]. A "-later" job is a start that [JobGuard] moved. */
+    internal val JOBS = listOf("periodic", "periodic-read", "night", "night-read", "now", "upload") +
+        listOf("periodic", "night", "now", "forced", "upload").map { "$it-later" }
     private val STREAMS = listOf(Logs.APP to "_phone_log", Logs.SDK to "_phone_sdklog")
 
     fun record(ctx: Context, outbox: Outbox, cfg: Config) {
@@ -47,6 +50,7 @@ object Diagnostics {
         val power = ctx.getSystemService(PowerManager::class.java)
         val activity = ctx.getSystemService(ActivityManager::class.java)
         val usage = ctx.getSystemService(UsageStatsManager::class.java)
+        val phone = PhonePower.of(ctx)
         return obj(
             "taken_at" to Instant.now().toString(),
             "timezone" to ZoneId.systemDefault().id,
@@ -60,6 +64,9 @@ object Diagnostics {
                 "android" to Build.VERSION.RELEASE,
                 "api" to Build.VERSION.SDK_INT,
                 "security_patch" to Build.VERSION.SECURITY_PATCH,
+                "battery" to phone.percent,
+                "plugged" to phone.plugged,
+                "up_minutes" to phone.upMinutes,
             ),
             "config" to obj(
                 "endpoint_host" to runCatching { URI(cfg.endpoint).host }.getOrNull(),
@@ -120,7 +127,7 @@ object Diagnostics {
                     dir.name to obj("count" to keys.size, "first" to keys.firstOrNull(), "last" to keys.lastOrNull())
                 }
             },
-            "work" to listOf("periodic", "now", "upload").associateWith { name ->
+            "work" to JOBS.associateWith { name ->
                 runCatching {
                     WorkManager.getInstance(ctx).getWorkInfosForUniqueWork(name).get().map {
                         obj(
@@ -141,11 +148,20 @@ object Diagnostics {
                         "reason" to exitName(it.reason),
                         "description" to it.description,
                         "importance" to it.importance,
+                        // Android keeps the threads of an ANR. The main thread tells what blocked the screen.
+                        "main_thread" to if (it.reason != ApplicationExitInfo.REASON_ANR) null
+                        else runCatching { it.traceInputStream?.bufferedReader()?.useLines(::mainThread) }.getOrNull(),
                     )
                 }
             }.getOrDefault(emptyList()),
         )
     }
+
+    /** The stack of the main thread from the trace of an ANR: code names only, no data. */
+    internal fun mainThread(trace: Sequence<String>): List<String> =
+        trace.dropWhile { !it.startsWith("\"main\"") }.takeWhile { it.isNotBlank() }
+            .filter { it.trimStart().let { l -> l.startsWith("at ") || l.startsWith("native:") || l.startsWith("- ") } }
+            .take(40).map(String::trim).toList()
 
     /** A JSON object with keys in this order; explicit types keep Kotlin's inference out of the nesting. */
     private fun obj(vararg pairs: Pair<String, Any?>): Map<String, Any?> = linkedMapOf(*pairs)

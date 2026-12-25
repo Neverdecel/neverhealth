@@ -62,6 +62,39 @@ class DayLog(private val dir: File, private val clock: () -> LocalDateTime = Loc
 }
 
 /**
+ * Limits equal lines: a loop must not fill the log. The first [FIRST] lines with the same key go to the log. After
+ * that, only number 10, 100, 1000 and so on, with the count. The count of a key stops after [QUIET_MIN] minutes
+ * without it. The key is the text, or a text without the numbers that change. The Loop screen reads its marks
+ * from the log, thus these lines always go to it.
+ */
+class Repeats(private val clock: () -> LocalDateTime = LocalDateTime::now) {
+    private class Seen(var count: Int, var last: LocalDateTime)
+
+    private val seen = HashMap<String, Seen>()
+
+    /** The line to write, or null. */
+    @Synchronized
+    fun line(text: String, key: String = text): String? {
+        if (LoopState.isMark(text)) return text
+        val now = clock()
+        seen.values.removeAll { it.last.plusMinutes(QUIET_MIN).isBefore(now) || it.last.isAfter(now) }
+        val s = seen.getOrPut(key) { Seen(0, now) }
+        s.count++
+        s.last = now
+        return when {
+            s.count <= FIRST -> text
+            s.count.toString().trimEnd('0') == "1" -> "$text (al ${s.count} keer, herhalingen weggelaten)"
+            else -> null
+        }
+    }
+
+    companion object {
+        const val FIRST = 5
+        const val QUIET_MIN = 10L
+    }
+}
+
+/**
  * The app's logs, under filesDir/logs, kept [KEEP_DAYS] days. `app`: what the app did (the live data test also writes heart rate and skin temperature).
  * `sdk`: the Polar SDK's own log, Bluetooth details. Both go to the bucket encrypted, for debugging on the
  * laptop (`neverhealth phone-log`).
@@ -88,7 +121,11 @@ object Logs {
         }
     }
 
-    fun app(line: String) = day.append(APP, line)
+    private val repeats = Repeats()
+
+    fun app(line: String, key: String = line) {
+        repeats.line(line, key)?.let { day.append(APP, it) }
+    }
 
     /** Each line of the SDK log. The read also needs it, because the SDK reports its read errors only here. */
     fun sdk(line: String) {

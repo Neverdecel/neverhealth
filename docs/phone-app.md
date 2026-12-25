@@ -428,7 +428,9 @@ The read finds errors without the log of the SDK:
    no skin temperature. The rules of "Two reads of one day" select the version that stays.
 
 Then the app calculates the scores and plans the read for a missing night, before the cleanup starts. Thus a cleanup of
-some minutes does not delay the screen, and a stop in the cleanup does not remove the plan.
+some minutes does not delay the screen, and a stop in the cleanup does not remove the plan. The time of the last read
+is also set at this moment. When Android stops the cleanup, the days stay open, but a job that starts again shortly
+after it only uploads. A new read of the same night moves the plan: there is only one.
 
 **The times.** Each read writes one line, for example (invented values): `Tijden (achtergrond): verbinden 4.1 s,
 voorbereiden 2.0 s, nacht 0.4 s, trainingen 1.0 s, 24/7 ophalen 6.1 s, 24/7 opslaan 1.4 s, dagbestanden 0.9 s; 1 van
@@ -460,7 +462,8 @@ is necessary, and it reads only the days that can still change. The rules are in
   these conditions:
   - A good read is younger than 60 minutes.
   - The Loop is away (see "Presence").
-  - The battery of the phone is low. The band keeps its data, and the app reads it when you open it.
+  - The battery of the phone is low: Android does not start the job. The band keeps its data, and the app reads
+    it when you open it. A read that runs does not stop when the battery gets low.
 - When you open the app or go back to it, if the last read is older than 15 minutes.
 - When the Loop comes back after an absence of 10 minutes or more, and no read started in the last
   30 minutes.
@@ -606,6 +609,48 @@ Since version 0.6.0:
 - The upload failed: the files stay in the outbox, and a separate upload job waits for a network.
   It tries up to 8 times. It waits 1 minute the first time, and two times longer each next time. It
   never reads the band.
+
+### A job that Android stops again and again
+
+Finding (app log and the source of WorkManager 2.10.0 and Android 17): the periodic job can start
+thousands of times in some minutes. Each start stops before it reads the band. The loop needs three conditions at the same
+time:
+
+1. The job has the constraint "battery not low", and it runs in the foreground (`setForeground`). For a foreground
+   job, WorkManager examines the constraints itself (`SystemForegroundDispatcher`).
+2. Android and WorkManager do not agree about "low". WorkManager wants more than 15% when it starts to examine
+   the battery, also on a charger (`BatteryNotLowTracker`). Android sets "low" at 20% without a charger, and "not
+   low" at 25%. But when the phone starts on a charger, Android says "not low" at each level (`BatteryService`,
+   `JobSchedulerService`). Thus Android starts the job, WorkManager stops it, and Android starts it again.
+3. The last run of the job is hours ago. After a stop, WorkManager waits 5 minutes, then 10, up to 5 hours. But it
+   counts this time from the end of the last run, not from the stop (`WorkSpec.calculateNextRunTime`). After more
+   than 5 hours without a run, there is no wait.
+
+A phone that was off for hours with an empty battery can give the three conditions when it starts on a charger. The
+database of WorkManager holds the job, thus a restart of the app does not end the loop. `SyncLoopTest.kt` makes the
+loop with the real WorkManager.
+
+The rules since then (`SyncWorker.kt`, `JobGuard.kt`):
+
+- The periodic job and the night job keep the constraint, but they do not read. They start a second job without a
+  constraint (`periodic-read`, `night-read`), and that job reads in the foreground. Never give a job that calls
+  `setForeground` a constraint. An upload has a constraint (network), thus it does not run in the foreground.
+- A stored job of an older version does the same after the update. Its loop ends at its first start.
+- Safety limit for a cause that we do not know: after 5 starts without a normal end in 10 minutes, the next start of
+  that kind of job does nothing. It plans the same job 10 minutes later (`<kind>-later`). It makes no day final, thus
+  no read is lost. The count is on the disk, thus a restart of the app keeps it.
+  - A stop by Android and the end of the process are not normal ends. A result of the job is a normal end, also a
+    failure or a retry, and it clears the count. A result that comes after a stop does not clear it.
+  - A new job from the user, the return of the band or the end of a training (`now`, `forced`) always reads. WorkManager
+    can repeat such a job by itself after a stop, and only these repeats have the limit.
+- The line `Uitlezen gestopt` shows the kind of job, the stop code of Android, the battery of the phone, the charger,
+  and the minutes since the phone started. Code 5 is "battery not low". The state holds the same battery data
+  (`phone`).
+- The app log writes a repeated line 5 times. After that, it writes only number 10, 100, 1000 and so on, with the
+  count. A line without a repeat in 10 minutes starts again. The numbers in `Uitlezen gestopt` do not make it a new
+  line. The log never hides a line that the Loop screen uses (`Sync vanaf`, `Uitlezen mislukt`).
+- For a frozen app (ANR), the state holds the stack of the main thread (`exits`, `main_thread`). It has only names
+  from the code.
 
 ### Hidden read errors (version 0.16.0)
 
@@ -856,6 +901,9 @@ Version 0.18.0 changes no score. It has these changes:
 - A past day on the Energy screen and on the Today screen ends before the sleep of the next night. A past day
   without data after the wake-up has no battery value.
 - The Loop tab shows the firmware version of the band. See "The firmware version of the band".
+- A normal read is much shorter: the app downloads each 24/7 file one time, and only the files of the days that it
+  reads. The scores come before the cleanup. See "One download for each 24/7 file".
+- A job that Android stops does not start again in a loop. See "A job that Android stops again and again".
 - It also contains the automatic cleanup of version 0.17.0. Thus the first read after the update can delete old
   24/7 files from the band, when all conditions are true. See "Clean the band".
 
