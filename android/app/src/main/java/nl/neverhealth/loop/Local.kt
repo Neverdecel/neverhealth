@@ -7,22 +7,46 @@ import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 
+/** What the phone holds: the number of [days] with band data, and the size of all records. [low]: little free space. */
+data class Stored(val days: Int, val bytes: Long, val low: Boolean = false)
+
 /**
  * The band data of the last [KEEP_DAYS] days, readable on the phone for the screens. Same layout and
  * envelope as the laptop's raw store (`<dir>/<kind>/<key>.json`), so the laptop can render the screens
  * from its own `data/raw`. Lives in the app's private storage only; the bucket gets the encrypted copy.
+ *
+ * Older records go to the [archive]. [data], [reader], [keys] and [isEmpty] do not see them: the screens, the scores,
+ * the cleanup of the band and the bucket use the last days only. Only [put] and [stored] use the archive.
  */
-class LocalStore(val dir: File, private val today: () -> LocalDate = { LocalDate.now() }) {
+class LocalStore(
+    val dir: File,
+    val archive: Archive = Archive(File(dir.path + "-archive")),
+    private val log: (String) -> Unit = {},
+    private val today: () -> LocalDate = { LocalDate.now() },
+) {
     private fun file(kind: String, key: String) = File(File(dir, kind), Records.safeKey(key) + ".json")
 
+    /**
+     * Store a record. It is on the disk when this returns; an error is an exception, and the record before it stays.
+     * A read of an archived day can hold less than the archive. The caller cannot see the archived version, thus the
+     * merge with it is here.
+     */
     @Synchronized
     fun put(kind: String, key: String, source: String, data: Any) {
         val now = Instant.now().toString()
         val target = file(kind, key)
+        val safe = Records.safeKey(key)
+        val fresh = Records.gson.toJsonTree(data)
+        val old = archive.data(kind, safe)
+        val all = when {
+            old == null -> fresh
+            kind == "ble_nightly_recharge" -> BandMerge.recharge(data("ble_sleep", key) ?: archive.data("ble_sleep", safe), old, fresh)
+            else -> BandMerge.combine(kind, old, fresh)
+        }
         target.parentFile?.mkdirs()
-        val tmp = File(target.path + ".tmp")
-        tmp.writeBytes(Records.envelope(kind, Records.safeKey(key), source, now, now, Records.gson.toJsonTree(data)))
-        tmp.renameTo(target)
+        archive.disk.replace(target) { it.write(Records.envelope(kind, safe, source, now, now, all)) }
+        // The content is safe without this. Only the new name can get lost in a power loss: then the version before it is back.
+        runCatching { archive.disk.syncDir(target.parentFile!!) }
     }
 
     /** The `data` part of a record, or null. */
@@ -38,23 +62,51 @@ class LocalStore(val dir: File, private val today: () -> LocalDate = { LocalDate
     fun keys(kind: String): List<String> =
         File(dir, kind).list()?.filter { it.endsWith(".json") }?.map { it.removeSuffix(".json") }?.sorted().orEmpty()
 
-    fun isEmpty(): Boolean = dir.listFiles()?.none { it.isDirectory && !it.list().isNullOrEmpty() } ?: true
+    fun isEmpty(): Boolean = dir.listFiles()?.none { it.isDirectory && keys(it.name).isNotEmpty() } ?: true
 
-    /** Delete records whose key starts with a date older than [keepDays] days. */
+    /**
+     * Move the records whose key starts with a date older than [keepDays] days to the [archive]. The move is a rename:
+     * after it, no reader sees them. Then pack a part of what waits there. Deletes no data and never throws an
+     * [Exception]: the read of the band that calls this is good, also when the archive is not.
+     */
+    fun prune(keepDays: Long = KEEP_DAYS, budgetMs: Long = PACK_MS) {
+        try {
+            setAside(today().minusDays(keepDays).toString())
+        } catch (e: Exception) {
+            log("Archief: verplaatsen mislukt, er is niets verloren: ${e.javaClass.simpleName} ${e.message}")
+        }
+        archive.pack(budgetMs, log)
+    }
+
     @Synchronized
-    fun prune(keepDays: Long = KEEP_DAYS) {
-        val cutoff = today().minusDays(keepDays).toString()
-        for (kind in dir.listFiles().orEmpty()) {
-            for (f in kind.listFiles().orEmpty()) {
-                val date = f.name.take(10)
-                if (DATE.matches(date) && date < cutoff) f.delete()
+    private fun setAside(cutoff: String) {
+        var error: Exception? = null
+        for (kind in dir.listFiles().orEmpty()) for (key in keys(kind.name)) {
+            val date = key.take(10)
+            if (!DATE.matches(date) || date >= cutoff) continue
+            try {
+                archive.take(file(kind.name, key), kind.name, key)
+            } catch (e: Exception) {
+                error = error ?: e // the others can still go
             }
         }
+        error?.let { throw it }
+    }
+
+    /** All that the phone holds, with the archive. It looks at each file, thus not on the main thread. */
+    fun stored(): Stored {
+        val files = (dir.walkTopDown().filter { it.isFile } + archive.files()).toList()
+        val days = files.filter { it.parentFile!!.name in DAY_KINDS && ".tmp" !in it.name }.map { it.name.take(10) }.distinct().size
+        return Stored(days, files.sumOf { it.length() }, dir.exists() && archive.disk.free(dir) < Archive.MIN_FREE)
     }
 
     companion object {
         const val KEEP_DAYS = 30L
+        /** The longest time of a [prune], apart from the last record: it is a part of the time of a read. */
+        const val PACK_MS = 1_000L
         private val DATE = Regex("""\d{4}-\d{2}-\d{2}""")
+        /** A day counts when one of these is there. */
+        private val DAY_KINDS = setOf("ble_sleep", "ble_hr247", "ble_daily_summary")
     }
 }
 
@@ -64,6 +116,7 @@ object SharedLocal {
     private var instance: LocalStore? = null
 
     fun get(ctx: Context): LocalStore = instance ?: synchronized(this) {
-        instance ?: LocalStore(File(ctx.applicationContext.filesDir, "local")).also { instance = it }
+        val files = ctx.applicationContext.filesDir
+        instance ?: LocalStore(File(files, "local"), Archive(File(files, "archive")), Status(ctx.applicationContext)::log).also { instance = it }
     }
 }
