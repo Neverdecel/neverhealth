@@ -190,3 +190,18 @@ def test_a_damaged_record_stops_with_its_file_name(tmp_path, content):
         with pytest.raises(SystemExit, match="Beschadigde lichaamsinstelling: .*2026-12-01.json"):
             main(["--data-dir", str(data), *command])
     assert (data / "raw" / body.KIND / "2026-12-01.json").read_text() == content
+
+
+@pytest.mark.parametrize("case", CASES["polar"], ids=lambda c: c["name"])
+def test_the_bases_of_the_phone_give_the_same_values(case):
+    bases = body.bases(case["snapshots"])
+    assert [b["from"] for b in bases[:1]] == ([body.OLDEST] if case["snapshots"] else [])
+    for day in map(date.fromisoformat, case["expect"]):
+        assert body.base_on(bases, day) == body.base_on(case["snapshots"], day), day
+
+
+def test_equal_snapshots_are_one_base():
+    first = body.snapshot("2026-11-10", sex="MALE", resting_hr=60.0, max_hr=190.0, vo2max=45.0)
+    empty = body.snapshot("2026-11-12", sex=None, resting_hr=None, max_hr=None, vo2max=None)
+    newer = first | {"from": "2026-11-20", "vo2Max": 46.0}
+    assert body.bases([newer, first | {"from": "2026-11-15"}, empty, first]) == [first | {"from": body.OLDEST}, newer]

@@ -477,13 +477,11 @@ def _polar_body(store: RawStore, day: date) -> dict[str, Any]:
     from . import body
     from .build import _f
 
-    infos = [(key, p) for key, p in store.iter_data("physical_info") if p]
+    infos = [p for _, p in store.iter_data("physical_info") if p]
     if not infos:
         return {}
-    base = body.base_on([body.snapshot(key, sex=p.get("gender"), resting_hr=_f(p.get("resting_heart_rate")),
-                                       max_hr=_f(p.get("maximum_heart_rate")), vo2max=_f(p.get("vo2_max")))
-                         for key, p in infos], day)
-    last = infos[-1][1]
+    base = body.base_on(body.polar(store), day)
+    last = infos[-1]
     if base["maxHr"] is not None:
         base["maxHr"] = int(base["maxHr"])
     return {**base, "birthDate": last.get("birthday"), "heightCm": _f(last.get("height")), "weightKg": _f(last.get("weight"))}

@@ -4,8 +4,7 @@
 `neverhealth body` writes one record for each date on which the user sets a value: raw/body_settings/<date>.json.
 A value applies from that date. Before it, and for a value that was never set, the values of Polar stay
 (physical_info, see `base_on`). The keys are those of the settings of the phone app (Config.kt), which gets the same
-records. Body.kt on the phone has the same rule for the settings. Both run tests/fixtures/body/cases.json. The phone
-does not have the rule of `base_on` yet: it uses one base for each row that it calculates.
+records. Body.kt on the phone has the same two rules. Both run tests/fixtures/body/cases.json.
 """
 
 from __future__ import annotations
@@ -26,6 +25,8 @@ SCORE_FIELDS = ("sex", "maxHr")
 BASE_FIELDS = ("sex", "restingHr", "maxHr", "vo2Max")
 # The phone calculates the days from the start date again when the new app comes within this time (ScoreRows.kt).
 PHONE_REDO_DAYS = 21
+# The start date of the first base on the phone: it also applies to all earlier days (Body.kt, OLDEST).
+OLDEST = "0001-01-01"
 
 
 class BodyError(ValueError):
@@ -81,6 +82,27 @@ def base_on(snapshots: Iterable[Mapping[str, Any]], day: date) -> dict[str, Any]
             out.update({k: s.get(k) for k in ("sex", "restingHr", "maxHr")})
         if s.get("vo2Max") is not None:
             out["vo2Max"] = s["vo2Max"]
+    return out
+
+
+def polar(store: RawStore) -> list[dict[str, Any]]:
+    """The Polar snapshots of the raw data, for `base_on`. An empty record is also a snapshot, as in the database."""
+    from .build import _f
+
+    return [snapshot(key, sex=p.get("gender"), resting_hr=_f(p.get("resting_heart_rate")),
+                     max_hr=_f(p.get("maximum_heart_rate")), vo2max=_f(p.get("vo2_max")))
+            for key, p in store.iter_data("physical_info") if p is not None]
+
+
+def bases(snapshots: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Each different base with its start date, for the phone (PolarBase in Body.kt). `base_on` gives the same values
+    from this list as from [snapshots]. The first base starts at OLDEST. A value that Polar did not give is None."""
+    snapshots = sorted(snapshots, key=lambda s: s["from"])
+    out: list[dict[str, Any]] = []
+    for s in snapshots:
+        base = base_on(snapshots, date.fromisoformat(s["from"]))
+        if not out or any(out[-1][k] != base[k] for k in BASE_FIELDS):
+            out.append({"from": s["from"] if out else OLDEST, **base})
     return out
 
 
