@@ -48,8 +48,16 @@ class AutoReadTest {
         /** The size in the list, when it is not the size of the file. */
         val sizes = mutableMapOf<String, Int>()
 
+        /** The hour of the last change in the list; null: the band gives no time. */
+        val hours = mutableMapOf<String, Int?>()
+        private fun entry(n: String, f: ByteArray): ByteArray {
+            val size = arrayOf<Pair<Int, Any>>(1 to n.toByteArray(), 2 to (sizes[n] ?: f.size))
+            val hour = if (n in hours) hours[n] else 1
+            return if (hour == null) TestPb.msg(*size) else TestPb.msg(*size, 4 to TestPb.msg(1 to TestPb.msg(1 to 2026, 2 to 11, 3 to 24), 2 to TestPb.msg(1 to hour), 3 to 1))
+        }
+
         override suspend fun autoFile(name: String): ByteArray {
-            if (name.isEmpty()) return files.map { (n, f) -> 1 to TestPb.msg(1 to n.toByteArray(), 2 to (sizes[n] ?: f.size)) }
+            if (name.isEmpty()) return files.map { (n, f) -> 1 to entry(n, f) }
                 .let { TestPb.msg(*it.toTypedArray(), 1 to TestPb.msg(1 to "OTHER.TXT".toByteArray(), 2 to 3)) }
             order += "auto"
             asked += name
@@ -65,10 +73,12 @@ class AutoReadTest {
         }
         private fun small(kind: String, day: LocalDate): Any { order += kind; return listOf(mapOf("date" to day)) }
         override suspend fun trainings(first: LocalDate, last: LocalDate) = emptyList<TrainingRef>().also { order += "trainings" }
-        override suspend fun sleep(day: LocalDate): Any? = small("sleep", day)
+        override suspend fun sleep(day: LocalDate): Any? { order += "sleep"; return night(day) }
+        fun night(day: LocalDate, skin: Boolean = true) = listOf(mapOf("date" to day, "result" to
+            mapOf("sleepStartTime" to "${day.minusDays(1)}T23:00:00+01:00", "sleepEndTime" to "${day}T07:00:00+01:00", "sleepSkinTemperatureResult" to if (skin) mapOf("v" to 1) else null)))
         override suspend fun recharge(day: LocalDate): Any? = small("recharge", day)
         override suspend fun activity(day: LocalDate): Any? = listOf(mapOf("polarActivitySamplesDataList" to listOf(mapOf("startTime" to "${day}T00:00", "metSamples" to listOf(1.0)))))
-        override suspend fun dayTotals(day: LocalDate): Any? = listOf(mapOf("steps" to 5))
+        override suspend fun dayTotals(day: LocalDate): Any? { order += "totals"; return listOf(mapOf("steps" to 5)) }
         override suspend fun skinTemperature(day: LocalDate): Any? = small("skin", day)
     }
 
@@ -124,7 +134,7 @@ class AutoReadTest {
             val t = new.read(b, from)
             assertEquals(old.pending(), new.pending())
             assertTrue(old.pending().size >= 7)
-            assertEquals(s.queued to s.errors, t.queued to t.errors)
+            assertEquals(0 to 0, s.errors to t.errors)
             for (kind in listOf("ble_hr247", "ble_ppi247")) assertEquals(old.local.data(kind, "$today"), new.local.data(kind, "$today"))
         }
     }
@@ -302,12 +312,106 @@ class AutoReadTest {
         val phone = Phone("p")
         val band = Band(2)
         phone.read(band)
-        assertEquals(listOf("sleep", "recharge", "skin", "trainings", "auto", "auto"), band.order)
+        assertEquals(listOf("sleep", "recharge", "trainings", "auto", "auto", "totals", "skin"), band.order)
         assertFalse(phone.index.isEmpty)
         assertTrue(AutoIndex(File(phone.dir, "auto_files.json"), "B").isEmpty)
         File(phone.dir, "auto_files.json").writeText("{half")
         assertTrue(phone.index.isEmpty)
         assertTrue(phone.read(band).complete)
+    }
+
+    /** The band writes a second file for a day, under a name that the index knows with a different date. */
+    @Test
+    fun aKnownNameWithANewTimeOrSizeIsReadAgain() {
+        for (change in listOf("time", "size")) {
+            val phone = Phone("p$change")
+            val band = Band()
+            phone.read(band)
+            val more = bytes(today, if (change == "size") 41 else 40, 50)
+            band.files[name(3)] = more
+            if (change == "time") band.hours[name(3)] = 2
+            assertEquals(change == "time", more.size == bytes(today).size)
+            band.asked.clear()
+            assertTrue(phone.read(band).complete)
+            assertEquals(change, listOf(name(14), name(3)), band.asked)
+        }
+    }
+
+    @Test
+    fun aFileWithoutATimeIsNotTrustedWhenOthersHaveOne() {
+        val phone = Phone("p")
+        val band = Band()
+        band.hours[name(3)] = null
+        phone.read(band)
+        band.asked.clear()
+        assertEquals("2 van 15 24/7-bestanden, ${2 * bytes(today).size / 1000} kB, 1 zonder tijd in de lijst", phone.read(band).auto)
+        assertEquals(listOf(name(14), name(3)), band.asked)
+        // No file has a time: the size must be sufficient, and the log says it.
+        val none = Band()
+        for (i in 0..14) none.hours[name(i)] = null
+        val other = Phone("q")
+        other.read(none)
+        none.asked.clear()
+        assertTrue(other.read(none).auto.endsWith(", 15 zonder tijd in de lijst"))
+        assertEquals(listOf(name(14)), none.asked)
+        assertFalse("zonder" in Phone("r").read(Band()).auto)
+    }
+
+    @Test
+    fun aNightThatWasNotCompleteAtTheStartIsAskedAgainAtTheEnd() {
+        fun band(sleeps: List<Any?>, recharges: List<Any?>) = object : Band(2) {
+            val s = ArrayDeque(sleeps); val r = ArrayDeque(recharges)
+            override suspend fun sleep(day: LocalDate): Any? { super.sleep(day); return s.removeFirst() }
+            override suspend fun recharge(day: LocalDate): Any? { super.recharge(day); return r.removeFirst() }
+        }
+        val good = Band(1).night(today)
+        val bare = Band(1).night(today, skin = false)
+        val charge = listOf(mapOf("sleepResultDate" to today))
+        val cases = listOf(
+            listOf(emptyList<Any>(), good) to listOf(emptyList<Any>(), charge),
+            listOf(null, good) to listOf(charge, charge),
+            listOf(bare, good) to listOf(charge, charge),
+            listOf(good, good) to listOf(emptyList<Any>(), charge),
+            // The second answer holds less: the first one stays.
+            listOf(good, emptyList<Any>()) to listOf(emptyList<Any>(), charge),
+            listOf(bare, emptyList<Any>()) to listOf(charge, emptyList<Any>()),
+        )
+        cases.forEachIndexed { i, (s, r) ->
+            val phone = Phone("p$i")
+            val band = band(s, r)
+            assertTrue(phone.read(band).complete)
+            assertEquals("$i", listOf("sleep", "recharge"), band.order.takeLast(2))
+            assertEquals("$i", 2, band.order.count { it == "sleep" })
+            assertEquals("$i", Records.gson.toJsonTree(if (i == 5) bare else good), phone.local.data("ble_sleep", "$today"))
+            assertEquals("$i", Records.gson.toJsonTree(charge), phone.local.data("ble_nightly_recharge", "$today"))
+        }
+        val whole = band(listOf(good, good), listOf(charge, charge)) // two days, each asked one time
+        Phone("whole").read(whole, today.minusDays(1))
+        assertEquals(2, whole.order.count { it == "sleep" })
+    }
+
+    @Test
+    fun aStopInTheMiddleKeepsTheFilesThatCameAndTheDaysStayOpen() {
+        val phone = Phone("p")
+        val yesterday = today.minusDays(1)
+        val band = object : Band() {
+            override suspend fun autoFile(name: String): ByteArray {
+                if (name == name(13)) { currentCoroutineContext()[Job]!!.cancel(); throw IOException("hidden by the SDK") }
+                return super.autoFile(name)
+            }
+        }
+        var done = false
+        runBlocking { launch { phone.reads(band, yesterday); done = true }.join() }
+        assertFalse("no summary, thus no day becomes final", done)
+        for (kind in listOf("ble_hr247", "ble_ppi247")) {
+            assertTrue(phone.local.data(kind, "$today") != null)
+            assertNull(phone.local.data(kind, "$yesterday"))
+            assertTrue("raw/$kind/$today.json.nh" in phone.pending())
+        }
+        // The next read gives the same records as a read without a stop.
+        val other = Phone("q")
+        assertTrue(phone.read(Band(), yesterday).complete && other.read(Band(), yesterday).complete)
+        assertEquals(other.pending(), phone.pending())
     }
 
     @Test

@@ -46,7 +46,7 @@ class BandDaysTest {
         override suspend fun trainings(first: LocalDate, last: LocalDate) = listOf(TrainingRef(yesterday, "/U/0/T.BPB", 9) { training() })
         open suspend fun training(): Any = JsonParser.parseString("""{"reference":{"fileSize":9},"sessionSummary":"CgA=",
             "exercises":[{"exerciseDataTypes":["SAMPLES"],"fileSizes":{"SAMPLES.BPB":5},"exerciseSummary":"CgA=","samples":"CgA="}]}""")
-        override suspend fun sleep(day: LocalDate): Any? = listOf(mapOf("date" to day))
+        override suspend fun sleep(day: LocalDate): Any? = listOf(mapOf("date" to day, "result" to mapOf("sleepEndTime" to "x", "sleepSkinTemperatureResult" to mapOf("v" to 1))))
         override suspend fun recharge(day: LocalDate): Any? = listOf(mapOf("sleepResultDate" to day))
         override suspend fun activity(day: LocalDate): Any? = listOf(mapOf("polarActivitySamplesDataList" to
             listOf(mapOf("startTime" to "${day}T00:00", "metSamples" to listOf(1.0)))))
@@ -114,7 +114,7 @@ class BandDaysTest {
                 return emptyList<Any>()
             }
         })
-        assertEquals(2, s.errors)
+        assertEquals(3, s.errors) // the read asks two times for the night of today
         assertNull(status.lastCompleteRead)
         assertTrue(Logs.day.lines(Logs.SDK, LocalDate.now()).isNotEmpty())
     }

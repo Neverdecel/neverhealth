@@ -67,6 +67,7 @@ class BandCleanupTest {
     private val local by lazy { LocalStore(File(tmp.root, "local")) }
     private val stateFile by lazy { File(tmp.root, "cleanup.json") }
     private val state get() = CleanupState(stateFile).data
+    private val index get() = AutoIndex(File(tmp.root, "auto_files.json"), "A")
     private var faults = setOf<String>()
     private var battery: Int? = 80
     private var busy = false
@@ -96,7 +97,7 @@ class BandCleanupTest {
     }
 
     private suspend fun clean(band: AutoFiles, read: SyncSummary = SyncSummary(), hour: Int = 12) =
-        BandCleaner(band, local, CleanupState(stateFile), { faults }, outbox, { battery }, { busy }, { connected }, log::add).run(today.atTime(hour, 0), read)
+        BandCleaner(band, local, CleanupState(stateFile), { faults }, outbox, index, { battery }, { busy }, { connected }, log::add).run(today.atTime(hour, 0), read)
 
     private fun run(band: AutoFiles, read: SyncSummary = SyncSummary(), hour: Int = 12) = runBlocking { clean(band, read, hour) }
 
@@ -223,7 +224,7 @@ class BandCleanupTest {
             val box = Outbox(File(tmp.root, "outbox"), Sealer(ByteArray(32)) { m, _ -> m })
             val band = full(18)
             store(day(18), h, p)
-            suspend fun clean() = BandCleaner(band, local, CleanupState(stateFile), { faults }, box, { battery }, { busy }, { connected }, log::add).run(today.atTime(12, 0), SyncSummary())
+            suspend fun clean() = BandCleaner(band, local, CleanupState(stateFile), { faults }, box, index, { battery }, { busy }, { connected }, log::add).run(today.atTime(12, 0), SyncSummary())
             runBlocking { clean() }
             assertEquals("$h $p", emptyList<LocalDate>(), band.deletions)
             assertEquals(1, box.pending().size)
@@ -570,15 +571,15 @@ class BandCleanupTest {
             band.files.clear()
             band.files["AUTOS000.BPB"] = bytes(day(25), hr.take(1), emptyList())
             today = day(25)
-            if (known) assertTrue(CleanupState(stateFile).reset())
+            if (known) assertTrue(CleanupState(stateFile).reset(index))
             run(band)
             assertEquals(known, state.stopped == null)
         }
         // A reset gives no new life to a cleanup that stopped.
-        CleanupState(stateFile).reset()
+        CleanupState(stateFile).reset(index)
         assertNotNull(state.stopped)
         stateFile.delete()
-        assertFalse(CleanupState(stateFile).reset())
+        assertFalse(CleanupState(stateFile).reset(index))
         assertFalse(stateFile.exists())
     }
 
@@ -638,7 +639,7 @@ class BandCleanupTest {
         val loop = sources.getValue("Loop.kt")
         assertEquals(1, Regex("""BandCleaner\(""").findAll(all.replace("class BandCleaner(", "")).count())
         assertTrue("val bandBusy = { gate.busy(openExercise, waiting.value, TrainingState.running.value, LiveBand.wanted) }" in loop)
-        assertTrue("retries::ids, outbox, gate::level," in loop)
+        assertTrue("retries::ids, outbox, index, gate::level," in loop)
         assertTrue(Regex("""gate::level,\s+bandBusy, \{ connected\.value }, log,\s+\)\.run\(started, summary\)""").containsMatchIn(loop))
         // The firmware version: one call, of this file, as the last step after the data and the cleanup.
         assertEquals("/DEVICE.BPB", BandFirmware.PATH)
@@ -658,7 +659,54 @@ class BandCleanupTest {
         assertTrue(Regex("""fun batteryLevelReceived\(identifier: String, level: Int\) \{[^}]*gate\.battery\(level\)""").containsMatchIn(loop))
         assertEquals(1, Regex("""gate\.battery\(""").findAll(loop).count())
         assertTrue("if (own && control && local != null) {" in loop)
-        assertTrue("if (setUp == false && cleanup.reset())" in loop)
+        assertTrue("if (setUp == false && cleanup.reset(index))" in loop)
+    }
+
+    /** The band can use the name of a deleted file again: an old date in the index can hide the new file. */
+    @Test
+    fun aDeletionAndAResetClearTheDatesOfTheFiles() {
+        fun fill() = index.update(listOf(AutoEntry("AUTOS000.BPB", 9, "9", true)), mapOf("AUTOS000.BPB" to day(18)))
+        fill()
+        val days = (18..24).map(::day)
+        days.forEach { store(it) }
+        var atDeletion: Boolean? = null
+        val band = object : Band(*days.toTypedArray()) {
+            override suspend fun delete(until: LocalDate) { atDeletion = index.isEmpty; super.delete(until) }
+        }
+        run(band)
+        assertEquals(listOf(day(18)), band.deletions)
+        assertEquals("before the deletion, for a stop in the middle", true, atDeletion)
+        fill()
+        run(band) // the same day: no deletion
+        assertFalse(index.isEmpty)
+        CleanupState(stateFile).reset(index)
+        assertTrue(index.isEmpty)
+    }
+
+    /** The parts of a read that need the SDK or Android: the text of the source is the only check. */
+    @Test
+    fun theSourceGivesTheRealFilesAndRunsTheStepsInOrder() {
+        fun source(name: String) = File("src/main/java/nl/neverhealth/loop/$name").readText().replace(Regex("//.*|/\\*[\\s\\S]*?\\*/"), "").replace(Regex("\\s+"), " ")
+        val loop = source("Loop.kt")
+        assertTrue("""
+            override suspend fun autoFile(name: String) = api.getFile(id, BandCleaner.FOLDER + name)
+            override fun autoDate(file: ByteArray): LocalDate = PbAutomaticSampleSessions.parseFrom(file).day.let { LocalDate.of(it.year, it.month, it.day) }
+            override fun autoHr(file: ByteArray) = Polar247HrSamplesData.fromProto(PbAutomaticSampleSessions.parseFrom(file))
+            override fun autoPpi(file: ByteArray) = PbAutomaticSampleSessions.parseFrom(file).let { f ->
+                val date = LocalDate.of(f.day.year, f.day.month, f.day.day)
+                f.ppiSamplesList.map { Polar247PPiSamplesData(date, fromPbPPiDataSamples(it)) }
+            }""".trim().replace(Regex("\\s+"), " ") in loop)
+        val steps = listOf("val index = openIndex()", "cleanup.reset(index)", ".days(SdkFiles(deviceId), fromDate, started.toLocalDate(), index, steps)", " onData(summary) ", "BandCleaner( ")
+            .map { step -> loop.indexOf(step).also { assertTrue(step, it > 0 && it == loop.lastIndexOf(step)) } }
+        assertEquals(steps.sorted(), steps)
+        val worker = source("SyncWorker.kt")
+        assertTrue("onData = { afterData(); if (it.read) status.lastLoopSync = Instant.now().toString() })" in worker)
+        assertTrue("if (stored) return stored = true" in worker)
+        val after = worker.substringAfter("fun afterData() {").substringBefore("Loop.sync(")
+        assertTrue("ScoreRows.update(" in after && "nightPlanned = runCatching { planNightRead(" in after)
+        assertEquals("one plan for each read", 1, Regex("""\{ planNightRead\(""").findAll(worker).count())
+        // The setup screen writes the body data to a band after a reset.
+        assertTrue(".reset(AutoIndex.get(this@MainActivity, cfg.deviceId))" in source("MainActivity.kt"))
     }
 
     @Test
