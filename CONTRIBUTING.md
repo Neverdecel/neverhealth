@@ -33,7 +33,9 @@ cd android
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
-GitHub Actions runs the same commands for each pull request.
+GitHub Actions runs the same commands for each pull request. It also checks that the images in `docs/images/` show the
+present app. After a change to a screen, make them again: [android/README.md](android/README.md), "Images for the
+documentation".
 
 The laptop and the phone calculate the same scores. After a change to a score, `Days.kt` or `ble.py`, also
 run the parity check. It needs [mise](https://mise.jdx.dev/) with `java@temurin-17`. The output directory

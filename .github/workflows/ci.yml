@@ -1,6 +1,7 @@
 name: CI
 
-# Tests only. This workflow publishes nothing, also not after a merge into main.
+# Tests only. This workflow publishes no release and no page, also not after a merge into main. When the images of the
+# documentation are old, the run keeps the new images (synthetic data) as an artifact for 7 days.
 on:
   pull_request:
   push:
@@ -45,3 +46,14 @@ jobs:
           cache: gradle
       # The runner image has the Android SDK. The APK of this build has no settings and no token in it.
       - run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      # Compares docs/images/ with the present screens (android/README.md, "Images for the documentation").
+      - name: Images of the documentation show the present app
+        id: images
+        run: ./gradlew --no-daemon :app:testDebugUnitTest -Pscreenshots -Pshowcase=check --tests '*ShowcaseTest*'
+      - if: failure() && steps.images.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-images
+          path: android/app/build/showcase/
+          retention-days: 7
+          if-no-files-found: ignore
