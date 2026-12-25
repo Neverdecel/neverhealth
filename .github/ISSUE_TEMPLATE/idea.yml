@@ -1,0 +1,36 @@
+name: Idea
+description: A new feature or a change.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This issue is public. GitHub keeps the text and the images, also after you delete them.**
+
+        Do not add health data, screenshots with your own data, logs of the phone, the serial number of the band,
+        keys or tokens. If you need an example, use the synthetic data of `uv run neverhealth demo`.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What can you not do now, or what is difficult?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+    validations:
+      required: true
+  - type: textarea
+    id: fit
+    attributes:
+      label: Does it fit the project?
+      description: neverhealth asks for no daily effort, and your data stays private. How does your idea fit this?
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy
+      options:
+        - label: This issue has no health data, no screenshots with my own data, no phone logs, no serial number, no keys and no tokens.
+          required: true
