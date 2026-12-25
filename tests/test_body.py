@@ -21,6 +21,13 @@ def test_shared_case(day):
     assert body.on(CASES["base"], CASES["settings"], date.fromisoformat(day)) == CASES["expect"][day]
 
 
+@pytest.mark.parametrize("case", CASES["polar"], ids=lambda c: c["name"])
+def test_shared_polar_case(case):
+    for day, want in case["expect"].items():
+        base = body.base_on(case["snapshots"], date.fromisoformat(day))
+        assert body.on(base, case.get("settings", []), date.fromisoformat(day)) == want, day
+
+
 def _rows(store: RawStore, db: Path) -> dict[date, dict]:
     build_database(store, db)
     con = duckdb.connect(str(db), read_only=True)
