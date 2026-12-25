@@ -1,0 +1,62 @@
+name: Bug report
+description: Something does not work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This issue is public. GitHub keeps the text and the images, also after you delete them.**
+
+        Do not add:
+        - health data
+        - screenshots with your own data
+        - logs of the phone
+        - the serial number of the band, keys or tokens
+
+        If possible, show the bug with the synthetic data of `uv run neverhealth demo`.
+
+        For a vulnerability, do not use this form. Use the [private report](https://github.com/Neverdecel/neverhealth/security/advisories/new).
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened?
+      description: Use invented values, not your own.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+      description: Use invented values, not your own.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps or command
+      description: What did you do? Give the steps or the command. Replace personal values, notes, codes and IDs with invented values.
+  - type: dropdown
+    id: part
+    attributes:
+      label: Part
+      options:
+        - Phone app
+        - Laptop
+        - Documents
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version or commit
+      description: "Phone app: see Android settings, Apps, neverhealth. Laptop or documents: give the output of `git rev-parse --short HEAD`."
+  - type: input
+    id: phone
+    attributes:
+      label: Phone and Android version
+      description: Only if the bug is in the phone app.
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy
+      options:
+        - label: This issue has no health data, no screenshots with my own data, no phone logs, no serial number, no keys and no tokens.
+          required: true
