@@ -230,6 +230,10 @@ Limit each part to 0 to 100. The symbols:
 3. Without a settle time, do not use Settle.
 4. Calculate Sleep = the sum of weight × part, divided by the sum of the weights used. Round it.
 
+The five weights have the sum 1.20, thus the app divides by 1.20 when it uses all parts. The Sleep screen shows the
+real share of each part: its weight divided by the sum of the weights used, in whole percents with the sum 100. With all
+parts, Duration is 45 / 120 = 37.5% of the score.
+
 A is the required input. Only the main sleep of the night counts.
 
 The 7 h floor prevents a long period of short nights from becoming the normal need. Each 1 % of sleep

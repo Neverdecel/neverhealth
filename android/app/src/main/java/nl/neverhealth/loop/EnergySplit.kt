@@ -88,8 +88,8 @@ class EnergySplit(
 
         /**
          * Whole numbers with the sum [total], each less than 1 from its value (largest remainder). A value that is
-         * already whole stays the same: [total] is the difference of two rounded values, thus it is never more
-         * than 1 from the sum of the values.
+         * already whole stays the same: [total] is the sum of the values, or the difference of two rounded values,
+         * thus it is never more than 1 from their sum.
          */
         internal fun whole(values: List<Double>, total: Int): List<Int> {
             val xs = values.map { (it * 1e6).roundToLong() / 1e6 } // without the noise of the sums

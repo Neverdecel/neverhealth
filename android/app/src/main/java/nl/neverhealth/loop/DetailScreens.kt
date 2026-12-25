@@ -94,6 +94,25 @@ data class InputView(
     val points: Double?,
 )
 
+/**
+ * The real share of each part in its score, in whole percents with the sum 100: the weight divided by the sum of the
+ * weights used, as in Scores.kt. Null: [used] is false, thus the score does not count the part.
+ */
+internal fun shares(parts: List<Pair<Double, Boolean>>): List<Int?> {
+    val sum = parts.sumOf { (weight, used) -> if (used) weight else 0.0 }
+    if (sum <= 0) return parts.map { null }
+    val whole = EnergySplit.whole(parts.map { (weight, used) -> if (used) 100 * weight / sum else 0.0 }, 100)
+    return parts.mapIndexed { i, (_, used) -> whole[i].takeIf { used } }
+}
+
+internal fun sleepShares(parts: List<SleepPart>) = shares(parts.map { it.weight to (it.score != null) })
+
+internal fun inputShares(inputs: List<InputView>) = shares(inputs.map { it.weight to (it.points != null) })
+
+private fun shareText(share: Int?) = share?.let { "$it%" } ?: "–"
+
+private fun shareSpoken(share: Int?) = share?.let { "$it percent of the score" } ?: "not in the score"
+
 data class ZoneTime(val name: String, val fromBpm: Int, val minutes: Double, val color: Color)
 
 data class TrainingView(val training: Training, val points: Int)
@@ -339,7 +358,7 @@ private fun SleepDetail(d: Detail) {
     }
     Card {
         Kicker("How the score is made", Modifier.padding(bottom = 6.dp))
-        for (p in d.sleepParts) PartRow(p)
+        d.sleepParts.zip(sleepShares(d.sleepParts)).forEach { (p, share) -> PartRow(p, share) }
         d.row?.sleep?.let { Formula("Each part counts with its weight. Sleep = $it.") }
     }
 }
@@ -377,8 +396,8 @@ private fun Hypnogram(n: Night) {
 }
 
 @Composable
-private fun PartRow(p: SleepPart) {
-    val desc = "${p.name}, weight ${(p.weight * 100).roundToInt()} percent: ${p.text}" + (p.score?.let { ", ${it.roundToInt()} of 100" } ?: "")
+private fun PartRow(p: SleepPart, share: Int?) {
+    val desc = "${p.name}, ${shareSpoken(share)}: ${p.text}" + (p.score?.let { ", ${it.roundToInt()} of 100" } ?: "")
     Row(Modifier.fillMaxWidth().height(50.dp).semantics(mergeDescendants = true) { contentDescription = desc }, verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.width(112.dp)) {
             Text(p.name.uppercase(EN), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = Dk.label)
@@ -389,7 +408,7 @@ private fun PartRow(p: SleepPart) {
             p.score?.let { drawRoundRect(Dk.sleep, size = Size(size.width * (it / 100).toFloat(), size.height), cornerRadius = CornerRadius(size.height / 2)) }
         }
         Text(p.score?.roundToInt()?.toString() ?: "–", style = figure, fontSize = 15.sp, color = Dk.ink, textAlign = TextAlign.End, modifier = Modifier.width(40.dp))
-        Text("${(p.weight * 100).roundToInt()}%", fontSize = 10.sp, color = Dk.ink2, textAlign = TextAlign.End, modifier = Modifier.width(34.dp))
+        Text(shareText(share), fontSize = 10.sp, color = Dk.ink2, textAlign = TextAlign.End, modifier = Modifier.width(34.dp))
     }
 }
 
@@ -418,7 +437,7 @@ private fun ReadinessDetail(d: Detail) {
     }
     Card {
         Kicker("Inputs", Modifier.padding(bottom = 4.dp))
-        for (inp in d.inputs) InputRow(inp)
+        d.inputs.zip(inputShares(d.inputs)).forEach { (inp, share) -> InputRow(inp, share) }
         val row = d.row
         val nights = row?.readinessNights ?: 0
         Formula(when {
@@ -485,7 +504,7 @@ private fun DrawScope.timeLabels(tm: TextMeasurer, from: LocalDateTime, to: Loca
 }
 
 @Composable
-private fun InputRow(inp: InputView) {
+private fun InputRow(inp: InputView, share: Int?) {
     val pts = inp.points
     val color = when {
         pts == null -> Dk.ink2
@@ -493,7 +512,7 @@ private fun InputRow(inp: InputView) {
         pts >= 0.5 -> Dk.ready
         else -> Dk.ink
     }
-    val desc = "${inp.name} ${inp.text}, weight ${(inp.weight * 100).roundToInt()} percent" +
+    val desc = "${inp.name} ${inp.text}, ${shareSpoken(share)}" +
         (pts?.let { ", ${signed(it)} points" } ?: ", no normal yet")
     Row(Modifier.fillMaxWidth().height(50.dp).semantics(mergeDescendants = true) { contentDescription = desc }, verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.width(92.dp)) {
@@ -502,7 +521,7 @@ private fun InputRow(inp: InputView) {
         }
         Canvas(Modifier.weight(1f).height(14.dp)) { rangeBar(inp.value, inp.low, inp.high, if (pts != null && pts <= -0.5) Dk.amber else Dk.ink) }
         Text(pts?.let { signed(it) } ?: "–", style = figure, fontSize = 15.sp, color = color, textAlign = TextAlign.End, modifier = Modifier.width(48.dp))
-        Text("${(inp.weight * 100).roundToInt()}%", fontSize = 10.sp, color = Dk.ink2, textAlign = TextAlign.End, modifier = Modifier.width(34.dp))
+        Text(shareText(share), fontSize = 10.sp, color = Dk.ink2, textAlign = TextAlign.End, modifier = Modifier.width(34.dp))
     }
 }
 

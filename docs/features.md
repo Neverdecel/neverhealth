@@ -1,6 +1,6 @@
 # What the app does
 
-This document shows each feature of the neverhealth phone app (version 0.18.0). For each feature, it tells what you
+This document shows each feature of the neverhealth phone app (version 0.18.1). For each feature, it tells what you
 see, which question it answers, and what its limits are.
 
 All images show one invented person on one invented day. The screens are the real screens of the app. A test makes the
@@ -61,7 +61,7 @@ your sleep and your trainings.
 **What you see:**
 
 - The time asleep, and the sleep stages through the night.
-- The five parts of the score with their weights: duration, continuity, restoration, regularity and settle. Settle is
+- The five parts of the score, and the share of each part in the score: duration, continuity, restoration, regularity and settle. Settle is
   the time until your heart rate became calm.
 - The score of the last 30 days.
 
@@ -85,7 +85,7 @@ Method: [scores.md](scores.md#sleep).
 
 - The score. 50 is your own normal, thus the arc starts at the top of the dial.
 - The heart rate through the night against your normal band.
-- The four inputs with their points: HRV, resting heart rate, skin temperature and breathing rate.
+- The four inputs, with their points and their share in the score: HRV, resting heart rate, skin temperature and breathing rate.
 
 **Limits:**
 

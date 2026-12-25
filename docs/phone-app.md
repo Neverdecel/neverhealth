@@ -907,6 +907,11 @@ Version 0.18.0 changes no score. It has these changes:
 - It also contains the automatic cleanup of version 0.17.0. Thus the first read after the update can delete old
   24/7 files from the band, when all conditions are true. See "Clean the band".
 
+Version 0.18.1 changes no score. The Sleep screen and the Readiness screen show the real share of each part in the
+score: the weight divided by the sum of the weights used. The percents have the sum 100. A part that the score does not
+use shows "–". Before this version, the five parts of Sleep showed their weights, with the sum 120%, and an early
+Readiness showed 50% and 25% for its two inputs.
+
 ### The split of the battery
 
 The Energy screen answers the question "What used my battery today?". The battery stays the battery of
