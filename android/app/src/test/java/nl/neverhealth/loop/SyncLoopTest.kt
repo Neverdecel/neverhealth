@@ -167,10 +167,13 @@ class SyncLoopTest {
     }
 
     /** [android] until [done]: the first start of WorkManager in a test run is slow. */
-    private fun androidUntil(vararg names: String, done: () -> Boolean) {
+    private fun androidUntil(vararg names: String, id: UUID? = null, done: () -> Boolean) {
         val end = System.nanoTime() + 20_000_000_000
-        while (!done() && System.nanoTime() < end) android(null, *names, ms = 20)
+        while (!done() && System.nanoTime() < end) android(id, *names, ms = 20)
         assertTrue("not in 20 s: ${names.map { it to states(it) }}", done())
+        // A short job can start in the foreground and end after the last look at the queue. WorkManager sends the
+        // intent before the job continues, thus the intent of a job that ended is in the queue now.
+        intents()
     }
 
     private fun ended(name: String) = states(name).let { it.isNotEmpty() && it.all(WorkInfo.State::isFinished) }
@@ -187,14 +190,19 @@ class SyncLoopTest {
                     db.submit { wm.processor.startWork(StartStopToken(WorkGenerationalId(i, spec.generation))) }.get()
                 }
             }
-            while (true) {
-                val intent = shadowOf(app).nextStartedService ?: break
-                if (intent.component?.className == SystemForegroundService::class.java.name) {
-                    if (intent.action == "ACTION_START_FOREGROUND") foregroundStarts++
-                    foreground.get().onStartCommand(intent, 0, 1)
-                }
-            }
+            intents()
             Thread.sleep(5)
+        }
+    }
+
+    /** Gives the intents that wait to the foreground service, and counts the starts in the foreground. */
+    private fun intents() {
+        while (true) {
+            val intent = shadowOf(app).nextStartedService ?: break
+            if (intent.component?.className == SystemForegroundService::class.java.name) {
+                if (intent.action == "ACTION_START_FOREGROUND") foregroundStarts++
+                foreground.get().onStartCommand(intent, 0, 1)
+            }
         }
     }
 
@@ -215,8 +223,7 @@ class SyncLoopTest {
         val job = old()
         wm.enqueue(job).result.get()
         waitedFor(10, job.id)
-        android(job.id)
-        assertTrue("${FakeRead.starts.get()} starts", FakeRead.starts.get() > 10)
+        androidUntil(id = job.id) { FakeRead.starts.get() > 10 }
         assertEquals(WorkInfo.STOP_REASON_CONSTRAINT_BATTERY_NOT_LOW, FakeRead.reason)
     }
 
@@ -226,6 +233,7 @@ class SyncLoopTest {
         battery(LOW)
         val job = old()
         wm.enqueue(job).result.get()
+        androidUntil(id = job.id) { FakeRead.reason != 0 }
         android(job.id)
         assertEquals(1, FakeRead.starts.get())
     }
@@ -236,6 +244,7 @@ class SyncLoopTest {
         val job = old()
         wm.enqueue(job).result.get()
         waitedFor(10, job.id)
+        androidUntil(id = job.id) { FakeRead.starts.get() > 0 }
         android(job.id)
         assertEquals(1, FakeRead.starts.get())
         assertEquals(WorkInfo.State.RUNNING, wm.getWorkInfoById(job.id).get()!!.state)
@@ -246,6 +255,7 @@ class SyncLoopTest {
         battery(LOW)
         SyncWorker.schedule(app)
         waitedFor(10, wm.getWorkInfosForUniqueWork("periodic").get().single().id)
+        androidUntil("periodic", "periodic-read") { FakeRead.starts.get() > 0 }
         android(null, "periodic", "periodic-read")
         assertEquals(1, FakeRead.starts.get())
         assertEquals(listOf(WorkInfo.State.RUNNING), wm.getWorkInfosForUniqueWork("periodic-read").get().map { it.state })
@@ -256,6 +266,7 @@ class SyncLoopTest {
         battery(LOW)
         wm.enqueueUniqueWork("night", ExistingWorkPolicy.REPLACE, SyncWorker.night()).result.get()
         waitedFor(10, wm.getWorkInfosForUniqueWork("night").get().single().id)
+        androidUntil("night", "night-read") { FakeRead.starts.get() > 0 }
         android(null, "night", "night-read")
         assertEquals(1, FakeRead.starts.get())
         assertEquals(listOf(WorkInfo.State.RUNNING), wm.getWorkInfosForUniqueWork("night-read").get().map { it.state })
@@ -277,6 +288,7 @@ class SyncLoopTest {
         end()
         process()
         SyncWorker.schedule(app) // App.onCreate
+        androidUntil("periodic", "periodic-read", "night", "night-read") { FakeRead.starts.get() > 1 && ended("night") }
         android(null, "periodic", "periodic-read", "night", "night-read")
         assertEquals(2, FakeRead.starts.get()) // one for each kind; the read lock lets one of them read
         assertEquals(WorkInfo.State.SUCCEEDED, wm.getWorkInfosForUniqueWork("night").get().single().state)
