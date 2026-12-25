@@ -87,14 +87,14 @@ uv run neverhealth body --sex man --birth-date 1990-05-01 --height 182
 
 ### Source of the values
 
-1. The base is the latest `physical_info` of Polar.
+1. The base comes from the snapshots of Polar (`physical_info`). See "The Polar snapshots".
 2. Each command writes a record `raw/body_settings/<date>.json` with the field `from`. A second command
    on the same date keeps the fields of the first. `neverhealth sync` sends the record to the bucket,
    encrypted, as each raw record.
 3. The value of a date is the base, then each record with `from` on or before the date, in the order
    of `from`. A field that was never set keeps the value of Polar.
 4. `neverhealth phone-setup` writes the base and all records into the app. `body.py` and `Body.kt`
-   have the same rule. Both run `tests/fixtures/body/cases.json`.
+   have the same rule for the records. Both run `tests/fixtures/body/cases.json`.
 
 A damaged record stops each command that reads it, with the name of the file.
 
@@ -104,6 +104,38 @@ laptop.
 
 Without `physical_info`, the settings have no effect. There is no command for a start date in the past.
 The record holds `from`, thus such a command stays possible.
+
+### The Polar snapshots
+
+`neverhealth sync --polar` writes one snapshot of the body data for each day on which it runs. A snapshot
+applies from its own date. Thus a later snapshot does not change the scores of earlier days.
+
+1. The base of a date is the newest snapshot on or before the date. It applies to the full day.
+2. Only the very first snapshot also applies to the days before it. It gives only the values that it has.
+3. The resting heart rate, the maximum heart rate and the sex stay together. They come from the newest
+   snapshot that has the two heart rates.
+4. The VO2max comes from the newest snapshot that has a VO2max.
+5. When the first snapshot does not have a value, the days before the first snapshot with that value have no
+   value. Without the heart rates, a day has no TRIMP, and the heart rate does not count in its Load. Without the
+   VO2max, a day has no physical load, and the heart rate does not count in its Load.
+6. The body settings and a measured peak come after the base. Thus a setting also stays above a later
+   snapshot.
+
+**One change of the present scores.** Before this rule, the newest snapshot applied to all dates. The first
+`neverhealth build` with this rule calculates each day with the snapshot of that time. With one snapshot, or with
+equal snapshots, no score changes. With different snapshots, the days before the last change can get different
+values of TRIMP, Load and Energy. The normal range of Load can change for 28 more days. Sleep and Readiness do
+not change. The formulas are the same, thus the method version does not change.
+
+**Limit: the first snapshot.** The first body data changes earlier days:
+
+- The first snapshot also applies to the days before it, thus these days get values.
+- A second `sync --polar` on the same day replaces the snapshot of that day. When it is the first snapshot, the
+  new values also apply to the days before it.
+
+**Limit: the phone.** The phone app does not have this rule yet. `phone-setup` writes only the newest snapshot into
+the app, and the app uses it for each day that it calculates. After a snapshot with different values, the scores
+on the phone can differ from the laptop.
 
 ### Effect of each value
 
@@ -313,7 +345,7 @@ explain it. The cause does not matter. The research is in
 |---|---|---|
 | 33.6 MET-hours (Load 100) | (2.4 − 1) × 24: a PAL of 2.4 | FAO/WHO/UNU (2004): a PAL of 2.40 or more is difficult to keep for a long period |
 | MET_hr | The percent heart rate reserve is equal to the percent oxygen uptake reserve | Swain and Leutholtz (1997) |
-| VO2max | `physical_info.vo2_max` | |
+| VO2max | `physical_info.vo2_max` of the date, see "The Polar snapshots" | |
 
 The method assumes that the MET of the band is equal to the activity cost of FAO/WHO/UNU (a multiple
 of the basal metabolic rate). Then PAL ≈ 1 + A / 24. Load 50 is PAL 1.7 and Load 71 is PAL 2.0.
@@ -352,7 +384,7 @@ The column `trimp` keeps the TRIMP of Banister (method version 1). It does not c
 |---|---|
 | a, b (male) | 0.64, 1.92 |
 | a, b (female) | 0.86, 1.67 |
-| rest, max | `physical_info.resting_hr`. Max: see "Body settings". |
+| rest, max | Rest: `physical_info.resting_hr` of the date, see "The Polar snapshots". Max: see "Body settings". |
 
 The training mode uses the same rest and max for its zones. When a training shows a heart rate above
 max, the app uses that heart rate as the new max (see "Body settings", "A measured peak").
