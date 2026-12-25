@@ -16,7 +16,6 @@ different firmware can operate differently.
 - The day totals can be too low after a reset of the band (see "Day totals after a reset").
 - The app gets the body data for the setup of the band from Polar (`physical_info`). Without this data,
   the app cannot set up a band after a factory reset (see "Settings").
-- The app has only a dark mode.
 
 ## Why, and what it costs
 
@@ -180,7 +179,9 @@ settings are:
 - the phone token (never `storage.key`),
 - the public key,
 - the device ID of the Loop,
-- the physical data for first use after a factory reset (from the last `physical_info`),
+- the physical data for first use after a factory reset (from the last `physical_info` that has all these values),
+- the values of Polar that the scores use, each with its start date (see [scores.md](scores.md),
+  "The Polar snapshots"),
 - the body settings of `neverhealth body`, each with its start date (see [scores.md](scores.md),
   "Body settings").
 
@@ -775,7 +776,7 @@ private storage of the app (`files/local/<kind>/<key>.json`). After each sync, t
 records that are older than 30 days. If the local copy is empty, the next sync reads the last 7 days
 of the band. This occurs at the first start and after an update from version 0.2.
 
-The home screen has these parts since version 0.4.0. The text is in English. The screen is dark.
+The home screen has these parts since version 0.4.0. The text is in English.
 
 - **Top bar**: the date, and the time of the last read with a colored dot. The dot is amber when the
   app needs help or did not read the band for 6 hours.
@@ -796,8 +797,8 @@ The home screen has these parts since version 0.4.0. The text is in English. The
 
 The button *Fix* shows only when Bluetooth is off or not allowed.
 
-Version 0.5.0 adds the detail screens and the bottom menu. The whole app is dark, the setup steps
-too. Version 0.5.2 gives the setup steps English text and makes them work without Polar Flow (see
+Version 0.5.0 adds the detail screens and the bottom menu.
+Version 0.5.2 gives the setup steps English text and makes them work without Polar Flow (see
 [android/README.md](../android/README.md), "Install and configure").
 
 - **Details**: a tap on a dial opens its detail screen. Each screen shows its score with the parts or

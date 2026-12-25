@@ -94,8 +94,7 @@ uv run neverhealth body --sex man --birth-date 1990-05-01 --height 182
 3. The value of a date is the base, then each record with `from` on or before the date, in the order
    of `from`. A field that was never set keeps the value of Polar.
 4. `neverhealth phone-setup` writes the base and all records into the app. `body.py` and `Body.kt`
-   have the same rule for the records. Both run `tests/fixtures/body/cases.json`. The phone does not run the
-   `polar` cases yet.
+   have the same rules for the base and for the records. Both run `tests/fixtures/body/cases.json`.
 
 A damaged record stops each command that reads it, with the name of the file.
 
@@ -136,9 +135,17 @@ not change. The formulas are the same, thus the method version does not change.
 - A snapshot with an earlier date can arrive later, for example from a second laptop. It changes the days from
   its date. If it becomes the first one, it also changes the days before it.
 
-**Limit: the phone.** The phone app does not have this rule yet. `phone-setup` writes only the newest snapshot into
-the app, and the app uses it for each day that it calculates. After a snapshot with different values, the scores
-on the phone can differ from the laptop.
+**The phone.** `phone-setup` writes each different base into the app, with its start date. The first one starts at
+the oldest possible date. The app uses the base of each date, also for the Today screen and for the usual Energy of
+the 28 days before a date.
+
+- After a `phone-setup` with a new or a changed base, the app calculates the days from its start date again. See
+  "Days between the command and the install" for the columns and for the limit of 22 days.
+- An app from before this rule does not know which base its rows used. At the first start after the update, an app
+  with one base calculates nothing again. An app with more bases calculates the last 22 days again.
+- Older days on the phone keep their values. Thus they can differ from the laptop after a change of an old base.
+- Without a snapshot that has all values for the setup of the band, the app cannot set up a band after a factory
+  reset. The scores still use the values that Polar gave.
 
 ### Effect of each value
 
@@ -161,14 +168,14 @@ Only a measured peak goes to later days. Thus a lower setting applies, but not b
 The training zones of the phone use the value of today and the measured peak of the newest score row.
 Thus a new value applies before the first row of its day.
 The phone keeps the peak in the score row (`peak_hr`), because its copy of the band data holds 30
-days. A row from an app before `peak_hr` counts as a peak only when its maximum is higher than the
+days. A row from an app before `peak_hr` counts as a peak only when its maximum is higher than each
 value of Polar. Thus one case can differ from the laptop: a training older than the copy of the phone,
 with a peak below the value of Polar and above a new, lower setting.
 
 ### Days between the command and the install
 
 The phone gets a new value only with the next `phone-setup`. At its first start, the app calculates
-TRIMP, Load and Energy again for the days from `from`, and the arc of Load. It takes the resting heart
+TRIMP, Load and Energy again for the days from `from`, and the arc of Load. It takes the daytime resting heart
 rate, the raised limit and the Readiness values from the stored rows. Thus no other value changes.
 
 The app does this for the last 22 days, because Energy needs the 8 days before a date. Install the app
