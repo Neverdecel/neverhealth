@@ -11,7 +11,7 @@ The app reads the band through Bluetooth, without the Polar cloud. It compares y
 range. It encrypts the data and sends it to your own storage. A command line tool on your laptop makes a local
 database of your full history.
 
-*All images show an invented person. The app makes them from synthetic data.*
+*All images show the real screens with the synthetic data of an invented person.*
 
 > **Not a medical device.** neverhealth gives no medical advice and no diagnosis. The values are estimates
 > from a wrist sensor. Do not use them for a medical decision. If you worry about your health, ask a doctor.

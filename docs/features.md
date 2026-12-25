@@ -34,7 +34,7 @@ Contents: [Today](#today) · [The day](#the-day) · [Sleep](#sleep) · [Readines
 - The live values use more battery of the band while the app is open.
 - The app has only a dark mode.
 
-<br clear="both">
+<br clear="all">
 
 ## The day
 
@@ -50,7 +50,7 @@ your sleep and your trainings.
 - The band measures the heart rate each 5 minutes, except during a training. A short peak can be missing.
 - The day totals can be too low after a reset of the band.
 
-<br clear="both">
+<br clear="all">
 
 ## Sleep
 
@@ -73,7 +73,7 @@ your sleep and your trainings.
 
 Method: [scores.md](scores.md#sleep).
 
-<br clear="both">
+<br clear="all">
 
 ## Readiness
 
@@ -95,7 +95,7 @@ Method: [scores.md](scores.md#sleep).
 
 Method: [scores.md](scores.md#readiness).
 
-<br clear="both">
+<br clear="all">
 
 ## Load
 
@@ -117,7 +117,7 @@ Method: [scores.md](scores.md#readiness).
 
 Method: [scores.md](scores.md#load).
 
-<br clear="both">
+<br clear="all">
 
 ## Energy
 
@@ -142,7 +142,7 @@ Method: [scores.md](scores.md#load).
 
 Method: [scores.md](scores.md#energy).
 
-<br clear="both">
+<br clear="all">
 
 ## Stress while still
 
@@ -161,7 +161,7 @@ level. Amber marks on the Energy curve show when. The image also shows the card 
 
 Method: [scores.md](scores.md#stress-while-still-method-version-6).
 
-<br clear="both">
+<br clear="all">
 
 ## Trends
 
@@ -177,7 +177,7 @@ range. For 6 months, each bar is one week.
 - The trends start with the first data that the app read.
 - The app shows the change. It does not tell the cause.
 
-<br clear="both">
+<br clear="all">
 
 ## Training
 
@@ -197,7 +197,7 @@ range. For 6 months, each bar is one week.
 - You start a training in the app. There is no automatic detection in the training mode.
 - There are no other sports yet.
 
-<br clear="both">
+<br clear="all">
 
 ## Live ride
 
@@ -215,7 +215,7 @@ ride.
 - When the heart rate increases fast, the live value can be behind for some time.
 - The ride and the live data need more tests with a band.
 
-<br clear="both">
+<br clear="all">
 
 ## Loop
 
@@ -239,7 +239,7 @@ The app shows a button only when it needs you, for example when Bluetooth is off
   yet. See [phone-app.md](phone-app.md), "Clean the band".
 - Polar Flow on the same phone deletes data from the band after it reads it. Then this app does not get everything.
 
-<br clear="both">
+<br clear="all">
 
 ## On the laptop
 
