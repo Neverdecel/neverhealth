@@ -233,6 +233,8 @@ data class LoopState(
     val cleanup: String? = null,
     /** The last firmware version that the band gave; null: not read yet. */
     val firmware: BandFirmware? = null,
+    /** All that the phone holds; null: not counted yet. */
+    val history: Stored? = null,
 ) {
     companion object {
         private val SYNC = Regex("""^(\d{2}:\d{2}):\d{2} (Sync vanaf .*: \d+ nieuw.*?(\d+) fouten|Uitlezen mislukt)""")
@@ -321,6 +323,7 @@ fun LoopScreen(state: LoopState, onFix: () -> Unit) {
                 Text(if (state.pending == 0) "nothing" else "${state.pending} files", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Dk.ink,
                     modifier = Modifier.padding(start = 10.dp))
             }
+            state.history?.let { HistoryLine(it) }
             state.storage?.let { (free, total) ->
                 val used = (total - free).coerceAtLeast(0)
                 val frac = if (total > 0) used.toFloat() / total else 0f

@@ -165,7 +165,7 @@ For each update:
 ## Use
 
 After the first read, the app shows last night and today, from a copy of 30 days on the phone.
-Design: [../docs/phone-app.md](../docs/phone-app.md), "Phone screen". You do not have to do anything:
+The app packs older days and keeps them on the phone (`Archive.kt`). Design: [../docs/phone-app.md](../docs/phone-app.md), "Phone screen". You do not have to do anything:
 
 - The app syncs when the Loop comes near the phone, and every 2 hours. The sync when the Loop comes
   near occurs not more than one time in 30 minutes.

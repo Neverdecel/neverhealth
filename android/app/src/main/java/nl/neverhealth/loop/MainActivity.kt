@@ -540,18 +540,19 @@ class MainActivity : ComponentActivity() {
                             val battery = live ?: remember(tick / 10) { status.bandBattery }
                             val storage = remember(last, tick / 10) { status.bandStorage }
                             val firmware = remember(last, tick / 10) { status.bandFirmware }
-                            val files by produceState(Triple(emptyList<SyncMark>(), 0, 0), last, running, tick / 10) {
+                            // It looks at each file of the history, thus only after a read.
+                            val history by produceState<Stored?>(null, last, running) {
+                                value = withContext(Dispatchers.IO) { runCatching { SharedLocal.get(this@MainActivity).stored() }.getOrNull() }
+                            }
+                            val files by produceState(emptyList<SyncMark>() to 0, last, running, tick / 10) {
                                 value = withContext(Dispatchers.IO) {
                                     runCatching {
-                                        val local = SharedLocal.get(this@MainActivity)
-                                        val days = listOf("ble_sleep", "ble_hr247", "ble_daily_summary").flatMap(local::keys).map { it.take(10) }.distinct().size
-                                        Triple(LoopState.syncs(Logs.day.lines(Logs.APP, now.toLocalDate())), days,
-                                            SharedOutbox.get(this@MainActivity, cfg).pending().size)
-                                    }.getOrDefault(Triple(emptyList(), 0, 0))
+                                        LoopState.syncs(Logs.day.lines(Logs.APP, now.toLocalDate())) to SharedOutbox.get(this@MainActivity, cfg).pending().size
+                                    }.getOrDefault(emptyList<SyncMark>() to 0)
                                 }
                             }
                             val cleanup = remember(last, tick / 10) { BandCleanup.notice(CleanupState.get(this@MainActivity).data) }
-                            LoopScreen(LoopState(cfg.deviceId, sync, battery, files.first, files.second, files.third, storage, flow, footer, cleanup, firmware)) { fixBluetooth() }
+                            LoopScreen(LoopState(cfg.deviceId, sync, battery, files.first, history?.days ?: 0, files.second, storage, flow, footer, cleanup, firmware, history)) { fixBluetooth() }
                         }
                     }
                 }

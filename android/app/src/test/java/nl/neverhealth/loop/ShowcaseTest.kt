@@ -123,9 +123,9 @@ class ShowcaseTest {
             "loop" to shot("loop") {
                 WithTabs(Tab.LOOP) {
                     LoopScreen(LoopState("DEMO", sync, 72, listOf("07:20", "09:24", "11:26", "13:31", "15:33", "17:10", demo.time(now.minusMinutes(4)))
-                        .map { SyncMark(java.time.LocalTime.parse(it), ok = true) }, 30, 0, storage = 11_600_000L to 15_000_000L, flowInstalled = false,
+                        .map { SyncMark(java.time.LocalTime.parse(it), ok = true) }, 412, 0, storage = 11_600_000L to 15_000_000L, flowInstalled = false,
                         footer = "Loop DEMO. The app reads the Loop by itself when the Loop is near, and every 2 hours.\n" +
-                            "Uses the Polar BLE SDK, © Polar Electro Oy, under the Polar SDK license.", firmware = BandFirmware("1.2.3", now))) {}
+                            "Uses the Polar BLE SDK, © Polar Electro Oy, under the Polar SDK license.", firmware = BandFirmware("1.2.3", now), history = Stored(412, 214_000_000))) {}
                 }
             },
         )
