@@ -149,6 +149,22 @@ def test_command(tmp_path, capsys):
     assert body.load(store) == stored  # one wrong value: nothing is stored
 
 
+def test_command_with_a_later_snapshot_without_heart_rates(tmp_path, capsys):
+    data = tmp_path / "data"
+    store = RawStore(data / "raw")
+    today = date.today()
+    _snapshot(store, today, maximum_heart_rate=None, weight=80)
+    main(["--data-dir", str(data), "body", "--max-hr", "188"])
+    assert "Polar gaf nog geen rusthartslag" in capsys.readouterr().out
+    _snapshot(store, today - timedelta(days=3), maximum_heart_rate=191)
+    (data / "raw" / body.KIND / f"{today}.json").unlink()
+    main(["--data-dir", str(data), "body"])
+    out = capsys.readouterr().out  # the values that the scores use, and the last weight
+    assert "Maximale hartslag: 191" in out and "Gewicht (kg): 80.0" in out
+    main(["--data-dir", str(data), "body", "--max-hr", "188"])
+    assert "Let op" not in capsys.readouterr().out
+
+
 def test_a_change_of_sex_only(tmp_path):
     store = RawStore(tmp_path / "raw")
     generate(store, days=45, end=END)

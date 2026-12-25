@@ -11,7 +11,7 @@ import time
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Iterator
+from typing import Any, Iterator
 
 from .config import PROJECT_ROOT, Settings, load_settings
 from .store import RawStore
@@ -472,18 +472,30 @@ BODY_NAMES = {"sex": "Geslacht", "birthDate": "Geboortedatum", "heightCm": "Leng
               "maxHr": "Maximale hartslag"}
 
 
+def _polar_body(store: RawStore, day: date) -> dict[str, Any]:
+    """The values of Polar for [day]. The scores use the same rule for the heart rates and the sex."""
+    from . import body
+    from .build import _f
+
+    infos = [(key, p) for key, p in store.iter_data("physical_info") if p]
+    if not infos:
+        return {}
+    base = body.base_on([body.snapshot(key, sex=p.get("gender"), resting_hr=_f(p.get("resting_heart_rate")),
+                                       max_hr=_f(p.get("maximum_heart_rate")), vo2max=_f(p.get("vo2_max")))
+                         for key, p in infos], day)
+    last = infos[-1][1]
+    if base["maxHr"] is not None:
+        base["maxHr"] = int(base["maxHr"])
+    return {**base, "birthDate": last.get("birthday"), "heightCm": _f(last.get("height")), "weightKg": _f(last.get("weight"))}
+
+
 def cmd_body(settings: Settings, args: argparse.Namespace) -> None:
     from . import body
-    from .phone import _latest, ftu_from_physical_info
 
     store = RawStore(settings.raw_dir)
     stored = body.load(store)  # before a write: a damaged record stops the command
-    info = _latest(store, "physical_info")
-    try:
-        base = ftu_from_physical_info(info) if info else {}
-    except (KeyError, TypeError, ValueError):
-        base = {}
     today = date.today()
+    base = _polar_body(store, today)
     try:
         fields = body.parse(sex=args.sex, birth_date=args.birth_date, height=args.height, weight=args.weight,
                             max_hr=args.max_hr, today=today, resting_hr=base.get("restingHr"))
@@ -517,6 +529,9 @@ def cmd_body(settings: Settings, args: argparse.Namespace) -> None:
               "houden de oudste dagen op de telefoon de oude waarde.")
     if not base:
         print("Let op: er zijn geen lichaamsgegevens van Polar. Deze waarden hebben dan geen effect.")
+    elif scored and base["restingHr"] is None:
+        print("Let op: Polar gaf nog geen rusthartslag en maximale hartslag samen. Geslacht en maximale hartslag hebben")
+        print("dan geen effect op de scores.")
     if not locked:
         print(BUILD_LATER, file=sys.stderr)
 
