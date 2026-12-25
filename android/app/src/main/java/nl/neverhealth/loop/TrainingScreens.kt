@@ -57,10 +57,9 @@ import kotlin.math.sin
 
 private val EN = Locale.UK
 private val WHEN = DateTimeFormatter.ofPattern("EEE d MMM, HH:mm", EN)
-private val REST_COLOR = Color(0xFF5D5052)
 
 /** Below Z1, then Z1 to Z5. */
-private fun zoneColor(zone: Int): Color = if (zone <= 0) REST_COLOR else ZONE_COLORS[zone - 1]
+private fun zoneColor(zone: Int): Color = if (zone <= 0) Dk.now.rest else ZONE_COLORS[zone - 1]
 
 private fun zoneName(zone: Int): String = if (zone <= 0) "Rest" else "Z$zone"
 
@@ -116,7 +115,7 @@ fun TrainingScreen(s: TrainingStart, onStart: (Sport) -> Unit, onFix: () -> Unit
 private fun PlacementSwitch(placement: Placement, enabled: Boolean, onPick: (Placement) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("LOOP ON", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = Dk.ink2, modifier = Modifier.padding(end = 10.dp))
-        Row(Modifier.clip(RoundedCornerShape(20.dp)).background(Dk.card).padding(3.dp)) {
+        Row(Modifier.panel(20.dp).padding(3.dp)) {
             for (p in Placement.entries) {
                 val on = p == placement
                 Text(
@@ -133,7 +132,7 @@ private fun PlacementSwitch(placement: Placement, enabled: Boolean, onPick: (Pla
 @Composable
 private fun ZoneLadder(z: Zones, modifier: Modifier) {
     Column(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Dk.card).padding(14.dp)
+        modifier.fillMaxWidth().panel(22.dp).padding(14.dp)
             .semantics(mergeDescendants = true) { contentDescription = "Heart rate zones: " + (5 downTo 1).joinToString { "zone $it from ${z.from[it - 1]}" } },
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -160,7 +159,7 @@ private fun StartButton(sport: Sport, primary: Boolean, enabled: Boolean, onClic
     val fill = if (primary) Dk.load else Dk.card
     val ink = if (primary) Dk.bg else Dk.ink
     val base = Modifier.size(150.dp)
-    val glow = if (primary && enabled) base.shadow(28.dp, CircleShape, ambientColor = Dk.load, spotColor = Dk.load) else base
+    val glow = if (primary && enabled && Dk.now.dark) base.shadow(28.dp, CircleShape, ambientColor = Dk.load, spotColor = Dk.load) else base
     Column(
         glow.clip(CircleShape).background(if (enabled) fill else Dk.track)
             .then(if (primary) Modifier else Modifier.border(2.dp, Dk.load.copy(alpha = 0.6f), CircleShape))
@@ -180,7 +179,7 @@ private fun LastTraining(t: PhoneTraining, modifier: Modifier) {
         t.kmhAvg?.let { "${one(it)} km/h" },
         t.hrAvg?.let { "$it bpm" },
     )
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Dk.card).padding(horizontal = 14.dp, vertical = 10.dp)) {
+    Column(modifier.fillMaxWidth().panel(18.dp).padding(horizontal = 14.dp, vertical = 10.dp)) {
         Text("LAST · ${t.sport.label.uppercase(EN)} · ${t.start.format(WHEN)}", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = Dk.ink2)
         Text(parts.joinToString("  ·  "), style = figure, fontSize = 15.sp, color = Dk.ink, modifier = Modifier.padding(top = 3.dp))
     }
@@ -266,8 +265,8 @@ private fun HrDial(v: LiveView, size: Dp, big: TextUnit) {
                 Text(v.band ?: "waiting for heart rate", fontSize = 12.sp, color = Dk.amber, modifier = Modifier.padding(top = 8.dp))
             } else {
                 Text(
-                    zoneName(v.zone), style = figure, fontSize = 16.sp, color = color,
-                    modifier = Modifier.padding(top = 6.dp).clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.18f)).padding(horizontal = 14.dp, vertical = 3.dp),
+                    zoneName(v.zone), style = figure, fontSize = 16.sp, color = if (Dk.now.dark) color else Dk.bg,
+                    modifier = Modifier.padding(top = 6.dp).clip(RoundedCornerShape(50)).background(if (Dk.now.dark) color.copy(alpha = 0.18f) else color).padding(horizontal = 14.dp, vertical = 3.dp),
                 )
             }
         }
@@ -286,8 +285,8 @@ private fun DrawScope.zoneDial(z: Zones, zone: Int, hr: Int?) {
         val sweep = (angle(bounds[i + 1]) - from - 1.2f).coerceAtLeast(0.5f)
         val c = zoneColor(i)
         drawArc(
-            if (i == zone) c else c.copy(alpha = 0.3f), 135f + from, sweep, false,
-            Offset((50 - r) * u, (50 - r) * u), Size(2 * r * u, 2 * r * u), style = Stroke(6 * u, cap = StrokeCap.Butt),
+            if (i == zone) c else Dk.idle(c), 135f + from, sweep, false,
+            Offset((50 - r) * u, (50 - r) * u), Size(2 * r * u, 2 * r * u), style = Stroke((if (i == zone || Dk.now.dark) 6 else 3) * u, cap = StrokeCap.Butt),
         )
     }
     if (hr != null) {

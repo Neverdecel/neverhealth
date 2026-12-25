@@ -63,25 +63,8 @@ import kotlin.math.roundToLong
 /**
  * The home screen of the redesign (design canvas "neverhealth redesign", artboard Main): one day at a time,
  * with the three scores as dials, the night values against the normal range, and the heart rate of the day.
- * Dark first. Text in English.
+ * The colors are in Palette.kt. Text in English.
  */
-
-/** The palette of the redesign. */
-object Dk {
-    val bg = Color(0xFF141012)
-    val card = Color(0xFF1D1719)
-    val track = Color(0xFF2B2326)
-    val ink = Color(0xFFF4ECE8)
-    val ink2 = Color(0xFFA8999A)
-    val label = Color(0xFFD9CFCB)
-    val picked = Color(0xFF2A2225)
-    val empty = Color(0xFF3A3033)
-    val sleep = Color(0xFF8C9BFF)
-    val ready = Color(0xFF2FD1A8)
-    val load = Color(0xFFFF6B57)
-    val energy = Color(0xFFC6E36B)
-    val amber = Color(0xFFF5B544)
-}
 
 private val EN = Locale.UK
 private val SHORT = DateTimeFormatter.ofPattern("EEE d MMM", EN)
@@ -260,7 +243,7 @@ private fun LiveCard(live: LiveNow) {
         live.skinC?.let { "skin temperature ${String.format(EN, "%.1f", it)} degrees" },
     ).joinToString(", ")
     Row(
-        Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Dk.card)
+        Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp).fillMaxWidth().panel(22.dp)
             .padding(horizontal = 16.dp, vertical = 12.dp).semantics(mergeDescendants = true) { contentDescription = desc },
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -293,7 +276,7 @@ private fun LiveValue(value: String?, unit: String, label: String, ink: Color, m
 @Composable
 private fun Blocked(onFix: () -> Unit) {
     Column(
-        Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Dk.card).padding(16.dp),
+        Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().panel(22.dp).padding(16.dp),
     ) {
         Text("The app cannot reach the Loop", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Dk.amber)
         Text("Bluetooth is off, or the app may not use it.", fontSize = 13.sp, color = Dk.ink2, modifier = Modifier.padding(top = 4.dp))
@@ -323,7 +306,7 @@ private fun DateStrip(week: List<DayView>, picked: Int, today: LocalDate, onPick
                         Box(Modifier.width(4.dp).height(h.dp).clip(RoundedCornerShape(2.dp)).background(if (v == null) Dk.empty else c))
                     }
                 }
-                Text(d.date.dayOfMonth.toString(), style = figure, fontSize = 15.sp, color = if (on) Color.White else Dk.label, modifier = Modifier.padding(top = 5.dp))
+                Text(d.date.dayOfMonth.toString(), style = figure, fontSize = 15.sp, color = if (on) Dk.now.pickedInk else Dk.label, modifier = Modifier.padding(top = 5.dp))
                 Text(d.date.format(WD).lowercase(EN).take(3), fontSize = 10.sp, letterSpacing = 0.6.sp, color = Dk.ink2, modifier = Modifier.padding(top = 3.dp))
             }
         }
@@ -331,8 +314,10 @@ private fun DateStrip(week: List<DayView>, picked: Int, today: LocalDate, onPick
 }
 
 /** The scores of a day: three dials and the Energy card. A tap opens the details. */
-enum class Score(val label: String, val color: Color) {
-    SLEEP("Sleep", Dk.sleep), READINESS("Readiness", Dk.ready), LOAD("Load", Dk.load), ENERGY("Energy", Dk.energy);
+enum class Score(val label: String) {
+    SLEEP("Sleep"), READINESS("Readiness"), LOAD("Load"), ENERGY("Energy");
+
+    val color: Color get() = when (this) { SLEEP -> Dk.sleep; READINESS -> Dk.ready; LOAD -> Dk.load; ENERGY -> Dk.energy }
 
     /** Energy: the value 2 hours after the wake-up. Energy has no arc. */
     fun value(r: ScoreRow?) = when (this) { SLEEP -> r?.sleep; READINESS -> r?.readiness; LOAD -> r?.load; ENERGY -> r?.energy }
@@ -427,13 +412,15 @@ internal fun DrawScope.dial(color: Color, frac: Float, low: Double?, high: Doubl
     )
     arc(40f, 0f, 270f, stroke, Dk.track)
     if (low != null && high != null) {
-        arc(47.5f, (low * 2.7).toFloat(), ((high - low) * 2.7).toFloat().coerceAtLeast(1f), stroke * 0.37f, color.copy(alpha = 0.45f))
+        arc(47.5f, (low * 2.7).toFloat(), ((high - low) * 2.7).toFloat().coerceAtLeast(1f), stroke * 0.37f, Dk.past(color, 0.45f))
     }
     val from = 270f * minOf(origin, frac)
     val sweep = 270f * abs(frac - origin)
     if (sweep > 0f) {
-        arc(40f, from, sweep, stroke + 6f, color.copy(alpha = 0.10f))
-        arc(40f, from, sweep, stroke + 3f, color.copy(alpha = 0.16f))
+        if (Dk.now.dark) {
+            arc(40f, from, sweep, stroke + 6f, color.copy(alpha = 0.10f))
+            arc(40f, from, sweep, stroke + 3f, color.copy(alpha = 0.16f))
+        }
         arc(40f, from, sweep, stroke, color)
     }
     if (origin > 0f) {
@@ -449,7 +436,7 @@ internal fun DrawScope.dial(color: Color, frac: Float, low: Double?, high: Doubl
 internal fun Card(top: Int = 12, onClick: (() -> Unit)? = null, clickLabel: String? = null, content: @Composable ColumnScope.() -> Unit) = Column(
     Modifier.padding(start = 16.dp, end = 16.dp, top = top.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp))
         .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClickLabel = clickLabel) { onClick() } else Modifier)
-        .background(Dk.card).padding(14.dp),
+        .panel(22.dp).padding(14.dp),
     content = content,
 )
 
@@ -488,7 +475,7 @@ private fun DrawScope.gauge(v: Vital, dot: Color) {
     fun y(x: Double) = (size.height - ((x - a) / (b - a)).coerceIn(0.0, 1.0) * size.height).toFloat()
     if (n != null) {
         val top = y(n.high)
-        drawRoundRect(Dk.ink.copy(alpha = 0.22f), Offset(cx - w / 2 - 3.dp.toPx(), top), Size(w + 6.dp.toPx(), y(n.low) - top), CornerRadius(4.dp.toPx()))
+        drawRoundRect(Dk.range(0.22f), Offset(cx - w / 2 - 3.dp.toPx(), top), Size(w + 6.dp.toPx(), y(n.low) - top), CornerRadius(4.dp.toPx()))
     }
     val r = 5.dp.toPx()
     drawCircle(Dk.card, r + 2.dp.toPx(), Offset(cx, y(value).coerceIn(r, size.height - r)))
@@ -632,7 +619,7 @@ internal fun EnergyCurve(s: EnergyShown, date: LocalDate, heightDp: Int, guides:
             // The limits of the words: 4 bars and more (above 60%) and 1 bar or none (20% and less).
             for (g in listOf(Reading.ENERGY_PLENTY - 1, Reading.ENERGY_LOW)) {
                 if (g <= bottom) continue
-                drawLine(Dk.ink.copy(alpha = 0.22f), Offset(0f, y(g.toDouble())), Offset(size.width, y(g.toDouble())), 1.dp.toPx(),
+                drawLine(Dk.range(0.22f), Offset(0f, y(g.toDouble())), Offset(size.width, y(g.toDouble())), 1.dp.toPx(),
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 4.dp.toPx())))
             }
         }

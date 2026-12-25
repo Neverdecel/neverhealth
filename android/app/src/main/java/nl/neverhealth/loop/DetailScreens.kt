@@ -72,14 +72,14 @@ private val SHORT = DateTimeFormatter.ofPattern("d MMM", EN)
 private val HHMM = DateTimeFormatter.ofPattern("HH:mm")
 
 private object St {
-    val wake = Color(0xFFD9CFCB)
-    val rem = Color(0xFFC3CAFF)
-    val light = Color(0xFF8C9BFF)
-    val deep = Color(0xFF4F5BD5)
+    val wake get() = Dk.now.stageWake
+    val rem get() = Dk.now.stageRem
+    val light get() = Dk.now.stageLight
+    val deep get() = Dk.now.stageDeep
 }
 
 /** Heart rate zones on the heart rate reserve (Karvonen), as the training mode: 50, 60, 70, 80 and 90 %. */
-val ZONE_COLORS = listOf(Color(0xFF9A8F8C), Color(0xFFE8C15F), Color(0xFFFF9A4D), Color(0xFFFF6B57), Color(0xFFFF3D6B))
+val ZONE_COLORS: List<Color> get() = Dk.now.zones
 
 data class SleepPart(val name: String, val weight: Double, val score: Double?, val text: String)
 
@@ -113,7 +113,9 @@ private fun shareText(share: Int?) = share?.let { "$it%" } ?: "–"
 
 private fun shareSpoken(share: Int?) = share?.let { "$it percent of the score" } ?: "not in the score"
 
-data class ZoneTime(val name: String, val fromBpm: Int, val minutes: Double, val color: Color)
+data class ZoneTime(val name: String, val fromBpm: Int, val minutes: Double) {
+    val color: Color get() = ZONE_COLORS[name.drop(1).toInt() - 1]
+}
 
 data class TrainingView(val training: Training, val points: Int)
 
@@ -188,7 +190,7 @@ data class Detail(
                 zones = (0 until 5).map { z ->
                     val lo = 0.5 + z * 0.1
                     val minutes = steps.filter { it.hrr >= lo && (z == 4 || it.hrr < lo + 0.1) }.sumOf { it.minutes }
-                    ZoneTime("Z${z + 1}", (rest + lo * (max - rest)).roundToInt(), minutes, ZONE_COLORS[z])
+                    ZoneTime("Z${z + 1}", (rest + lo * (max - rest)).roundToInt(), minutes)
                 }
             }
             val days = (29 downTo 0).map { date.minusDays(it.toLong()) }.map { it to rows[it] }
@@ -482,7 +484,7 @@ private fun NightHr(n: Night, band: Pair<Double, Double>?) {
         fun y(v: Double) = (h - (v - lo) / (hi - lo) * h).toFloat()
         val total = Duration.between(from, to).seconds.toFloat()
         fun x(t: LocalDateTime) = Duration.between(from, t).seconds / total * size.width
-        band?.let { (a, b) -> drawRoundRect(Dk.ink.copy(alpha = 0.10f), Offset(0f, y(b)), Size(size.width, y(a) - y(b)), CornerRadius(4.dp.toPx())) }
+        band?.let { (a, b) -> normalBand(y(b), y(a), 0.10f) }
         for (run in Days.runs(n.hr)) {
             if (run.size < 2) continue
             val p = Path()
@@ -537,7 +539,7 @@ private fun DrawScope.rangeBar(value: Double?, low: Double?, high: Double?, dot:
         minOf(low - pad, value) to maxOf(high + pad, value)
     } else (value - 1) to (value + 1)
     fun x(v: Double) = ((v - a) / (b - a)).toFloat().coerceIn(0f, 1f) * size.width
-    if (low != null && high != null) drawRoundRect(Dk.ink.copy(alpha = 0.22f), Offset(x(low), cy - th / 2), Size(x(high) - x(low), th), CornerRadius(th / 2))
+    if (low != null && high != null) drawRoundRect(Dk.range(0.22f), Offset(x(low), cy - th / 2), Size(x(high) - x(low), th), CornerRadius(th / 2))
     val r = 5.dp.toPx()
     val cx = x(value).coerceIn(r, size.width - r)
     drawCircle(Dk.card, r + 2.dp.toPx(), Offset(cx, cy))
@@ -618,10 +620,10 @@ private fun LoadCurve(d: Detail) {
         val top = maxOf(100.0, d.loadCurve.maxOf { it.second }.toDouble())
         fun x(t: LocalDateTime) = (Duration.between(start, t).seconds / 86400f).coerceIn(0f, 1f) * size.width
         fun y(v: Double) = (size.height - v / top * size.height).toFloat()
-        if (low != null && high != null) drawRoundRect(Dk.ink.copy(alpha = 0.08f), Offset(0f, y(high)), Size(size.width, y(low) - y(high)), CornerRadius(4.dp.toPx()))
+        if (low != null && high != null) normalBand(y(high), y(low), 0.08f)
         // The limits of the words: an active day from 50, a hard day from 71.
         for (g in listOf(Reading.LOAD_ACTIVE, Reading.LOAD_HARD)) {
-            drawLine(Dk.ink.copy(alpha = 0.22f), Offset(0f, y(g.toDouble())), Offset(size.width, y(g.toDouble())), 1.dp.toPx(),
+            drawLine(Dk.range(0.22f), Offset(0f, y(g.toDouble())), Offset(size.width, y(g.toDouble())), 1.dp.toPx(),
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 4.dp.toPx())))
         }
         val line = Path()
@@ -970,8 +972,8 @@ private fun TrendCard(score: Score, d: Detail) = Card {
     val base = score.origin * 100.0
     Canvas(Modifier.fillMaxWidth().height(48.dp).semantics { contentDescription = "${score.label}, last 30 days: $shown days with a score" }) {
         fun y(v: Double) = size.height - (v / 100).toFloat() * size.height
-        if (low != null && high != null) drawRoundRect(Dk.ink.copy(alpha = 0.11f), Offset(0f, y(high)), Size(size.width, y(low) - y(high)), CornerRadius(4.dp.toPx()))
-        if (base > 0) drawLine(Dk.ink.copy(alpha = 0.35f), Offset(0f, y(base)), Offset(size.width, y(base)), 1.dp.toPx())
+        if (low != null && high != null) normalBand(y(high), y(low), 0.11f)
+        if (base > 0) drawLine(Dk.range(0.35f), Offset(0f, y(base)), Offset(size.width, y(base)), 1.dp.toPx())
         val gap = 3.dp.toPx()
         val w = (size.width - gap * (values.size - 1)) / values.size
         val stub = 3.dp.toPx()
@@ -979,7 +981,7 @@ private fun TrendCard(score: Score, d: Detail) = Card {
             val c = when {
                 v == null -> Dk.empty
                 i == values.lastIndex -> score.color
-                else -> score.color.copy(alpha = 0.33f)
+                else -> Dk.past(score.color, 0.33f)
             }
             val (top, h) = when {
                 v == null -> (if (base > 0) y(base) - stub / 2 else size.height - stub) to stub

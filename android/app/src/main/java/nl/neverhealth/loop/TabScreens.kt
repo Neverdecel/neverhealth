@@ -114,14 +114,14 @@ private fun Kicker(text: String, modifier: Modifier = Modifier) =
 
 enum class TrendRange(val label: String) { WEEK("Week"), MONTH("Month"), HALF_YEAR("6 months") }
 
-private class Series(val label: String, val color: Color, val unit: String, val floor: Double, val get: (ScoreRow) -> Double?)
+private class Series(val label: String, val tint: () -> Color, val unit: String, val floor: Double, val get: (ScoreRow) -> Double?)
 
 private val SERIES = listOf(
-    Series("Sleep", Dk.sleep, "", 2.0) { it.sleep?.toDouble() },
-    Series("Readiness", Dk.ready, "", 2.0) { it.readiness?.toDouble() },
-    Series("Load", Dk.load, "", 2.0) { it.load?.toDouble() },
-    Series("HRV", Dk.label, "ms", 3.0) { it.hrvMs },
-    Series("RHR", Dk.label, "bpm", 1.5) { it.rhrBpm },
+    Series("Sleep", { Dk.sleep }, "", 2.0) { it.sleep?.toDouble() },
+    Series("Readiness", { Dk.ready }, "", 2.0) { it.readiness?.toDouble() },
+    Series("Load", { Dk.load }, "", 2.0) { it.load?.toDouble() },
+    Series("HRV", { Dk.label }, "ms", 3.0) { it.hrvMs },
+    Series("RHR", { Dk.label }, "bpm", 1.5) { it.rhrBpm },
 )
 
 /** The score rows; Trends needs nothing else. */
@@ -132,14 +132,14 @@ fun TrendsScreen(state: TrendsState) {
     var span by remember { mutableStateOf(TrendRange.MONTH) }
     Column(Modifier.fillMaxSize().background(Dk.bg).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
         Title("Trends")
-        Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Dk.card).padding(4.dp)) {
+        Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp).fillMaxWidth().panel(14.dp).padding(4.dp)) {
             for (s in TrendRange.entries) {
                 val on = s == span
                 Box(
-                    Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(10.dp)).background(if (on) Dk.empty else Color.Transparent)
+                    Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(10.dp)).background(if (on) Dk.now.chosen else Color.Transparent)
                         .clickable(role = Role.Tab) { span = s }.semantics { selected = on },
                     contentAlignment = Alignment.Center,
-                ) { Text(s.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (on) Dk.ink else Dk.ink2) }
+                ) { Text(s.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (on) Dk.now.chosenInk else Dk.ink2) }
             }
         }
         val rows = state.rows ?: return@Column
@@ -182,7 +182,7 @@ private fun SeriesCard(s: Series, buckets: List<Pair<LocalDate, LocalDate>>, row
             contentDescription = "${s.label}, average $avgText ${s.unit}".trim() + (normal?.let { ", normal range ${it.low.roundToInt()} to ${it.high.roundToInt()}" } ?: "")
         }, verticalAlignment = Alignment.Bottom) {
             Text(s.label.uppercase(EN), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp,
-                color = if (s.unit.isEmpty()) s.color else Dk.ink2, modifier = Modifier.weight(1f))
+                color = if (s.unit.isEmpty()) s.tint() else Dk.ink2, modifier = Modifier.weight(1f))
             Text(avgText, style = figure, fontSize = 16.sp, color = Dk.ink)
             if (s.unit.isNotEmpty()) Text(" ${s.unit}", fontSize = 11.sp, color = Dk.ink2)
         }
@@ -192,15 +192,15 @@ private fun SeriesCard(s: Series, buckets: List<Pair<LocalDate, LocalDate>>, row
                 if (all.isEmpty()) 0.0 to 1.0 else (all.min() - (all.max() - all.min()) * 0.4 - 1) to (all.max() + 1)
             }
             fun y(v: Double) = (size.height - ((v - lo) / (hi - lo)).coerceIn(0.0, 1.0) * size.height).toFloat()
-            normal?.let { drawRoundRect(Dk.ink.copy(alpha = 0.06f), Offset(0f, y(it.high)), Size(size.width, y(it.low) - y(it.high)), CornerRadius(4.dp.toPx())) }
+            normal?.let { normalBand(y(it.high), y(it.low), 0.06f) }
             val gap = (if (values.size <= 7) 10 else 3).dp.toPx()
             val w = (size.width - gap * (values.size - 1)) / values.size
             values.forEachIndexed { i, v ->
                 val h = if (v == null) 2.dp.toPx() else maxOf(2.dp.toPx(), size.height - y(v))
                 val c = when {
                     v == null -> Dk.empty
-                    i == values.lastIndex -> s.color
-                    else -> s.color.copy(alpha = 0.35f)
+                    i == values.lastIndex -> s.tint()
+                    else -> Dk.past(s.tint(), 0.35f)
                 }
                 drawRoundRect(c, Offset(i * (w + gap), size.height - h), Size(w, h), CornerRadius(2.dp.toPx()))
             }
