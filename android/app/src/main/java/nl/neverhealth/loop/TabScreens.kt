@@ -318,7 +318,8 @@ fun LoopScreen(state: LoopState, onFix: () -> Unit) {
             }
             Row(Modifier.fillMaxWidth().padding(top = 14.dp)) {
                 Text("Waiting to upload", fontSize = 13.sp, color = Dk.ink2, modifier = Modifier.weight(1f))
-                Text(if (state.pending == 0) "nothing" else "${state.pending} files", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Dk.ink)
+                Text(if (state.pending == 0) "nothing" else "${state.pending} files", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Dk.ink,
+                    modifier = Modifier.padding(start = 10.dp))
             }
             state.storage?.let { (free, total) ->
                 val used = (total - free).coerceAtLeast(0)
