@@ -396,12 +396,18 @@ Now the app gets the files itself, with `getFile`. The rules are in `AutoRead.kt
    the SDK as before (`Polar247HrSamplesData.fromProto` and `fromPbPPiDataSamples`). Thus the records stay the same.
 2. The name of a file does not tell its date. `files/auto_files.json` remembers the date in each file, with the size
    and the times of the list. The read leaves a file on the band only when this date is known and is not a date of
-   the read. A new or changed file always comes in.
+   the read. A new or changed file always comes in. When the list gives no time for a file but gives one for other
+   files, the read does not trust the date of that file. When no file has a time, only the size shows a change. The
+   `Tijden` line then ends with, for example, `15 zonder tijd in de lijst`.
 3. The read always downloads the files of its own days. It does not compare them with an earlier version. Thus a
    changed file with an equal size cannot stay hidden.
 4. When a day of the read has no file, the read downloads the other files too. For today, it does this one time each
    day, because a band that is off has no file for today. For an earlier day, it does this at each read.
-5. The first read after an install, after a lost index or after a reset of the band downloads each file one time.
+5. The first read after an install, after a lost index, after a reset of the band and after a deletion on the band
+   downloads each file one time. The band can use a deleted name again, thus the cleanup clears the index directly
+   before each deletion. The setup of a band clears it too.
+6. The app stores each file directly after its download. When Android stops the job, only the file in transfer is
+   lost. The days of the read stay open.
 
 The read finds errors without the log of the SDK:
 
@@ -412,13 +418,21 @@ The read finds errors without the log of the SDK:
 - A lost connection keeps the days open. What came in before it is stored. The newest file comes first.
 - An error counts two times in the `Sync vanaf` line, one time for each kind.
 
-**The order of a read.** The night, Nightly Recharge, activity, day totals and skin temperature of each day come
-first, the newest day first. Then come the trainings, the 24/7 heart rate and the PPI. The app then calculates the
-scores, before the cleanup starts. Thus a cleanup of some minutes does not delay the screen.
+**The order of a read.** The newest day comes first in each step:
+
+1. Sleep and Nightly Recharge.
+2. The trainings, and then the 24/7 heart rate and the PPI.
+3. Activity, day totals and skin temperature. The band writes its last data after the start of the sync. Thus these
+   small files come after the large downloads.
+4. Sleep and Nightly Recharge of today one more time, when an answer in step 1 was empty or the night had no end or
+   no skin temperature. The rules of "Two reads of one day" select the version that stays.
+
+Then the app calculates the scores and plans the read for a missing night, before the cleanup starts. Thus a cleanup of
+some minutes does not delay the screen, and a stop in the cleanup does not remove the plan.
 
 **The times.** Each read writes one line, for example (invented values): `Tijden (achtergrond): verbinden 4.1 s,
-voorbereiden 2.0 s, dagbestanden 3.2 s, trainingen 1.0 s, 24/7 ophalen 6.1 s, 24/7 opslaan 1.4 s; 1 van 15
-24/7-bestanden, 402 kB`. The lines `Scores bijgewerkt` and `Upload` show their time in milliseconds. `Opruimen` shows
+voorbereiden 2.0 s, nacht 0.4 s, trainingen 1.0 s, 24/7 ophalen 6.1 s, 24/7 opslaan 1.4 s, dagbestanden 0.9 s; 1 van
+15 24/7-bestanden, 402 kB`. A second request for the night adds `nacht opnieuw`. The lines `Scores bijgewerkt` and `Upload` show their time in milliseconds. `Opruimen` shows
 the seconds of the cleanup.
 
 Not tested with a real band yet. The time of a normal read is a calculation: 15 to 25 seconds.
