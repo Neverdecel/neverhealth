@@ -1,6 +1,6 @@
 {
   "about": "The body values of a date: the base (Polar), then each setting with from <= date, in the order of from. A missing field keeps the earlier value. Synthetic values.",
-  "aboutPolar": "polar: the base of a date from the Polar snapshots, each with its own date in from. Only the very first snapshot also fills the days before it. sex, restingHr and maxHr come together from the newest snapshot with both heart rates, vo2Max from the newest one that has it. null: no value. With settings, expect holds the values after the settings.",
+  "aboutPolar": "polar: the base of a date from the Polar snapshots, each with its own date in from. Only the very first snapshot also fills the days before it. sex, restingHr and maxHr come together from the newest snapshot with both heart rates, vo2Max from the newest one that has it. null: no value. With settings, expect holds the values after the settings. The phone does not run the `polar` cases yet.",
   "base": {"sex": "MALE", "birthDate": "1990-01-01", "heightCm": 180.0, "weightKg": 75.0, "maxHr": 190},
   "settings": [
     {"from": "2026-11-20", "maxHr": 178},

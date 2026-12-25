@@ -94,7 +94,8 @@ uv run neverhealth body --sex man --birth-date 1990-05-01 --height 182
 3. The value of a date is the base, then each record with `from` on or before the date, in the order
    of `from`. A field that was never set keeps the value of Polar.
 4. `neverhealth phone-setup` writes the base and all records into the app. `body.py` and `Body.kt`
-   have the same rule for the records. Both run `tests/fixtures/body/cases.json`.
+   have the same rule for the records. Both run `tests/fixtures/body/cases.json`. The phone does not run the
+   `polar` cases yet.
 
 A damaged record stops each command that reads it, with the name of the file.
 
@@ -132,6 +133,8 @@ not change. The formulas are the same, thus the method version does not change.
 - The first snapshot also applies to the days before it, thus these days get values.
 - A second `sync --polar` on the same day replaces the snapshot of that day. When it is the first snapshot, the
   new values also apply to the days before it.
+- A snapshot with an earlier date can arrive later, for example from a second laptop. It changes the days from
+  its date. If it becomes the first one, it also changes the days before it.
 
 **Limit: the phone.** The phone app does not have this rule yet. `phone-setup` writes only the newest snapshot into
 the app, and the app uses it for each day that it calculates. After a snapshot with different values, the scores
