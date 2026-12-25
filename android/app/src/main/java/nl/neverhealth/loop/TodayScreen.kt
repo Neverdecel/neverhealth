@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -183,7 +184,7 @@ fun TodayScreen(
     val picked = week?.indexOfFirst { it.date == chosen }?.takeIf { it >= 0 } ?: ((week?.size ?: 1) - 1)
     val view = week?.getOrNull(picked)
     val isToday = view == null || view.date == state.now.toLocalDate()
-    Column(
+    GrownText { Column(
         Modifier.fillMaxSize().background(Dk.bg).verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
     ) {
         Header(if (isToday) "Today" else view!!.date.format(SHORT), state.sync)
@@ -204,7 +205,7 @@ fun TodayScreen(
                 }
             }
         }
-    }
+    } }
 }
 
 // ── Parts ───────────────────────────────────────────────────────────────────
@@ -242,12 +243,8 @@ private fun LiveCard(live: LiveNow) {
         live.hr?.let { "heart rate $it beats per minute" },
         live.skinC?.let { "skin temperature ${String.format(EN, "%.1f", it)} degrees" },
     ).joinToString(", ")
-    Row(
-        Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp).fillMaxWidth().panel(22.dp)
-            .padding(horizontal = 16.dp, vertical = 12.dp).semantics(mergeDescendants = true) { contentDescription = desc },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
+    val state: @Composable (Modifier) -> Unit = { modifier ->
+        Column(modifier) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(7.dp).clip(CircleShape).background(if (live.phase == LivePhase.LIVE) Dk.load else Dk.ink2))
                 Text(
@@ -257,14 +254,30 @@ private fun LiveCard(live: LiveNow) {
             }
             if (live.phase != LivePhase.LIVE) Text(status, fontSize = 12.sp, color = Dk.ink2, modifier = Modifier.padding(top = 4.dp))
         }
-        LiveValue(live.hr?.toString(), "bpm", "HEART RATE", ink)
-        LiveValue(live.skinC?.let { String.format(EN, "%.1f", it) }, "°C", "SKIN", ink, Modifier.padding(start = 20.dp))
+    }
+    val skin = live.skinC?.let { String.format(EN, "%.1f", it) }
+    val card = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp).fillMaxWidth().panel(22.dp)
+        .padding(horizontal = 16.dp, vertical = 12.dp).semantics(mergeDescendants = true) { contentDescription = desc }
+    if (largeText()) {
+        Column(card) {
+            state(Modifier)
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                LiveValue(live.hr?.toString(), "bpm", "HEART RATE", ink, side = Alignment.Start)
+                LiveValue(skin, "°C", "SKIN", ink, side = Alignment.Start)
+            }
+        }
+    } else {
+        Row(card, verticalAlignment = Alignment.CenterVertically) {
+            state(Modifier.weight(1f))
+            LiveValue(live.hr?.toString(), "bpm", "HEART RATE", ink)
+            LiveValue(skin, "°C", "SKIN", ink, Modifier.padding(start = 20.dp))
+        }
     }
 }
 
 @Composable
-private fun LiveValue(value: String?, unit: String, label: String, ink: Color, modifier: Modifier = Modifier) {
-    Column(modifier, horizontalAlignment = Alignment.End) {
+private fun LiveValue(value: String?, unit: String, label: String, ink: Color, modifier: Modifier = Modifier, side: Alignment.Horizontal = Alignment.End) {
+    Column(modifier, horizontalAlignment = side) {
         Row(verticalAlignment = Alignment.Bottom) {
             Text(value ?: "–", style = figure, fontSize = 26.sp, color = ink)
             Text(unit, fontSize = 12.sp, color = Dk.ink2, modifier = Modifier.padding(start = 3.dp, bottom = 4.dp))
@@ -289,14 +302,15 @@ private fun Blocked(onFix: () -> Unit) {
 
 @Composable
 private fun DateStrip(week: List<DayView>, picked: Int, today: LocalDate, onPick: (Int) -> Unit) {
+    val grown = grownText()
     Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         week.forEachIndexed { i, d ->
             val on = i == picked
             val label = (if (d.date == today) "Today, " else "") + d.date.format(FULL)
             Column(
-                Modifier.weight(1f).height(70.dp).clip(RoundedCornerShape(16.dp)).background(if (on) Dk.picked else Color.Transparent)
+                Modifier.weight(1f).then(if (grown) Modifier.heightIn(min = 70.dp) else Modifier.height(70.dp)).clip(RoundedCornerShape(16.dp)).background(if (on) Dk.picked else Color.Transparent)
                     .clickable(role = Role.Tab, onClickLabel = label) { onPick(i) }
-                    .semantics { contentDescription = label },
+                    .semantics { contentDescription = label }.padding(vertical = if (grown) 6.dp else 0.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
             ) {
                 Row(Modifier.height(24.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -307,7 +321,7 @@ private fun DateStrip(week: List<DayView>, picked: Int, today: LocalDate, onPick
                     }
                 }
                 Text(d.date.dayOfMonth.toString(), style = figure, fontSize = 15.sp, color = if (on) Dk.now.pickedInk else Dk.label, modifier = Modifier.padding(top = 5.dp))
-                Text(d.date.format(WD).lowercase(EN).take(3), fontSize = 10.sp, letterSpacing = 0.6.sp, color = Dk.ink2, modifier = Modifier.padding(top = 3.dp))
+                Text(d.date.format(WD).lowercase(EN).take(3), fontSize = 10.sp, letterSpacing = if (grown) 0.sp else 0.6.sp, color = Dk.ink2, modifier = Modifier.padding(top = 3.dp))
             }
         }
     }
@@ -340,21 +354,27 @@ enum class Score(val label: String) {
 
 @Composable
 private fun Dials(row: ScoreRow?, today: Boolean, onOpen: ((Score) -> Unit)?) {
-    Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 22.dp, bottom = 4.dp)) {
-        for (score in Score.DIALS) {
-            val open = onOpen?.takeIf { row != null }?.let { { it(score) } }
-            Dial(score, row, 116, open, Modifier.weight(1f), today = today)
+    val open = { score: Score -> onOpen?.takeIf { row != null }?.let { { it(score) } } }
+    if (largeText()) {
+        // The name and the word do not fit under a dial: they go next to it.
+        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (score in Score.DIALS) Dial(score, row, 116, open(score), Modifier.fillMaxWidth(), today = today, beside = true)
         }
+        return
+    }
+    Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 22.dp, bottom = 4.dp)) {
+        for (score in Score.DIALS) Dial(score, row, 116, open(score), Modifier.weight(1f), today = today)
     }
 }
 
 /**
  * A 270° dial. The thin outer arc is the normal range of the score. Readiness shows "n/3" while it builds and
  * "early" under an early score; its value arc starts at the top, at the normal of the user. With [label], the
- * word of the value shows under the name.
+ * word of the value shows under the name. [beside]: the name and the word are at the right of the dial.
  */
 @Composable
-internal fun Dial(score: Score, row: ScoreRow?, sizeDp: Int, onClick: (() -> Unit)?, modifier: Modifier = Modifier, label: Boolean = true, today: Boolean = false) {
+internal fun Dial(score: Score, row: ScoreRow?, sizeDp: Int, onClick: (() -> Unit)?, modifier: Modifier = Modifier, label: Boolean = true, today: Boolean = false,
+    beside: Boolean = false) {
     val value = score.value(row)
     val low = score.low(row)
     val high = score.high(row)
@@ -374,7 +394,7 @@ internal fun Dial(score: Score, row: ScoreRow?, sizeDp: Int, onClick: (() -> Uni
         else -> "${score.label} $value"
     } + (word?.let { ", ${it.text}" } ?: "")
     val click = if (onClick != null) Modifier.clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClickLabel = "Open ${score.label}") { onClick() } else Modifier
-    Column(modifier.then(click).semantics(mergeDescendants = true) { contentDescription = desc }, horizontalAlignment = Alignment.CenterHorizontally) {
+    val circle: @Composable () -> Unit = {
         Box(Modifier.size(sizeDp.dp), contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxSize()) {
                 val frac = when {
@@ -392,6 +412,18 @@ internal fun Dial(score: Score, row: ScoreRow?, sizeDp: Int, onClick: (() -> Uni
                     modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = (sizeDp * 0.08f).dp))
             }
         }
+    }
+    val frame = modifier.then(click).semantics(mergeDescendants = true) { contentDescription = desc }
+    if (beside) {
+        Row(frame, verticalAlignment = Alignment.CenterVertically) {
+            circle()
+            Column(Modifier.padding(start = 18.dp)) {
+                Text(score.label.uppercase(EN), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp, color = score.color)
+                word?.let { Text(it.text, fontSize = 12.sp, color = if (it.warn) Dk.amber else Dk.ink2, modifier = Modifier.padding(top = 2.dp)) }
+            }
+        }
+    } else Column(frame, horizontalAlignment = Alignment.CenterHorizontally) {
+        circle()
         if (label) {
             Text(score.label.uppercase(EN), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp, color = score.color, modifier = Modifier.padding(top = 6.dp))
             Text(word?.text ?: " ", fontSize = 12.sp, color = if (word?.warn == true) Dk.amber else Dk.ink2, maxLines = 1, modifier = Modifier.padding(top = 3.dp, bottom = 4.dp))
@@ -443,22 +475,34 @@ internal fun Card(top: Int = 12, onClick: (() -> Unit)? = null, clickLabel: Stri
 /** The night values as vertical gauges: the light band is the normal range, the dot is the night. */
 @Composable
 private fun Vitals(view: DayView) = Card(top = 14) {
+    if (largeText()) {
+        // Five columns are too narrow: one row for each value, with a horizontal gauge.
+        for (v in view.vitals) Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).semantics(mergeDescendants = true) { contentDescription = spoken(v) },
+            verticalAlignment = Alignment.CenterVertically) {
+            val color = if (v.outside) Dk.amber else Dk.ink
+            Text(v.name, fontSize = 10.sp, letterSpacing = 0.8.sp, color = Dk.ink2, modifier = Modifier.weight(0.3f))
+            Canvas(Modifier.weight(0.4f).height(14.dp)) { rangeBar(v.value, v.normal?.low, v.normal?.high, color) }
+            Text(v.text, style = figure, fontSize = 16.sp, color = if (v.value == null) Dk.ink2 else color, textAlign = TextAlign.End, modifier = Modifier.weight(0.3f))
+        }
+        return@Card
+    }
     Row(Modifier.fillMaxWidth()) {
         for (v in view.vitals) {
             val color = if (v.outside) Dk.amber else Dk.ink
-            val desc = "${v.name} ${v.text}" + when {
-                v.value == null -> ", no value"
-                v.normal == null -> ""
-                v.outside -> ", outside your normal range"
-                else -> ", inside your normal range"
-            }
-            Column(Modifier.weight(1f).semantics(mergeDescendants = true) { contentDescription = desc }, horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.weight(1f).semantics(mergeDescendants = true) { contentDescription = spoken(v) }, horizontalAlignment = Alignment.CenterHorizontally) {
                 Canvas(Modifier.width(16.dp).height(64.dp)) { gauge(v, color) }
                 Text(v.text, style = figure, fontSize = 16.sp, color = if (v.value == null) Dk.ink2 else color, modifier = Modifier.padding(top = 8.dp))
                 Text(v.name, fontSize = 10.sp, letterSpacing = 0.8.sp, color = Dk.ink2, modifier = Modifier.padding(top = 6.dp))
             }
         }
     }
+}
+
+private fun spoken(v: Vital) = "${v.name} ${v.text}" + when {
+    v.value == null -> ", no value"
+    v.normal == null -> ""
+    v.outside -> ", outside your normal range"
+    else -> ", inside your normal range"
 }
 
 private fun DrawScope.gauge(v: Vital, dot: Color) {
@@ -486,10 +530,12 @@ private fun DrawScope.gauge(v: Vital, dot: Color) {
 @Composable
 private fun DayCard(view: DayView, now: LocalDateTime?) = Card {
     val day = view.day
-    Row(horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.Bottom) {
+    val figures: @Composable () -> Unit = {
         Figure(day?.steps?.let(::thousands) ?: "–", "steps")
         Figure(day?.activeS?.let(::hm) ?: "–", "active")
     }
+    if (largeText()) Column { figures() }
+    else Row(horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.Bottom) { figures() }
     val start = view.date.atStartOfDay()
     fun x(t: LocalDateTime, width: Float) = (Duration.between(start, t).seconds / 86400f).coerceIn(0f, 1f) * width
     val hr = day?.hr.orEmpty()
@@ -586,7 +632,7 @@ internal const val NO_DAY_DATA = "No data from the Loop for this day after you w
 @Composable
 internal fun Battery(value: Int, widthDp: Int, modifier: Modifier = Modifier) {
     val bars = Reading.bars(value)
-    val fill = if (value <= Reading.ENERGY_LOW) Dk.amber else Dk.energy
+    val fill = if (value <= Reading.ENERGY_LOW) Dk.amberMark else Dk.energy
     Canvas(modifier.size(widthDp.dp, (widthDp * 0.46f).dp)) {
         val line = size.height * 0.07f
         val cap = size.width * 0.06f
@@ -639,7 +685,7 @@ internal fun EnergyCurve(s: EnergyShown, date: LocalDate, heightDp: Int, guides:
         for (m in marks) {
             val x0 = x(m, size.width)
             val w = maxOf(2.dp.toPx(), x(m.plusMinutes(Stress.PERIOD_MIN.toLong()), size.width) - x0)
-            drawRoundRect(Dk.amber, Offset(x0, size.height - 5.dp.toPx()), Size(w, 5.dp.toPx()), CornerRadius(1.dp.toPx()))
+            drawRoundRect(Dk.amberMark, Offset(x0, size.height - 5.dp.toPx()), Size(w, 5.dp.toPx()), CornerRadius(1.dp.toPx()))
         }
         val dot = Offset(x(s.point.ts, size.width), y(s.point.energy))
         drawCircle(Dk.card, 5.dp.toPx(), dot)
@@ -665,7 +711,11 @@ private fun EnergyCard(view: DayView, now: LocalDateTime?, onOpen: (() -> Unit)?
     val desc = "Energy ${s.value} percent, ${Reading.bars(s.value)} of 5 bars, ${s.time}" + (word?.let { ", ${it.text}" } ?: "")
     Card(onClick = onOpen, clickLabel = "Open Energy") {
         Column(Modifier.semantics(mergeDescendants = true) { contentDescription = desc }) {
-            Text("ENERGY", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp, color = Dk.energy)
+            val large = largeText()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("ENERGY", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp, color = Dk.energy, modifier = if (large) Modifier.weight(1f) else Modifier)
+                if (large) Text(s.time, fontSize = 12.sp, color = Dk.ink2)
+            }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
                 Battery(s.value, 64)
                 Text("${s.value}%", style = figure, fontSize = 28.sp, color = Dk.ink, modifier = Modifier.padding(start = 12.dp))
@@ -674,7 +724,7 @@ private fun EnergyCard(view: DayView, now: LocalDateTime?, onOpen: (() -> Unit)?
                         modifier = Modifier.padding(start = 10.dp))
                 }
                 Spacer(Modifier.weight(1f))
-                Text(s.time, fontSize = 12.sp, color = Dk.ink2)
+                if (!large) Text(s.time, fontSize = 12.sp, color = Dk.ink2)
             }
             EnergyCurve(s, view.date, 56)
         }

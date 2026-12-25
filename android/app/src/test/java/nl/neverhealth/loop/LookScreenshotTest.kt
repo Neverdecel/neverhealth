@@ -11,6 +11,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -56,17 +57,17 @@ class LookScreenshotTest {
                 "Uses the Polar BLE SDK, © Polar Electro Oy, under the Polar SDK license.", firmware = BandFirmware("1.2.3", now))
         val ride = demo.live(31 * 60 + 48)
         return listOf(
-            Page("today", 1010, 1500) { WithTabs(Tab.TODAY) { TodayScreen(today, onFix = {}) } },
-            Page("sleep", 830, 1300) { DetailScreen(Score.SLEEP, detail, now) {} },
-            Page("readiness", 900, 1400) { DetailScreen(Score.READINESS, detail, now) {} },
-            Page("load", 1050, 1700) { DetailScreen(Score.LOAD, detail, now) {} },
-            Page("energy", 1500, 2900) { DetailScreen(Score.ENERGY, detail, now, usual = usual) {} },
+            Page("today", 1140, 1900) { WithTabs(Tab.TODAY) { TodayScreen(today, onFix = {}) } },
+            Page("sleep", 1000, 1500) { DetailScreen(Score.SLEEP, detail, now) {} },
+            Page("readiness", 1010, 1400) { DetailScreen(Score.READINESS, detail, now) {} },
+            Page("load", 1080, 1700) { DetailScreen(Score.LOAD, detail, now) {} },
+            Page("energy", 1720, 3250) { DetailScreen(Score.ENERGY, detail, now, usual = usual) {} },
             Page("trends", 740, 900) { WithTabs(Tab.TRENDS) { TrendsScreen(TrendsState(day, scores.all())) } },
             Page("training", 740, 740) { WithTabs(Tab.TRAINING) { TrainingScreen(TrainingStart(Demo.ZONES, sync, demo.lastTraining()), onStart = {}, onFix = {}) } },
             Page("ride", 740, 740) { TrainingLiveScreen(ride) {} },
             Page("ride-waiting", 740, 740) { TrainingLiveScreen(ride.copy(hr = null, zone = 0, kmh = null, band = "Connecting to the Loop again…")) {} },
             Page("workout", 740, 740) { TrainingLiveScreen(ride.copy(sport = Sport.WORKOUT)) {} },
-            Page("loop", 740, 1000) { WithTabs(Tab.LOOP) { LoopScreen(loop) {} } },
+            Page("loop", 740, 1400) { WithTabs(Tab.LOOP) { LoopScreen(loop) {} } },
         )
     }
 
@@ -76,12 +77,13 @@ class LookScreenshotTest {
         BottomBar(tab) {}
     }
 
-    private fun shot(name: String, height: Int, font: Float, content: @Composable () -> Unit) {
+    private fun shot(name: String, height: Int, font: Float = 1f, look: Palette = DarkPalette, content: @Composable () -> Unit) {
         RuntimeEnvironment.setQualifiers("w360dp-h${height}dp-xhdpi")
         RuntimeEnvironment.setFontScale(font)
+        Dk.now = look
         captureRoboImage("$out/$name.png") {
             CompositionLocalProvider(LocalStill provides true) {
-                NhTheme(dark = true) { Box(Modifier.fillMaxSize().background(Dk.bg).padding(top = 8.dp)) { content() } }
+                NhTheme(dark = look.dark) { Box(Modifier.fillMaxSize().background(Dk.bg).padding(top = 8.dp)) { content() } }
             }
         }
     }
@@ -90,9 +92,22 @@ class LookScreenshotTest {
     @Test
     fun textSizes() {
         for (p in pages()) {
-            shot("${p.name}-10", p.height, 1f, p.content)
-            shot("${p.name}-13", p.largeHeight, 1.3f, p.content)
-            shot("${p.name}-20", p.largeHeight, 2f, p.content)
+            shot("${p.name}-10", p.height, content = p.content)
+            shot("${p.name}-13", p.largeHeight, 1.3f, content = p.content)
+            shot("${p.name}-20", p.largeHeight, 2f, content = p.content)
         }
+    }
+
+    /** The two light proposals at normal text. */
+    @Test
+    fun light() {
+        for (p in pages()) for ((name, look) in listOf("paper" to PaperPalette, "clear" to ClearPalette))
+            shot("${p.name}-$name", p.height, look = look, content = p.content)
+    }
+
+    /** The colors are global: the next test starts dark. */
+    @After
+    fun dark() {
+        Dk.now = DarkPalette
     }
 }

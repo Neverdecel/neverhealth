@@ -162,7 +162,7 @@ private fun StartButton(sport: Sport, primary: Boolean, enabled: Boolean, onClic
     val glow = if (primary && enabled && Dk.now.dark) base.shadow(28.dp, CircleShape, ambientColor = Dk.load, spotColor = Dk.load) else base
     Column(
         glow.clip(CircleShape).background(if (enabled) fill else Dk.track)
-            .then(if (primary) Modifier else Modifier.border(2.dp, Dk.load.copy(alpha = 0.6f), CircleShape))
+            .then(if (primary) Modifier else Modifier.border(2.dp, Dk.past(Dk.load, 0.6f), CircleShape))
             .clickable(enabled = enabled, role = Role.Button, onClickLabel = "Start ${sport.label.lowercase(EN)}") { onClick() },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
