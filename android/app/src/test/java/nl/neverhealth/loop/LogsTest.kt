@@ -48,4 +48,22 @@ class LogsTest {
         assertFalse(log.file("app", LocalDate.of(2026, 11, 1)).exists())
         assertTrue(log.file("app", LocalDate.of(2026, 11, 20)).exists())
     }
+
+    @Test
+    fun equalLinesOfALoopDoNotFillTheLog() {
+        var now = LocalDateTime.of(2026, 11, 9, 6, 0)
+        val repeats = Repeats { now }
+        val written = mutableListOf<String>()
+        // Two lines in turn, 12 times each second for 20 minutes.
+        repeat(14_400) {
+            repeats.line("gestopt")?.let(written::add)
+            repeats.line("alleen uploaden")?.let(written::add)
+            now = now.plusNanos(83_000_000)
+        }
+        assertEquals(2 * (Repeats.FIRST + 4), written.size)
+        assertEquals("gestopt (al 10000 keer, herhalingen weggelaten)", written.last { it.startsWith("gestopt") })
+        // A line that comes back later is new again.
+        now = now.plusMinutes(Repeats.QUIET_MIN + 1)
+        assertEquals("gestopt", repeats.line("gestopt"))
+    }
 }

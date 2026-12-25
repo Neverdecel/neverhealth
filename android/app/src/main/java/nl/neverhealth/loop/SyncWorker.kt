@@ -22,6 +22,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.await
 import androidx.work.workDataOf
 import com.polar.androidcommunications.common.ble.companion.PolarCompanionDeviceServiceBase
 import kotlinx.coroutines.CancellationException
@@ -167,14 +168,25 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
     override suspend fun doWork(): Result {
         val ctx = applicationContext
         val status = Status(ctx)
-        val cfg = Config.load(ctx) ?: return Result.failure().also { status.log("Geen configuratie") }
-        val setup = Setup(ctx)
         // The periodic job has no input data.
         val mode = inputData.getString(MODE) ?: MODE_PERIODIC
+        // A job with a constraint only starts the job that reads: see [read].
+        if ((mode == MODE_PERIODIC || mode == MODE_NIGHT) && !inputData.getBoolean(READS, false)) {
+            enqueueRead(ctx, mode)
+            return Result.success()
+        }
+        if (!JobGuard.start(ctx, mode)) {
+            status.log("Taak $mode startte ${JobGuard.MAX_STARTS} keer in ${JobGuard.WINDOW_MIN} minuten: opnieuw over ${JobGuard.WINDOW_MIN} minuten")
+            enqueueLater(ctx, mode, LATER in tags)
+            return Result.success()
+        }
+        val cfg = Config.load(ctx) ?: return Result.failure().also { status.log("Geen configuratie") }
+        val setup = Setup(ctx)
         val uploadOnly = mode == MODE_UPLOAD
         val skip = if (uploadOnly) null else skipReason(status, mode)
         if (skip != null) status.log(skip)
-        runCatching { setForeground(getForegroundInfo()) } // allowed once the band is associated
+        // Allowed once the band is associated. Never for a job with a constraint, thus not for an upload: see [read].
+        if (!uploadOnly) runCatching { setForeground(getForegroundInfo()) }
         val outbox = SharedOutbox.get(ctx, cfg)
         Loop.init(ctx)
         var failure: String? = null
@@ -237,7 +249,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                     // Android stopped this job (a constraint, a replaced job): no failure of the band. The read lock
                     // goes free in the finally, and the next job reads the open days again.
                     if (e is CancellationException && !currentCoroutineContext().isActive) {
-                        status.log("Uitlezen gestopt: Android beëindigde de taak")
+                        status.log("Uitlezen gestopt: Android beëindigde de taak ($mode, code $stopReason, ${PhonePower.of(ctx)})")
                         throw e
                     }
                     failure = e.message ?: e.javaClass.simpleName
@@ -248,7 +260,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                 runCatching { ScoreRows.update(local, SharedScores.get(ctx), outbox, cfg.ftu, from, settings = cfg.body.orEmpty()) }
                     .onSuccess { if (it > 0) status.log("Scores bijgewerkt: $it dag(en)") }
                     .onFailure { status.log("Scores berekenen mislukt: ${it.javaClass.simpleName} ${it.message}") }
-                nightPlanned = runCatching { planNightRead(status, local, mode) }
+                nightPlanned = runCatching { planNightRead(status, local) }
                     .onFailure { status.log("Nachtcontrole mislukt: ${it.javaClass.simpleName} ${it.message}") }
                     .getOrDefault(false)
             }
@@ -316,11 +328,10 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
      * After each read: plans a read for a night that the band did not give yet ([NightWait]), or ends the wait.
      * Returns true when it planned a read.
      *
-     * Each read moves the planned read to [NightWait.RETRY_MIN] minutes after it (REPLACE). A running night job
-     * cannot replace itself, because REPLACE stops the running job. Thus the next night read comes after it
-     * (APPEND_OR_REPLACE). Its delay starts when the running job ends.
+     * Each read moves the planned read to [NightWait.RETRY_MIN] minutes after it (REPLACE). REPLACE stops a
+     * running job. Thus, when the night job runs at this moment, the next one comes after it (APPEND_OR_REPLACE).
      */
-    private fun planNightRead(status: Status, local: LocalStore, mode: String): Boolean {
+    private fun planNightRead(status: Status, local: LocalStore): Boolean {
         val now = LocalDateTime.now()
         val today = now.toLocalDate()
         val wake = NightWait.wake(Days.today(local, today)?.activity.orEmpty(), Days.night(local, today, withHr = false) != null)
@@ -332,15 +343,11 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             return false
         }
         val wm = WorkManager.getInstance(applicationContext)
-        val nightRunning = mode == MODE_NIGHT ||
+        val nightRunning =
             runCatching { wm.getWorkInfosForUniqueWork(NIGHT).get().any { it.state == WorkInfo.State.RUNNING } }.getOrDefault(false)
         wm.enqueueUniqueWork(
             NIGHT, if (nightRunning) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE,
-            OneTimeWorkRequestBuilder<SyncWorker>()
-                .setInitialDelay(NightWait.RETRY_MIN, TimeUnit.MINUTES)
-                .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build())
-                .setInputData(workDataOf(MODE to MODE_NIGHT))
-                .build(),
+            night(),
         )
         status.log("Nacht nog niet op de Loop (wakker om ${wake!!.format(HHMM)}): opnieuw uitlezen om ${next.format(HHMM)}")
         return true
@@ -399,6 +406,10 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         /** 42: the sync, 43: the training. */
         private const val BATTERY_NOTIFICATION = 44
         private const val MODE = "mode"
+        /** In the input of a periodic or night job that reads the band itself ([read]). */
+        private const val READS = "reads"
+        /** The tag of a job that [JobGuard] moved to a later time. */
+        private const val LATER = "later"
         private const val MODE_PERIODIC = "periodic"
         private const val MODE_NOW = "now"
         private const val MODE_FORCED = "forced"
@@ -430,13 +441,51 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
          * the band keeps its data, and opening the app still reads it.
          */
         fun schedule(ctx: Context) {
-            WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(
-                "periodic", ExistingPeriodicWorkPolicy.UPDATE,
-                PeriodicWorkRequestBuilder<SyncWorker>(SYNC_HOURS, TimeUnit.HOURS)
-                    .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build())
+            WorkManager.getInstance(ctx).enqueueUniquePeriodicWork("periodic", ExistingPeriodicWorkPolicy.UPDATE, periodic())
+        }
+
+        private val batteryNotLow = Constraints.Builder().setRequiresBatteryNotLow(true).build()
+
+        internal fun periodic() = PeriodicWorkRequestBuilder<SyncWorker>(SYNC_HOURS, TimeUnit.HOURS)
+            .setConstraints(batteryNotLow).build()
+
+        internal fun night() = OneTimeWorkRequestBuilder<SyncWorker>()
+            .setInitialDelay(NightWait.RETRY_MIN, TimeUnit.MINUTES)
+            .setConstraints(batteryNotLow)
+            .setInputData(workDataOf(MODE to MODE_NIGHT))
+            .build()
+
+        /**
+         * The job that reads the band for the periodic or the night job. It must have no battery constraint: it
+         * runs in the foreground, and there WorkManager examines the constraint itself, with a different rule than
+         * Android. When a phone starts on the charger with 15% or less, Android starts the job, WorkManager stops
+         * it, and Android starts it again at once.
+         */
+        internal fun read(mode: String) = OneTimeWorkRequestBuilder<SyncWorker>()
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BAND_BACKOFF_MIN, TimeUnit.MINUTES)
+            .setInputData(workDataOf(MODE to mode, READS to true))
+            .build()
+
+        /** KEEP: a read of this kind that runs or waits for its retry is enough. */
+        private suspend fun enqueueRead(ctx: Context, mode: String) {
+            WorkManager.getInstance(ctx).enqueueUniqueWork("$mode-read", ExistingWorkPolicy.KEEP, read(mode)).await() // stored before this job ends
+        }
+
+        /**
+         * The start that [JobGuard] refused, after the window. Thus no read and no upload is lost. [fromLater]: a
+         * later job plans the next one. It still runs, thus KEEP would drop the new job.
+         */
+        private suspend fun enqueueLater(ctx: Context, mode: String, fromLater: Boolean) {
+            WorkManager.getInstance(ctx).enqueueUniqueWork(
+                "$mode-later", if (fromLater) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP,
+                OneTimeWorkRequestBuilder<SyncWorker>()
+                    .setInitialDelay(JobGuard.WINDOW_MIN, TimeUnit.MINUTES)
+                    .apply { if (mode == MODE_UPLOAD) setConstraints(online) }
                     .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BAND_BACKOFF_MIN, TimeUnit.MINUTES)
+                    .setInputData(workDataOf(MODE to mode, READS to true))
+                    .addTag(LATER)
                     .build(),
-            )
+            ).await()
         }
 
         /** One upload at a time: a log upload and a band sync may run side by side. */

@@ -415,7 +415,8 @@ is necessary, and it reads only the days that can still change. The rules are in
   these conditions:
   - A good read is younger than 60 minutes.
   - The Loop is away (see "Presence").
-  - The battery of the phone is low. The band keeps its data, and the app reads it when you open it.
+  - The battery of the phone is low: Android does not start the job. The band keeps its data, and the app reads
+    it when you open it. A read that runs does not stop when the battery gets low.
 - When you open the app or go back to it, if the last read is older than 15 minutes.
 - When the Loop comes back after an absence of 10 minutes or more, and no read started in the last
   30 minutes.
@@ -561,6 +562,43 @@ Since version 0.6.0:
 - The upload failed: the files stay in the outbox, and a separate upload job waits for a network.
   It tries up to 8 times. It waits 1 minute the first time, and two times longer each next time. It
   never reads the band.
+
+### A job that Android stops again and again
+
+Finding (app log and the source of WorkManager 2.10.0 and Android 17): the periodic job can start
+thousands of times in some minutes. Each start stops before it reads the band. The loop needs three conditions at the same
+time:
+
+1. The job has the constraint "battery not low", and it runs in the foreground (`setForeground`). For a foreground
+   job, WorkManager examines the constraints itself (`SystemForegroundDispatcher`).
+2. Android and WorkManager do not agree about "low". WorkManager wants more than 15% when it starts to examine
+   the battery, also on a charger (`BatteryNotLowTracker`). Android sets "low" at 20% without a charger, and "not
+   low" at 25%. But when the phone starts on a charger, Android says "not low" at each level (`BatteryService`,
+   `JobSchedulerService`). Thus Android starts the job, WorkManager stops it, and Android starts it again.
+3. The last run of the job is hours ago. After a stop, WorkManager waits 5 minutes, then 10, up to 5 hours. But it
+   counts this time from the end of the last run, not from the stop (`WorkSpec.calculateNextRunTime`). After more
+   than 5 hours without a run, there is no wait.
+
+A phone that is empty at night can give the three conditions in the morning, on the charger. The
+database of WorkManager holds the job, thus a restart of the app does not end the loop. `SyncLoopTest.kt` makes the
+loop with the real WorkManager.
+
+The rules since then (`SyncWorker.kt`, `JobGuard.kt`):
+
+- The periodic job and the night job keep the constraint, but they do not read. They start a second job without a
+  constraint (`periodic-read`, `night-read`), and that job reads in the foreground. Never give a job that calls
+  `setForeground` a constraint. An upload has a constraint (network), thus it does not run in the foreground.
+- A stored job of an older version does the same after the update. Its loop ends at its first start.
+- Safety limit for a cause that we do not know: each kind of job starts a maximum of 5 times in 10 minutes. The next
+  start does nothing, and plans the same job 10 minutes later (`<kind>-later`). It makes no day final, thus no read
+  is lost. The count is on the disk, thus a restart of the app keeps it.
+- The line `Uitlezen gestopt` shows the kind of job, the stop code of Android, the battery of the phone, the charger,
+  and the minutes since the phone started. Code 5 is "battery not low". The state holds the same battery data
+  (`phone`).
+- The app log writes a repeated line 5 times. After that, it writes only number 10, 100, 1000 and so on, with the
+  count. A line without a repeat in 10 minutes starts again.
+- For a frozen app (ANR), the state holds the stack of the main thread (`exits`, `main_thread`). It has only names
+  from the code.
 
 ### Hidden read errors (version 0.16.0)
 
