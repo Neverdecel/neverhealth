@@ -32,7 +32,20 @@ Contents: [Today](#today) · [The day](#the-day) · [Sleep](#sleep) · [Readines
 
 - Your normal range needs 14 days of data. Before that, Readiness gives an early score after 3 nights.
 - The live values use more battery of the band while the app is open.
-- The app has only a dark mode.
+
+<br clear="all">
+
+### Dark and light
+
+<img src="images/today-light.png" width="300" align="right" alt="The Today screen in the light mode: dark text on white cards">
+
+The app is dark or light, as the setting of your phone. When the setting changes, the open screen changes too. A ride
+continues, and the chosen day stays. The app has no setting of its own for this.
+
+The screens also follow the text size of your phone. With large text, values that do not fit next to each other go under
+each other. During a training, the *Stop* button is always visible.
+
+The other images in this document show the dark mode.
 
 <br clear="all">
 

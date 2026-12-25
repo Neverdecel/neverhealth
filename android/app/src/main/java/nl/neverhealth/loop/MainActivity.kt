@@ -8,6 +8,8 @@ import android.bluetooth.le.ScanFilter
 import android.companion.AssociationRequest
 import android.companion.BluetoothLeDeviceFilter
 import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
@@ -20,7 +22,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,6 +59,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -153,18 +155,34 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Android 15+ draws every app edge to edge. The app is dark (the redesign), so the system bar icons are light.
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-        )
+        followPhone(resources.configuration)
         setContent {
-            NhTheme(dark = true) {
+            NhTheme {
                 Surface(Modifier.fillMaxSize(), color = Dk.bg) {
                     Box(Modifier.safeDrawingPadding()) { Root() }
                 }
             }
         }
+    }
+
+    /**
+     * The user changes the dark or light setting while the app is open. The manifest has `configChanges="uiMode"`: Android
+     * does not start the activity again. Thus all state stays, and the live connection to the Loop too.
+     */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        followPhone(newConfig)
+    }
+
+    /** Take the dark or light setting of the phone for the screens, the system bars and the window behind the screens. */
+    private fun followPhone(config: Configuration) {
+        val dark = config.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        Dk.now = if (dark) DarkPalette else LightPalette
+        // Android 15+ draws every app edge to edge. The icons of the bars are light on the dark screens and dark on the light ones.
+        val clear = android.graphics.Color.TRANSPARENT
+        val bars = if (dark) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, clear)
+        enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+        window.setBackgroundDrawable(ColorDrawable(Dk.bg.toArgb()))
     }
 
     // ── Actions ─────────────────────────────────────────────────────────────

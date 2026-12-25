@@ -6,17 +6,23 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -37,13 +43,17 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -57,10 +67,9 @@ import kotlin.math.sin
 
 private val EN = Locale.UK
 private val WHEN = DateTimeFormatter.ofPattern("EEE d MMM, HH:mm", EN)
-private val REST_COLOR = Color(0xFF5D5052)
 
 /** Below Z1, then Z1 to Z5. */
-private fun zoneColor(zone: Int): Color = if (zone <= 0) REST_COLOR else ZONE_COLORS[zone - 1]
+private fun zoneColor(zone: Int): Color = if (zone <= 0) Dk.now.rest else ZONE_COLORS[zone - 1]
 
 private fun zoneName(zone: Int): String = if (zone <= 0) "Rest" else "Z$zone"
 
@@ -83,10 +92,15 @@ data class TrainingStart(
 
 @Composable
 fun TrainingScreen(s: TrainingStart, onStart: (Sport) -> Unit, onFix: () -> Unit, onPlacement: (Placement) -> Unit = {}) {
-    Column(Modifier.fillMaxSize().background(Dk.bg)) {
-        Text("Training", style = figure, fontSize = 22.sp, color = Dk.ink, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp))
-        ZoneLadder(s.zones, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
-        Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+    // The buttons are in the middle of the room between the zones and the last training. Without room, the page scrolls.
+    GrownText { BoxWithConstraints(Modifier.fillMaxSize().background(Dk.bg)) { Column(
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight), verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column {
+            Text("Training", style = figure, fontSize = 22.sp, color = Dk.ink, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp))
+            ZoneLadder(s.zones, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
+        }
+        Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                 StartButton(Sport.RIDE, primary = true, enabled = !s.sync.blocked && !s.saving) { onStart(Sport.RIDE) }
                 StartButton(Sport.WORKOUT, primary = false, enabled = !s.sync.blocked && !s.saving) { onStart(Sport.WORKOUT) }
@@ -107,16 +121,18 @@ fun TrainingScreen(s: TrainingStart, onStart: (Sport) -> Unit, onFix: () -> Unit
                 }
             }
         }
-        s.last?.let { LastTraining(it, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) }
-    }
+        if (s.last != null) LastTraining(s.last, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) else Spacer(Modifier)
+    } } }
 }
 
 /** Wrist or upper arm. For the upper arm, the app tells the band at the start and sets the wrist again at the stop. */
 @Composable
 private fun PlacementSwitch(placement: Placement, enabled: Boolean, onPick: (Placement) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("LOOP ON", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = Dk.ink2, modifier = Modifier.padding(end = 10.dp))
-        Row(Modifier.clip(RoundedCornerShape(20.dp)).background(Dk.card).padding(3.dp)) {
+    val name: @Composable (Modifier) -> Unit = { modifier ->
+        Text("LOOP ON", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = Dk.ink2, modifier = modifier)
+    }
+    val switch: @Composable () -> Unit = {
+        Row(Modifier.panel(20.dp).padding(3.dp)) {
             for (p in Placement.entries) {
                 val on = p == placement
                 Text(
@@ -128,23 +144,34 @@ private fun PlacementSwitch(placement: Placement, enabled: Boolean, onPick: (Pla
             }
         }
     }
+    if (largeText()) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        name(Modifier.padding(bottom = 6.dp))
+        switch()
+    } else Row(verticalAlignment = Alignment.CenterVertically) {
+        name(Modifier.padding(end = 10.dp))
+        switch()
+    }
 }
 
 @Composable
 private fun ZoneLadder(z: Zones, modifier: Modifier) {
+    val ranges = (1..5).map { i -> if (i == 5) "${z.from[4]}+" else "${z.from[i - 1]}–${z.from[i] - 1}" }
+    val nameStyle = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+    // The texts set the width of their columns, thus they fit at each text size.
+    val nameW = if (grownText()) textWidth(listOf("Z5"), nameStyle) else 26.dp
+    val rangeW = if (grownText()) textWidth(ranges, figure.copy(fontSize = 14.sp)) else 64.dp
     Column(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Dk.card).padding(14.dp)
+        modifier.fillMaxWidth().panel(22.dp).padding(14.dp)
             .semantics(mergeDescendants = true) { contentDescription = "Heart rate zones: " + (5 downTo 1).joinToString { "zone $it from ${z.from[it - 1]}" } },
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         for (i in 5 downTo 1) {
-            val range = if (i == 5) "${z.from[4]}+" else "${z.from[i - 1]}–${z.from[i] - 1}"
-            Row(Modifier.height(22.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Z$i", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = Dk.label, modifier = Modifier.width(26.dp))
+            Row(if (grownText()) Modifier.heightIn(min = 22.dp) else Modifier.height(22.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Z$i", style = LocalTextStyle.current.merge(nameStyle), color = Dk.label, modifier = Modifier.width(nameW))
                 Box(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                     Box(Modifier.fillMaxWidth(0.4f + i * 0.1f).height(12.dp).clip(RoundedCornerShape(6.dp)).background(ZONE_COLORS[i - 1]))
                 }
-                Text(range, style = figure, fontSize = 14.sp, color = Dk.ink, modifier = Modifier.width(64.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                Text(ranges[i - 1], style = figure, fontSize = 14.sp, color = Dk.ink, modifier = Modifier.width(rangeW), textAlign = TextAlign.End)
             }
         }
         Box(Modifier.fillMaxWidth().padding(top = 4.dp).height(1.dp).background(Dk.track))
@@ -160,15 +187,17 @@ private fun StartButton(sport: Sport, primary: Boolean, enabled: Boolean, onClic
     val fill = if (primary) Dk.load else Dk.card
     val ink = if (primary) Dk.bg else Dk.ink
     val base = Modifier.size(150.dp)
-    val glow = if (primary && enabled) base.shadow(28.dp, CircleShape, ambientColor = Dk.load, spotColor = Dk.load) else base
+    val glow = if (primary && enabled && Dk.now.dark) base.shadow(28.dp, CircleShape, ambientColor = Dk.load, spotColor = Dk.load) else base
     Column(
         glow.clip(CircleShape).background(if (enabled) fill else Dk.track)
-            .then(if (primary) Modifier else Modifier.border(2.dp, Dk.load.copy(alpha = 0.6f), CircleShape))
+            .then(if (primary) Modifier else Modifier.border(2.dp, Dk.past(Dk.load, 0.6f), CircleShape))
             .clickable(enabled = enabled, role = Role.Button, onClickLabel = "Start ${sport.label.lowercase(EN)}") { onClick() },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
         Canvas(Modifier.size(38.dp)) { if (sport == Sport.RIDE) bike(if (enabled) ink else Dk.ink2) else pulse(if (enabled) ink else Dk.ink2) }
-        Text(sport.label, style = figure, fontSize = 20.sp, color = if (enabled) ink else Dk.ink2, modifier = Modifier.padding(top = 6.dp))
+        // Not larger than the circle can hold.
+        val size = with(LocalDensity.current) { minOf(20.sp.toDp(), 30.dp).toSp() }
+        Text(sport.label, style = figure, fontSize = size, color = if (enabled) ink else Dk.ink2, modifier = Modifier.padding(top = 6.dp))
     }
 }
 
@@ -179,8 +208,8 @@ private fun LastTraining(t: PhoneTraining, modifier: Modifier) {
         t.distanceM?.takeIf { t.sport.gps }?.let { "${km(it)} km" },
         t.kmhAvg?.let { "${one(it)} km/h" },
         t.hrAvg?.let { "$it bpm" },
-    )
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Dk.card).padding(horizontal = 14.dp, vertical = 10.dp)) {
+    ).map { if (grownText()) it.replace(' ', '\u00A0') else it } // a value and its unit stay on one line
+    Column(modifier.fillMaxWidth().panel(18.dp).padding(horizontal = 14.dp, vertical = 10.dp)) {
         Text("LAST · ${t.sport.label.uppercase(EN)} · ${t.start.format(WHEN)}", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = Dk.ink2)
         Text(parts.joinToString("  ·  "), style = figure, fontSize = 15.sp, color = Dk.ink, modifier = Modifier.padding(top = 3.dp))
     }
@@ -196,18 +225,62 @@ fun TrainingLiveScreen(v: LiveView, onStop: () -> Unit) {
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = false }
     }
-    Column(Modifier.fillMaxSize().background(Dk.bg).padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (v.sport.gps) RideLive(v) else WorkoutLive(v)
-        Spacer(Modifier.weight(1f))
+    // Stop has a fixed place at the bottom, outside the part that scrolls: it is always visible.
+    GrownText { Column(Modifier.fillMaxSize().background(Dk.bg).padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val height = maxHeight
+            val tight = grownText() || height < 540.dp
+            Box(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                if (v.sport.gps) RideLive(v, height, tight) else WorkoutLive(v, height, tight)
+            }
+        }
         StopButton(onStop)
+    } }
+}
+
+/**
+ * The parts of the live screen under each other. The dial gets the height that the other parts leave free, at most
+ * [dialSize]. When that is too little, [more] goes below the edge of the screen; its top stays visible, so the user sees
+ * that the page scrolls.
+ */
+@Composable
+private fun LiveParts(height: Dp, dialSize: Dp, time: @Composable () -> Unit, dial: @Composable () -> Unit, main: @Composable () -> Unit, more: @Composable () -> Unit) {
+    val column: (@Composable () -> Unit) -> @Composable () -> Unit = { part -> { Column(horizontalAlignment = Alignment.CenterHorizontally) { part() } } }
+    Layout(contents = listOf(column(time), dial, column(main), column(more))) { (timeM, dialM, mainM, moreM), constraints ->
+        val wide = Constraints.fixedWidth(constraints.maxWidth)
+        val t = timeM.single().measure(wide)
+        val m = mainM.single().measure(wide)
+        val x = moreM.single().measure(wide)
+        val full = dialSize.roundToPx()
+        val room = height.roundToPx() - t.height - m.height
+        val side = if (room - x.height >= full * 0.7f) minOf(room - x.height, full)
+            else (room - 44.dp.roundToPx()).coerceIn(140.dp.roundToPx(), full)
+        val d = dialM.single().measure(Constraints.fixed(side, side))
+        val parts = listOf(t, d, m, x)
+        layout(constraints.maxWidth, parts.sumOf { it.height }) {
+            var y = 0
+            for (p in parts) {
+                p.place((constraints.maxWidth - p.width) / 2, y)
+                y += p.height
+            }
+        }
     }
 }
 
+/** Why there is no heart rate, under the dial: at a large text size it does not fit in the dial. */
+@Composable
+private fun NoHeartRate(v: LiveView) {
+    if (v.hr == null) Text(noHeartRate(v), fontSize = 12.sp, color = Dk.amber, textAlign = TextAlign.Center)
+}
+
+private fun noHeartRate(v: LiveView) = v.band ?: "waiting for heart rate"
+
 /** Ride: the heart rate in the top half, the speed in the bottom half, at the same size. */
 @Composable
-private fun RideLive(v: LiveView) {
+private fun RideLive(v: LiveView, height: Dp, tight: Boolean) = LiveParts(height, 272.dp, time = {
     Text(clock(v.elapsedS), style = figure, fontSize = 30.sp, color = Dk.ink, modifier = Modifier.padding(top = 12.dp).semantics { contentDescription = "Elapsed ${clock(v.elapsedS)}" })
-    HrDial(v, 272.dp, 84.sp)
+}, dial = { HrDial(v, 272.dp, tight) }, main = {
+    if (tight) NoHeartRate(v)
     Box(Modifier.fillMaxWidth().padding(top = 6.dp).height(1.dp).background(Dk.track))
     Column(Modifier.padding(top = 8.dp).semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
         val speed = v.kmh
@@ -218,31 +291,32 @@ private fun RideLive(v: LiveView) {
                 speed == null -> "searching GPS…"
                 else -> "km/h"
             },
-            fontSize = 12.sp, color = if (speed == null) Dk.amber else Dk.ink2,
+            fontSize = 12.sp, color = if (speed == null) Dk.amber else Dk.ink2, textAlign = if (speed == null) TextAlign.Center else null,
         )
     }
-    Row(Modifier.fillMaxWidth().padding(top = 14.dp)) {
-        Stat(km(v.distanceM), "KM", Modifier.weight(1f))
-        Stat(v.kmhAvg?.let(::one) ?: "–", "AVG KM/H", Modifier.weight(1f))
-        Stat(v.hrAvg?.toString() ?: "–", "AVG BPM", Modifier.weight(1f))
-        Stat(v.skinC?.let(::one) ?: "–", "SKIN °C", Modifier.weight(1f))
+}, more = {
+    val stats = listOf(km(v.distanceM) to "KM", (v.kmhAvg?.let(::one) ?: "–") to "AVG KM/H", (v.hrAvg?.toString() ?: "–") to "AVG BPM", (v.skinC?.let(::one) ?: "–") to "SKIN °C")
+    for (line in stats.chunked(if (largeText()) 2 else 4)) Row(Modifier.fillMaxWidth().padding(top = 14.dp)) {
+        for ((value, label) in line) Stat(value, label, Modifier.weight(1f))
     }
     ZoneTimes(v, Modifier.padding(top = 18.dp))
-}
+})
 
 /** Workout: the approved Training live screen. */
 @Composable
-private fun WorkoutLive(v: LiveView) {
+private fun WorkoutLive(v: LiveView, height: Dp, tight: Boolean) = LiveParts(height, 256.dp, time = {
     Text(clock(v.elapsedS), style = figure, fontSize = 44.sp, color = Dk.ink, modifier = Modifier.padding(top = 22.dp).semantics { contentDescription = "Elapsed ${clock(v.elapsedS)}" })
-    HrDial(v, 256.dp, 84.sp)
+}, dial = { HrDial(v, 256.dp, tight) }, main = {
+    if (tight) NoHeartRate(v)
     Row(Modifier.width(320.dp).padding(top = 4.dp)) {
         Stat(v.hrAvg?.toString() ?: "–", "AVG", Modifier.weight(1f))
         Stat(v.hrMax?.toString() ?: "–", "MAX", Modifier.weight(1f))
         Stat(v.skinC?.let(::one) ?: "–", "SKIN °C", Modifier.weight(1f))
     }
+}, more = {
     ZoneTimes(v, Modifier.padding(top = 22.dp))
     Spark(v, Modifier.padding(top = 22.dp).fillMaxWidth().height(70.dp))
-}
+})
 
 @Composable
 private fun Stat(value: String, label: String, modifier: Modifier) {
@@ -252,24 +326,41 @@ private fun Stat(value: String, label: String, modifier: Modifier) {
     }
 }
 
-/** The dial of the design: 270°, a segment for each zone, the current zone bright, a dot at the heart rate. */
+/**
+ * The dial of the design: 270°, a segment for each zone, the current zone bright, a dot at the heart rate. Its size comes
+ * from [LiveParts]; [full] is the size in the design. [tight]: only the heart rate is in the ring, as large as fits. The
+ * unit and the zone are in the opening at the bottom.
+ */
 @Composable
-private fun HrDial(v: LiveView, size: Dp, big: TextUnit) {
+private fun HrDial(v: LiveView, full: Dp, tight: Boolean) {
     val color = zoneColor(v.zone)
     val desc = v.hr?.let { "Heart rate $it beats per minute, " + if (v.zone > 0) "zone ${v.zone}" else "below zone 1" } ?: (v.band ?: "Waiting for heart rate")
-    Box(Modifier.size(size).semantics { contentDescription = desc }, contentAlignment = Alignment.Center) {
+    val zone: @Composable (Modifier) -> Unit = { modifier ->
+        Text(
+            zoneName(v.zone), style = figure, fontSize = 16.sp, color = if (Dk.now.dark) color else Dk.bg,
+            modifier = modifier.clip(RoundedCornerShape(50)).background(if (Dk.now.dark) color.copy(alpha = 0.18f) else color).padding(horizontal = 14.dp, vertical = 3.dp),
+        )
+    }
+    BoxWithConstraints(Modifier.semantics { contentDescription = desc }, contentAlignment = Alignment.Center) {
+        val side = maxWidth
+        val big = with(LocalDensity.current) { if (tight) (side * 0.38f).toSp() else (84.dp * (side / full)).toSp() }
         Canvas(Modifier.fillMaxSize()) { zoneDial(v.zones, v.zone, v.hr) }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        val figure: @Composable () -> Unit = {
             Text(v.hr?.toString() ?: "–", style = figure, fontSize = big, lineHeight = big, color = Dk.ink, letterSpacing = (-2).sp)
-            Text("bpm", fontSize = 12.sp, color = Dk.ink2)
-            if (v.hr == null) {
-                Text(v.band ?: "waiting for heart rate", fontSize = 12.sp, color = Dk.amber, modifier = Modifier.padding(top = 8.dp))
-            } else {
-                Text(
-                    zoneName(v.zone), style = figure, fontSize = 16.sp, color = color,
-                    modifier = Modifier.padding(top = 6.dp).clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.18f)).padding(horizontal = 14.dp, vertical = 3.dp),
-                )
+        }
+        if (tight) {
+            figure()
+            Row(Modifier.align(Alignment.BottomCenter), verticalAlignment = Alignment.CenterVertically) {
+                Text("bpm", fontSize = 12.sp, color = Dk.ink2)
+                if (v.hr != null) zone(Modifier.padding(start = 6.dp))
             }
+        } else Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            figure()
+            Text("bpm", fontSize = 12.sp, color = Dk.ink2)
+            // The ring is narrow at this height: a long text gets two lines.
+            if (v.hr == null) Text(noHeartRate(v), fontSize = 12.sp, lineHeight = 16.sp, color = Dk.amber, textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 8.dp).widthIn(max = side * 0.55f))
+            else zone(Modifier.padding(top = 6.dp))
         }
     }
 }
@@ -286,8 +377,8 @@ private fun DrawScope.zoneDial(z: Zones, zone: Int, hr: Int?) {
         val sweep = (angle(bounds[i + 1]) - from - 1.2f).coerceAtLeast(0.5f)
         val c = zoneColor(i)
         drawArc(
-            if (i == zone) c else c.copy(alpha = 0.3f), 135f + from, sweep, false,
-            Offset((50 - r) * u, (50 - r) * u), Size(2 * r * u, 2 * r * u), style = Stroke(6 * u, cap = StrokeCap.Butt),
+            if (i == zone) c else Dk.idle(c), 135f + from, sweep, false,
+            Offset((50 - r) * u, (50 - r) * u), Size(2 * r * u, 2 * r * u), style = Stroke((if (i == zone || Dk.now.dark) 6 else 3) * u, cap = StrokeCap.Butt),
         )
     }
     if (hr != null) {
@@ -311,13 +402,16 @@ private fun ZoneTimes(v: LiveView, modifier: Modifier) {
                 if (w > 0f) Box(Modifier.weight(w).fillMaxSize().clip(RoundedCornerShape(5.dp)).background(if (total == 0) Dk.track else ZONE_COLORS[i]))
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-            for (i in 0 until 5) {
+        // Five times next to each other do not fit with large text, or with grown text after the first hour in a zone.
+        val columns = if (largeText() || (grownText() && v.zoneS.any { it >= 3600 })) 3 else 5
+        for (line in (0 until 5).chunked(columns)) Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            for (i in line) {
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(7.dp).clip(RoundedCornerShape(2.dp)).background(ZONE_COLORS[i]))
                     Text(clock(v.zoneS[i]), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Dk.ink, modifier = Modifier.padding(start = 5.dp))
                 }
             }
+            if (line.size < columns) Spacer(Modifier.weight((columns - line.size).toFloat()))
         }
     }
 }

@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -72,14 +73,14 @@ private val SHORT = DateTimeFormatter.ofPattern("d MMM", EN)
 private val HHMM = DateTimeFormatter.ofPattern("HH:mm")
 
 private object St {
-    val wake = Color(0xFFD9CFCB)
-    val rem = Color(0xFFC3CAFF)
-    val light = Color(0xFF8C9BFF)
-    val deep = Color(0xFF4F5BD5)
+    val wake get() = Dk.now.stageWake
+    val rem get() = Dk.now.stageRem
+    val light get() = Dk.now.stageLight
+    val deep get() = Dk.now.stageDeep
 }
 
 /** Heart rate zones on the heart rate reserve (Karvonen), as the training mode: 50, 60, 70, 80 and 90 %. */
-val ZONE_COLORS = listOf(Color(0xFF9A8F8C), Color(0xFFE8C15F), Color(0xFFFF9A4D), Color(0xFFFF6B57), Color(0xFFFF3D6B))
+val ZONE_COLORS: List<Color> get() = Dk.now.zones
 
 data class SleepPart(val name: String, val weight: Double, val score: Double?, val text: String)
 
@@ -113,7 +114,9 @@ private fun shareText(share: Int?) = share?.let { "$it%" } ?: "–"
 
 private fun shareSpoken(share: Int?) = share?.let { "$it percent of the score" } ?: "not in the score"
 
-data class ZoneTime(val name: String, val fromBpm: Int, val minutes: Double, val color: Color)
+data class ZoneTime(val name: String, val fromBpm: Int, val minutes: Double) {
+    val color: Color get() = ZONE_COLORS[name.drop(1).toInt() - 1]
+}
 
 data class TrainingView(val training: Training, val points: Int)
 
@@ -188,7 +191,7 @@ data class Detail(
                 zones = (0 until 5).map { z ->
                     val lo = 0.5 + z * 0.1
                     val minutes = steps.filter { it.hrr >= lo && (z == 4 || it.hrr < lo + 0.1) }.sumOf { it.minutes }
-                    ZoneTime("Z${z + 1}", (rest + lo * (max - rest)).roundToInt(), minutes, ZONE_COLORS[z])
+                    ZoneTime("Z${z + 1}", (rest + lo * (max - rest)).roundToInt(), minutes)
                 }
             }
             val days = (29 downTo 0).map { date.minusDays(it.toLong()) }.map { it to rows[it] }
@@ -259,7 +262,7 @@ data class Detail(
 @Composable
 fun DetailScreen(score: Score, detail: Detail?, now: LocalDateTime? = null, methodOpen: Boolean = false,
     usual: EnergyUsual.Days? = null, onBack: () -> Unit) {
-    Column(Modifier.fillMaxSize().background(Dk.bg).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+    GrownText { Column(Modifier.fillMaxSize().background(Dk.bg).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         DetailHeader(score, detail?.date, onBack)
         if (detail == null) return@Column
         val today = now?.toLocalDate() == detail.date
@@ -270,7 +273,7 @@ fun DetailScreen(score: Score, detail: Detail?, now: LocalDateTime? = null, meth
             Score.ENERGY -> EnergyDetail(detail, now?.takeIf { today }, methodOpen, usual)
         }
         TrendCard(score, detail)
-    }
+    } }
 }
 
 @Composable
@@ -286,14 +289,29 @@ private fun DetailHeader(score: Score, date: LocalDate?, onBack: () -> Unit) {
                 drawPath(p, Dk.ink, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
         }
-        Text(score.label, style = figure, fontSize = 22.sp, color = score.color, modifier = Modifier.padding(start = 4.dp).weight(1f))
-        if (date != null) Text(date.format(DAY), fontSize = 12.sp, color = Dk.ink2)
+        val large = largeText()
+        Column(Modifier.padding(start = 4.dp).weight(1f)) {
+            Text(score.label, style = figure, fontSize = 22.sp, color = score.color)
+            if (large && date != null) Text(date.format(DAY), fontSize = 12.sp, color = Dk.ink2)
+        }
+        if (!large && date != null) Text(date.format(DAY), fontSize = 12.sp, color = Dk.ink2)
     }
 }
 
 /** The big dial with two figures next to it. */
 @Composable
 private fun Top(score: Score, row: ScoreRow?, figures: List<Pair<String, String>>, dial: @Composable () -> Unit = { Dial(score, row, 150, null, label = false) }) {
+    if (largeText()) {
+        // The figures do not fit next to the dial: they go under it, each with its name in one row.
+        Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 10.dp, bottom = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            dial()
+            for ((value, label) in figures) Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Kicker(label, Modifier.weight(1f))
+                Text(value, style = figure, fontSize = 18.sp, color = Dk.ink)
+            }
+        }
+        return
+    }
     Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 10.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         dial()
         Column(Modifier.padding(start = 26.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -344,8 +362,9 @@ private fun SleepDetail(d: Detail) {
         Row(Modifier.fillMaxWidth().padding(top = 12.dp).height(8.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             for ((s, c) in parts) Box(Modifier.weight(s.toFloat()).fillMaxSize().clip(RoundedCornerShape(4.dp)).background(c))
         }
-        Row(Modifier.fillMaxWidth().padding(top = 10.dp)) {
-            for ((s, c, name) in listOf(Triple(n.deepS, St.deep, "Deep"), Triple(n.remS, St.rem, "REM"), Triple(n.lightS, St.light, "Light"), Triple(n.wakeS, St.wake, "Awake"))) {
+        val legend = listOf(Triple(n.deepS, St.deep, "Deep"), Triple(n.remS, St.rem, "REM"), Triple(n.lightS, St.light, "Light"), Triple(n.wakeS, St.wake, "Awake"))
+        for (line in legend.chunked(if (largeText()) 2 else 4)) Row(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+            for ((s, c, name) in line) {
                 Column(Modifier.weight(1f)) {
                     Text(hm(s), style = figure, fontSize = 16.sp, color = Dk.ink)
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
@@ -366,11 +385,16 @@ private fun SleepDetail(d: Detail) {
 @Composable
 private fun Hypnogram(n: Night) {
     val tm = rememberTextMeasurer()
-    Canvas(Modifier.fillMaxWidth().height(106.dp).semantics { contentDescription = "Sleep stages through the night" }) {
-        val left = 44.dp.toPx()
-        val rowH = 22.dp.toPx()
-        val label = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.7.sp, color = Dk.ink2)
-        listOf("AWAKE", "REM", "LIGHT", "DEEP").forEachIndexed { i, s -> drawText(tm, s, Offset(0f, i * rowH + 4.dp.toPx()), label) }
+    val label = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.7.sp, color = Dk.ink2)
+    val names = listOf("AWAKE", "REM", "LIGHT", "DEEP").map { tm.measure(it, label) }
+    // The names set the width of their column and the height of a row, thus they fit at each text size.
+    val nameW = with(LocalDensity.current) { names.maxOf { it.size.width }.toDp() }
+    val nameH = with(LocalDensity.current) { names[0].size.height.toDp() }
+    val row = maxOf(22.dp, nameH + 4.dp)
+    Canvas(Modifier.fillMaxWidth().height(row * 4 + maxOf(18.dp, nameH + 4.dp)).semantics { contentDescription = "Sleep stages through the night" }) {
+        val left = maxOf(44.dp, nameW + 8.dp).toPx()
+        val rowH = row.toPx()
+        names.forEachIndexed { i, l -> drawText(l, topLeft = Offset(0f, if (row > 22.dp) i * rowH + (rowH - 2.dp.toPx() - l.size.height) / 2 else i * rowH + 4.dp.toPx())) }
         val total = Duration.between(n.start, n.end).seconds.toFloat().coerceAtLeast(1f)
         fun x(t: LocalDateTime) = left + Duration.between(n.start, t).seconds / total * (size.width - left)
         for (span in n.stages) {
@@ -387,9 +411,14 @@ private fun Hypnogram(n: Night) {
         // A label at each second whole hour.
         var t = n.start.withMinute(0).withSecond(0).withNano(0).plusHours(1)
         if (t.hour % 2 == 0) t = t.plusHours(1)
+        var free = 0f // where the next label can start
         while (t.isBefore(n.end)) {
             val l = tm.measure(t.format(HHMM), TextStyle(fontSize = 9.sp, color = Dk.ink2))
-            drawText(l, topLeft = Offset((x(t) - l.size.width / 2).coerceIn(left, size.width - l.size.width), size.height - l.size.height))
+            val at = (x(t) - l.size.width / 2).coerceIn(left, size.width - l.size.width)
+            if (at >= free) {
+                drawText(l, topLeft = Offset(at, size.height - l.size.height))
+                free = at + l.size.width + 4.dp.toPx()
+            }
             t = t.plusHours(2)
         }
     }
@@ -398,16 +427,33 @@ private fun Hypnogram(n: Night) {
 @Composable
 private fun PartRow(p: SleepPart, share: Int?) {
     val desc = "${p.name}, ${shareSpoken(share)}: ${p.text}" + (p.score?.let { ", ${it.roundToInt()} of 100" } ?: "")
+    val bar: @Composable (Modifier) -> Unit = { modifier ->
+        Canvas(modifier.height(6.dp)) {
+            drawRoundRect(Dk.track, cornerRadius = CornerRadius(size.height / 2))
+            p.score?.let { drawRoundRect(Dk.sleep, size = Size(size.width * (it / 100).toFloat(), size.height), cornerRadius = CornerRadius(size.height / 2)) }
+        }
+    }
+    val score = p.score?.roundToInt()?.toString() ?: "–"
+    if (grownText()) {
+        // The name, the score and the share in one row, the value and the bar under them.
+        Column(Modifier.fillMaxWidth().padding(vertical = 7.dp).semantics(mergeDescendants = true) { contentDescription = desc }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(p.name.uppercase(EN), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = Dk.label, modifier = Modifier.weight(1f))
+                Text(score, style = figure, fontSize = 15.sp, color = Dk.ink)
+                Text(shareText(share), fontSize = 10.sp, color = Dk.ink2, textAlign = TextAlign.End, modifier = Modifier.padding(start = 10.dp))
+            }
+            Text(p.text, fontSize = 11.sp, color = Dk.ink2)
+            bar(Modifier.fillMaxWidth().padding(top = 5.dp))
+        }
+        return
+    }
     Row(Modifier.fillMaxWidth().height(50.dp).semantics(mergeDescendants = true) { contentDescription = desc }, verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.width(112.dp)) {
             Text(p.name.uppercase(EN), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = Dk.label)
             Text(p.text, fontSize = 11.sp, color = Dk.ink2, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
         }
-        Canvas(Modifier.weight(1f).height(6.dp)) {
-            drawRoundRect(Dk.track, cornerRadius = CornerRadius(size.height / 2))
-            p.score?.let { drawRoundRect(Dk.sleep, size = Size(size.width * (it / 100).toFloat(), size.height), cornerRadius = CornerRadius(size.height / 2)) }
-        }
-        Text(p.score?.roundToInt()?.toString() ?: "–", style = figure, fontSize = 15.sp, color = Dk.ink, textAlign = TextAlign.End, modifier = Modifier.width(40.dp))
+        bar(Modifier.weight(1f))
+        Text(score, style = figure, fontSize = 15.sp, color = Dk.ink, textAlign = TextAlign.End, modifier = Modifier.width(40.dp))
         Text(shareText(share), fontSize = 10.sp, color = Dk.ink2, textAlign = TextAlign.End, modifier = Modifier.width(34.dp))
     }
 }
@@ -474,7 +520,7 @@ private fun NightHr(n: Night, band: Pair<Double, Double>?) {
     val from = n.start.minusMinutes(30)
     val to = n.end.plusMinutes(30)
     Canvas(Modifier.fillMaxWidth().height(96.dp).semantics { contentDescription = "Heart rate through the night against your normal band" }) {
-        val axis = 14.dp.toPx()
+        val axis = maxOf(14.dp.toPx(), tm.measure("00", TextStyle(fontSize = 9.sp)).size.height + 2.dp.toPx())
         val h = size.height - axis
         val values = n.hr.map { it.bpm.toDouble() } + listOfNotNull(band?.first, band?.second)
         val lo = values.min() - 4
@@ -482,7 +528,7 @@ private fun NightHr(n: Night, band: Pair<Double, Double>?) {
         fun y(v: Double) = (h - (v - lo) / (hi - lo) * h).toFloat()
         val total = Duration.between(from, to).seconds.toFloat()
         fun x(t: LocalDateTime) = Duration.between(from, t).seconds / total * size.width
-        band?.let { (a, b) -> drawRoundRect(Dk.ink.copy(alpha = 0.10f), Offset(0f, y(b)), Size(size.width, y(a) - y(b)), CornerRadius(4.dp.toPx())) }
+        band?.let { (a, b) -> normalBand(y(b), y(a), 0.10f) }
         for (run in Days.runs(n.hr)) {
             if (run.size < 2) continue
             val p = Path()
@@ -496,9 +542,14 @@ private fun NightHr(n: Night, band: Pair<Double, Double>?) {
 private fun DrawScope.timeLabels(tm: TextMeasurer, from: LocalDateTime, to: LocalDateTime, step: Long = 2, x: (LocalDateTime) -> Float) {
     var t = from.withMinute(0).withSecond(0).withNano(0).plusHours(1)
     if (step == 2L && t.hour % 2 == 0) t = t.plusHours(1)
+    var free = 0f // where the next label can start
     while (t.isBefore(to)) {
         val l = tm.measure(t.format(HHMM), TextStyle(fontSize = 9.sp, color = Dk.ink2))
-        drawText(l, topLeft = Offset((x(t) - l.size.width / 2).coerceIn(0f, size.width - l.size.width), size.height - l.size.height))
+        val at = (x(t) - l.size.width / 2).coerceIn(0f, size.width - l.size.width)
+        if (at >= free) {
+            drawText(l, topLeft = Offset(at, size.height - l.size.height))
+            free = at + l.size.width + 4.dp.toPx()
+        }
         t = t.plusHours(step)
     }
 }
@@ -514,19 +565,35 @@ private fun InputRow(inp: InputView, share: Int?) {
     }
     val desc = "${inp.name} ${inp.text}, ${shareSpoken(share)}" +
         (pts?.let { ", ${signed(it)} points" } ?: ", no normal yet")
+    val bar: @Composable (Modifier) -> Unit = { modifier ->
+        Canvas(modifier.height(14.dp)) { rangeBar(inp.value, inp.low, inp.high, if (pts != null && pts <= -0.5) Dk.amber else Dk.ink) }
+    }
+    if (grownText()) {
+        // As the parts of Sleep: the name, the points and the share in one row, the value and the bar under them.
+        Column(Modifier.fillMaxWidth().padding(vertical = 7.dp).semantics(mergeDescendants = true) { contentDescription = desc }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(inp.name, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = Dk.label, modifier = Modifier.weight(1f))
+                Text(pts?.let { signed(it) } ?: "–", style = figure, fontSize = 15.sp, color = color)
+                Text(shareText(share), fontSize = 10.sp, color = Dk.ink2, textAlign = TextAlign.End, modifier = Modifier.padding(start = 10.dp))
+            }
+            Text(inp.text, fontSize = 11.sp, color = Dk.ink2)
+            bar(Modifier.fillMaxWidth().padding(top = 3.dp))
+        }
+        return
+    }
     Row(Modifier.fillMaxWidth().height(50.dp).semantics(mergeDescendants = true) { contentDescription = desc }, verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.width(92.dp)) {
             Text(inp.name, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = Dk.label)
             Text(inp.text, fontSize = 11.sp, color = Dk.ink2, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
         }
-        Canvas(Modifier.weight(1f).height(14.dp)) { rangeBar(inp.value, inp.low, inp.high, if (pts != null && pts <= -0.5) Dk.amber else Dk.ink) }
+        bar(Modifier.weight(1f))
         Text(pts?.let { signed(it) } ?: "–", style = figure, fontSize = 15.sp, color = color, textAlign = TextAlign.End, modifier = Modifier.width(48.dp))
         Text(shareText(share), fontSize = 10.sp, color = Dk.ink2, textAlign = TextAlign.End, modifier = Modifier.width(34.dp))
     }
 }
 
 /** A horizontal track: the light band is the normal range, the dot is the value. */
-private fun DrawScope.rangeBar(value: Double?, low: Double?, high: Double?, dot: Color) {
+internal fun DrawScope.rangeBar(value: Double?, low: Double?, high: Double?, dot: Color) {
     val th = 6.dp.toPx()
     val cy = size.height / 2
     drawRoundRect(Dk.track, Offset(0f, cy - th / 2), Size(size.width, th), CornerRadius(th / 2))
@@ -537,7 +604,7 @@ private fun DrawScope.rangeBar(value: Double?, low: Double?, high: Double?, dot:
         minOf(low - pad, value) to maxOf(high + pad, value)
     } else (value - 1) to (value + 1)
     fun x(v: Double) = ((v - a) / (b - a)).toFloat().coerceIn(0f, 1f) * size.width
-    if (low != null && high != null) drawRoundRect(Dk.ink.copy(alpha = 0.22f), Offset(x(low), cy - th / 2), Size(x(high) - x(low), th), CornerRadius(th / 2))
+    if (low != null && high != null) drawRoundRect(Dk.range(0.22f), Offset(x(low), cy - th / 2), Size(x(high) - x(low), th), CornerRadius(th / 2))
     val r = 5.dp.toPx()
     val cx = x(value).coerceIn(r, size.width - r)
     drawCircle(Dk.card, r + 2.dp.toPx(), Offset(cx, cy))
@@ -570,16 +637,21 @@ private fun LoadDetail(d: Detail, today: Boolean) {
     Card {
         Kicker("Heart rate zones", Modifier.padding(bottom = 6.dp))
         val most = d.zones.maxOfOrNull { it.minutes }?.takeIf { it > 0 } ?: 1.0
+        // With grown text, the texts set the width of their columns.
+        val grown = grownText()
+        val nameW = if (grown) textWidth(d.zones.map { it.name }, TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold)) + 6.dp else 28.dp
+        val fromW = if (grown) textWidth(d.zones.map { "${it.fromBpm}+" }, TextStyle(fontSize = 10.sp)) + 8.dp else 40.dp
+        val minW = if (grown) textWidth(d.zones.map { "${it.minutes.roundToInt()} min" }, TextStyle(fontSize = 11.sp)) + 8.dp else 56.dp
         for (z in d.zones.reversed()) {
-            Row(Modifier.fillMaxWidth().height(24.dp).semantics(mergeDescendants = true) { contentDescription = "${z.name} from ${z.fromBpm} bpm: ${z.minutes.roundToInt()} minutes" },
+            Row(Modifier.fillMaxWidth().then(if (grown) Modifier.heightIn(min = 24.dp) else Modifier.height(24.dp)).semantics(mergeDescendants = true) { contentDescription = "${z.name} from ${z.fromBpm} bpm: ${z.minutes.roundToInt()} minutes" },
                 verticalAlignment = Alignment.CenterVertically) {
-                Text(z.name, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = z.color, modifier = Modifier.width(28.dp))
-                Text("${z.fromBpm}+", fontSize = 10.sp, color = Dk.ink2, modifier = Modifier.width(40.dp))
+                Text(z.name, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = z.color, modifier = Modifier.width(nameW))
+                Text("${z.fromBpm}+", fontSize = 10.sp, color = Dk.ink2, modifier = Modifier.width(fromW))
                 Canvas(Modifier.weight(1f).height(8.dp)) {
                     drawRoundRect(Dk.track, cornerRadius = CornerRadius(size.height / 2))
                     if (z.minutes >= 0.5) drawRoundRect(z.color, size = Size(maxOf(size.width * (z.minutes / most).toFloat(), size.height), size.height), cornerRadius = CornerRadius(size.height / 2))
                 }
-                Text("${z.minutes.roundToInt()} min", fontSize = 11.sp, color = Dk.ink, textAlign = TextAlign.End, modifier = Modifier.width(56.dp))
+                Text("${z.minutes.roundToInt()} min", fontSize = 11.sp, color = Dk.ink, textAlign = TextAlign.End, modifier = Modifier.width(minW))
             }
         }
     }
@@ -591,7 +663,7 @@ private fun LoadDetail(d: Detail, today: Boolean) {
                     Text("${t.training.start.format(HHMM)}–${t.training.end.format(HHMM)} · ${hm(t.training.durationS)}" +
                         (t.training.hrAvg?.let { " · $it bpm" } ?: ""), fontSize = 12.sp, color = Dk.ink2, modifier = Modifier.padding(top = 2.dp))
                 }
-                Text("+${t.points}", style = figure, fontSize = 22.sp, color = Dk.load)
+                Text("+${t.points}", style = figure, fontSize = 22.sp, color = Dk.load, modifier = Modifier.padding(start = 10.dp))
             }
         }
     }
@@ -618,10 +690,10 @@ private fun LoadCurve(d: Detail) {
         val top = maxOf(100.0, d.loadCurve.maxOf { it.second }.toDouble())
         fun x(t: LocalDateTime) = (Duration.between(start, t).seconds / 86400f).coerceIn(0f, 1f) * size.width
         fun y(v: Double) = (size.height - v / top * size.height).toFloat()
-        if (low != null && high != null) drawRoundRect(Dk.ink.copy(alpha = 0.08f), Offset(0f, y(high)), Size(size.width, y(low) - y(high)), CornerRadius(4.dp.toPx()))
+        if (low != null && high != null) normalBand(y(high), y(low), 0.08f)
         // The limits of the words: an active day from 50, a hard day from 71.
         for (g in listOf(Reading.LOAD_ACTIVE, Reading.LOAD_HARD)) {
-            drawLine(Dk.ink.copy(alpha = 0.22f), Offset(0f, y(g.toDouble())), Offset(size.width, y(g.toDouble())), 1.dp.toPx(),
+            drawLine(Dk.range(0.22f), Offset(0f, y(g.toDouble())), Offset(size.width, y(g.toDouble())), 1.dp.toPx(),
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 4.dp.toPx())))
         }
         val line = Path()
@@ -855,6 +927,13 @@ internal fun longWakes(night: Energy.Night): Int {
 
 @Composable
 private fun FactRow(name: String, text: String) {
+    if (largeText()) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).semantics(mergeDescendants = true) {}) {
+            Text(name, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, color = Dk.ink)
+            Text(text, fontSize = 13.sp, lineHeight = 18.sp, color = Dk.ink2)
+        }
+        return
+    }
     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).semantics(mergeDescendants = true) {}) {
         Text(name, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, color = Dk.ink, modifier = Modifier.weight(0.42f).padding(end = 8.dp))
         Text(text, fontSize = 13.sp, lineHeight = 18.sp, color = Dk.ink2, modifier = Modifier.weight(0.58f))
@@ -924,6 +1003,7 @@ private fun methodText(d: Detail, s: EnergyShown, split: EnergySplit): List<Pair
 @Composable
 private fun StressCard(row: ScoreRow?) {
     val still = row?.stillMin ?: return
+    val grown = grownText()
     val stress = row.stressMin
     val text = when {
         stress == null -> "Learning your calm level"
@@ -931,15 +1011,15 @@ private fun StressCard(row: ScoreRow?) {
         else -> "${Scores.roundHalfUp(stress / still * 100)}% of ${hm((still * 60).toLong())} still"
     }
     Card {
-        Row(Modifier.fillMaxWidth().height(48.dp).semantics(mergeDescendants = true) {
+        Row(Modifier.fillMaxWidth().then(if (grown) Modifier.heightIn(min = 48.dp) else Modifier.height(48.dp)).semantics(mergeDescendants = true) {
             contentDescription = "Stress while still: " + (stress?.let { "${it.roundToInt()} minutes, " } ?: "") + text
         }, verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("STRESS WHILE STILL", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = Dk.label)
-                Text(text, fontSize = 11.sp, color = Dk.ink2, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+                Text(text, fontSize = 11.sp, color = Dk.ink2, maxLines = if (grown) 2 else 1, modifier = Modifier.padding(top = 2.dp))
             }
             Text(stress?.let { "${it.roundToInt()} min" } ?: "–", style = figure, fontSize = 18.sp, color = Dk.ink,
-                textAlign = TextAlign.End, modifier = Modifier.width(80.dp))
+                textAlign = TextAlign.End, modifier = if (grown) Modifier.padding(start = 10.dp) else Modifier.width(80.dp))
         }
         val calmHr = row.calmHr
         val calmRmssd = row.calmRmssd
@@ -970,8 +1050,8 @@ private fun TrendCard(score: Score, d: Detail) = Card {
     val base = score.origin * 100.0
     Canvas(Modifier.fillMaxWidth().height(48.dp).semantics { contentDescription = "${score.label}, last 30 days: $shown days with a score" }) {
         fun y(v: Double) = size.height - (v / 100).toFloat() * size.height
-        if (low != null && high != null) drawRoundRect(Dk.ink.copy(alpha = 0.11f), Offset(0f, y(high)), Size(size.width, y(low) - y(high)), CornerRadius(4.dp.toPx()))
-        if (base > 0) drawLine(Dk.ink.copy(alpha = 0.35f), Offset(0f, y(base)), Offset(size.width, y(base)), 1.dp.toPx())
+        if (low != null && high != null) normalBand(y(high), y(low), 0.11f)
+        if (base > 0) drawLine(Dk.range(0.35f), Offset(0f, y(base)), Offset(size.width, y(base)), 1.dp.toPx())
         val gap = 3.dp.toPx()
         val w = (size.width - gap * (values.size - 1)) / values.size
         val stub = 3.dp.toPx()
@@ -979,7 +1059,7 @@ private fun TrendCard(score: Score, d: Detail) = Card {
             val c = when {
                 v == null -> Dk.empty
                 i == values.lastIndex -> score.color
-                else -> score.color.copy(alpha = 0.33f)
+                else -> Dk.past(score.color, 0.33f)
             }
             val (top, h) = when {
                 v == null -> (if (base > 0) y(base) - stub / 2 else size.height - stub) to stub

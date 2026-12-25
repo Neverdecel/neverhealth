@@ -91,7 +91,6 @@ Open work:
 7. A limit for reads that fail on the same day each time. A read with an error does not move the start
    of the next read (`lastCompleteRead`). Thus each read can go back up to 60 days. Only the errors that
    the SDK hides have a limit (docs/phone-app.md, "Hidden read errors").
-8. Fonts and a light mode for the screens of the phone app.
 
 ## Rules for agents
 

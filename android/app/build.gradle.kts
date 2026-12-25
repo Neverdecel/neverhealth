@@ -50,6 +50,9 @@ android {
             // Optional real data for them: -Psample=/path/to/data/raw (never committed).
             if (project.hasProperty("screenshots")) {
                 it.systemProperty("roborazzi.test.record", "true")
+                // One JVM for each class: a test that changes the palette invalidates the old screens of the other classes, and
+                // ShowcaseTest then never gets idle.
+                it.setForkEvery(1)
                 it.systemProperty("nh.screenshots", project.layout.buildDirectory.dir("screenshots").get().asFile.path)
                 project.findProperty("sample")?.let { dir -> it.systemProperty("nh.sample", dir.toString()) }
                 project.findProperty("sampleNow")?.let { t -> it.systemProperty("nh.sampleNow", t.toString()) }
