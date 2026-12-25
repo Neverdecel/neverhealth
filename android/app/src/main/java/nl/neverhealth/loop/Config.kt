@@ -5,7 +5,7 @@ import com.google.gson.Gson
 import java.time.LocalDate
 import java.util.Base64
 
-/** Physical data for the band's first-time setup and the scores, from Polar's last physical_info. */
+/** Physical data for the band's first-time setup, from Polar's last complete physical_info. The scores use [PolarBase]. */
 data class Ftu(
     val sex: String, // MALE | FEMALE
     val birthDate: String, // YYYY-MM-DD
@@ -33,8 +33,18 @@ data class Config(
     val ftu: Ftu? = null,
     /** The settings of `neverhealth body`. Null in a configuration from before them. */
     val body: List<BodySetting>? = null,
+    /** The values of Polar for the scores, each with its start date. Null in a configuration from before them. */
+    val polar: List<PolarBase>? = null,
 ) {
-    /** The body data of [date]: [ftu] with the settings that apply then. */
+    /** The body data of the scores. An older configuration has only [ftu]: one base for all dates. */
+    fun scoreBody(): BodyData = BodyData(
+        polar ?: listOfNotNull(ftu?.let {
+            PolarBase(Body.OLDEST, it.sex, it.restingHr.toDouble(), it.maxHr.toDouble(), it.vo2Max.toDouble())
+        }),
+        body.orEmpty(),
+    )
+
+    /** The data for the setup of the band on [date]: [ftu] with the settings that apply then. */
     fun ftuOn(date: LocalDate): Ftu? = ftu?.let { Body.on(it, body.orEmpty(), date) }
 
     companion object {

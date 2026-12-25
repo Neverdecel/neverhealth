@@ -83,7 +83,7 @@ object TrainingState {
         // the phone scores of a recovered training of an older day can stay without it (the laptop has it). A later
         // delete is not safe here: begin() writes the next journal to the same file. To correct: rename the journal
         // before the save, and delete that file after the score update.
-        thread { runCatching { ScoreRows.update(SharedLocal.get(ctx), SharedScores.get(ctx), SharedOutbox.get(ctx, cfg), cfg.ftu, rec.start.toLocalDate(), settings = cfg.body.orEmpty()) } }
+        thread { runCatching { ScoreRows.update(SharedLocal.get(ctx), SharedScores.get(ctx), SharedOutbox.get(ctx, cfg), cfg.scoreBody(), rec.start.toLocalDate()) } }
     }
 }
 
@@ -152,7 +152,8 @@ class TrainingService : Service() {
         // A journal of an earlier training that Android stopped: save it first, so the new one starts clean.
         TrainingState.saveJournal(this)
         TrainingState.running.value = true
-        val zones = Zones.of(SharedScores.get(this).all(), cfg.ftuOn(LocalDate.now()), cfg.ftu?.maxHr)
+        val body = cfg.scoreBody()
+        val zones = Zones.of(SharedScores.get(this).all(), body.on(LocalDate.now()), body.highestMax)
         val file = TrainingState.journal(this).apply { parentFile?.mkdirs(); delete() }
         val writer = file.bufferedWriter().also { this.writer = it }
         var lines = 0

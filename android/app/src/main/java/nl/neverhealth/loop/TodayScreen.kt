@@ -120,7 +120,7 @@ object TodayData {
     )
 
     /** Reads the local copy and the score rows; call off the main thread. */
-    fun load(store: LocalStore, scores: ScoreStore, today: LocalDate, vo2max: Double? = null): List<DayView> {
+    fun load(store: LocalStore, scores: ScoreStore, today: LocalDate, body: BodyData): List<DayView> {
         val rows = scores.all()
         val energy = Energy.inputs(store)
         val first = today.minusDays(DAYS - 1L)
@@ -139,7 +139,7 @@ object TodayData {
             // The rest heart rate and raised limit of the score row: the screen does not read the 28 days again.
             val e = runCatching {
                 Energy.day(d, energy, rows[d]?.hrMax, until = if (d == today) today.atTime(23, 59) else null,
-                    restHr = rows[d]?.restDayHr, raisedLimit = rows[d]?.hrRaisedLimit, vo2max = vo2max)
+                    restHr = rows[d]?.restDayHr, raisedLimit = rows[d]?.hrRaisedLimit, vo2max = ScoreRows.vo2max(body.on(d)))
             }.getOrNull()
             DayView(d, rows[d], nightsByDate[d], nightsByDate[d.plusDays(1)], vitals, Days.today(store, d), e)
         }
