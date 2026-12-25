@@ -17,7 +17,7 @@ if [[ "${1:-}" == "--remove" ]]; then
 fi
 
 [[ -x "$BIN" ]] || { echo "Niet gevonden: $BIN — draai eerst 'uv sync' in $ROOT" >&2; exit 1; }
-[[ -f "$ROOT/.secrets/storage.key" ]] || { echo "Geen opslagsleutel in .secrets/storage.key — zie README, 'Encrypted storage in R2'" >&2; exit 1; }
+[[ -f "$ROOT/.secrets/storage.key" ]] || { echo "Geen opslagsleutel in .secrets/storage.key — zie docs/setup.md, 'Encrypted storage in R2'" >&2; exit 1; }
 
 mkdir -p "$UNIT_DIR"
 cat > "$UNIT_DIR/neverhealth-sync.service" <<EOF

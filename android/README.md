@@ -55,11 +55,42 @@ does not make images.
 > **Caution:** Images and sample directories with your own data stay outside the repository. Use a
 > temporary directory. The synthetic person is in `app/src/test/java/nl/neverhealth/loop/Fixtures.kt`.
 
+## Images for the documentation
+
+The README and [../docs/features.md](../docs/features.md) show the images in `docs/images/`. `ShowcaseTest` makes them
+from the real screen code. The data is an invented person (`Demo.kt`). The app code calculates the scores from this
+data, thus the values agree between the screens. The test never uses `-Psample`.
+
+After a change to a screen, a score or `Demo.kt`:
+
+1. Make the images again:
+
+   ```bash
+   cd android
+   ./gradlew :app:testDebugUnitTest -Pscreenshots --tests '*ShowcaseTest*'
+   ```
+
+2. Look at the changed images in `docs/images/`. Make sure that the text of `docs/features.md` still agrees.
+3. Commit the images together with the change.
+
+CI makes the images again and compares them with the committed images. To run the same check:
+
+```bash
+./gradlew :app:testDebugUnitTest -Pscreenshots -Pshowcase=check --tests '*ShowcaseTest*'
+```
+
+The check fails when an image is missing, has a different size, or has a pixel that differs clearly. It permits small
+differences at the edges of letters. When the check fails in CI, the artifact `app-images` of the run holds the new
+images. The check also leaves them in `app/build/showcase/`.
+
+The images are in the repository because a clone, a fork and the README then show them without a service. The job needs
+no write access.
+
 ## Install and configure
 
 1. Pair the laptop with the phone one time, for install through Wi-Fi. See "Install through Wi-Fi".
    If you do not do this, send the APK to yourself at step 3.
-2. Make sure that these items are ready (see [../README.md](../README.md), "Set up your own band"):
+2. Make sure that these items are ready (see [../docs/setup.md](../docs/setup.md)):
    - `.env` has `NEVERHEALTH_S3_*`.
    - `.env` has the phone token `NEVERHEALTH_PHONE_S3_*`.
    - `.secrets/storage.key` exists.

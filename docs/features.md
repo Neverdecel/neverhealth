@@ -1,0 +1,255 @@
+# What the app does
+
+This document shows each feature of the neverhealth phone app (version 0.18.0). For each feature, it tells what you
+see, which question it answers, and what its limits are.
+
+All images show one invented person on one invented day. The screens are the real screens of the app. A test makes the
+images from synthetic data (see [android/README.md](../android/README.md), "Images for the documentation").
+
+> **Not a medical device.** The values are estimates from a wrist sensor. The scores are not validated. Do not use
+> them for a medical decision.
+
+Contents: [Today](#today) · [The day](#the-day) · [Sleep](#sleep) · [Readiness](#readiness) · [Load](#load) ·
+[Energy](#energy) · [Stress while still](#stress-while-still) · [Trends](#trends) · [Training](#training) ·
+[Live ride](#live-ride) · [Loop](#loop) · [On the laptop](#on-the-laptop)
+
+## Today
+
+<img src="images/today.png" width="300" align="right" alt="The Today screen: live values, the last 7 days, three dials, Energy, and the night values">
+
+**The question:** How is my day, on one screen?
+
+**What you see:**
+
+- The heart rate and the skin temperature of this moment, while the app is open.
+- The last 7 days. Tap a day to see it.
+- Three dials: Sleep, Readiness and Load. The thin outer arc is your normal range. A word tells what the value means.
+- The Energy battery of this minute.
+- Five night values, each against your normal range: HRV, resting heart rate, breathing rate, skin temperature and
+  sleep time. A value outside your range is amber.
+
+**Limits:**
+
+- Your normal range needs 14 days of data. Before that, Readiness gives an early score after 3 nights.
+- The live values use more battery of the band while the app is open.
+- The app has only a dark mode.
+
+<br clear="both">
+
+## The day
+
+<img src="images/today-day.png" width="300" align="right" alt="The lower part of the Today screen: steps, active time, and the heart rate of the day with the sleep and a training">
+
+**The question:** What did I do, and what did my heart rate do?
+
+**What you see:** the steps, the active time, and the heart rate from midnight to now. The line under the graph shows
+your sleep and your trainings.
+
+**Limits:**
+
+- The band measures the heart rate each 5 minutes, except during a training. A short peak can be missing.
+- The day totals can be too low after a reset of the band.
+
+<br clear="both">
+
+## Sleep
+
+<img src="images/sleep.png" width="300" align="right" alt="The Sleep screen: the score, the sleep stages, and the five parts of the score">
+
+**The question:** How long and how well did I sleep, and which part cost points?
+
+**What you see:**
+
+- The time asleep, and the sleep stages through the night.
+- The five parts of the score with their weights: duration, continuity, restoration, regularity and settle. Settle is
+  the time until your heart rate became calm.
+- The score of the last 30 days.
+
+**Limits:**
+
+- The band estimates the sleep stages from the wrist. It cannot see the difference between light sleep and a person
+  who is awake and does not move.
+- Only the main sleep counts. A nap has no score.
+
+Method: [scores.md](scores.md#sleep).
+
+<br clear="both">
+
+## Readiness
+
+<img src="images/readiness.png" width="300" align="right" alt="The Readiness screen: the score, the heart rate through the night, and the four inputs against the normal range">
+
+**The question:** Do the body signals of this night differ from my own normal?
+
+**What you see:**
+
+- The score. 50 is your own normal, thus the arc starts at the top of the dial.
+- The heart rate through the night against your normal band.
+- The four inputs with their points: HRV, resting heart rate, skin temperature and breathing rate.
+
+**Limits:**
+
+- The score tells that a signal differs. It does not tell why.
+- You cannot compare your score with the score of another person.
+- With fewer than 14 nights, the score is early and uses only HRV and the resting heart rate.
+
+Method: [scores.md](scores.md#readiness).
+
+<br clear="both">
+
+## Load
+
+<img src="images/load.png" width="300" align="right" alt="The Load screen: the score, the load through the day, the heart rate zones, and the part of a training">
+
+**The question:** How much did this day ask of my body, with and without sport?
+
+**What you see:**
+
+- The Load of the whole day, and how it grew.
+- The time in each heart rate zone.
+- The part of each training.
+- The part that came from a raised heart rate without much movement, for example on a bike.
+
+**Limits:**
+
+- A raised heart rate counts for each cause: sport, stress, heat or illness. The app does not know the cause.
+- The heart rate part needs your maximum heart rate and your VO2max. These come from Polar at the first setup.
+
+Method: [scores.md](scores.md#load).
+
+<br clear="both">
+
+## Energy
+
+<img src="images/energy.png" width="300" align="right" alt="The Energy screen: a battery of 24 percent, and what used it since the wake-up">
+
+**The question:** How full is my battery now, and what used it?
+
+**What you see:**
+
+- A battery. Sleep charges it. The time awake and effort use it.
+- The split of today: the start value, the time awake, movement, a raised heart rate, and what is left. The numbers
+  add up.
+- A comparison with your own earlier days at the same time after the wake-up.
+- Why the battery did not start at 100%.
+- The full calculation. Tap "How the battery is calculated" to open it.
+
+**Limits:**
+
+- The battery is a calculation from a published sleep model. It does not know how you feel.
+- The weight of the effort is provisional. No study gives this value.
+- Without a night from the band, there is no battery for that day.
+
+Method: [scores.md](scores.md#energy).
+
+<br clear="both">
+
+## Stress while still
+
+<img src="images/stress.png" width="300" align="right" alt="The lower part of the Energy screen: the curve with amber marks, why the battery started at its value, and the stress minutes">
+
+**The question:** When was my heart rate high and my HRV low while I sat still?
+
+**What you see:** the minutes in which you were awake and still, with a heart rate above and an HRV below your own calm
+level. Amber marks on the Energy curve show when. The image also shows the card "Why it started at …" of Energy.
+
+**Limits:**
+
+- The value is information only. It changes no score.
+- It shows a state of the body, not a feeling. Coffee, heat or illness can give the same signals.
+- The limits are provisional. The calm level needs approximately 8 hours of still time first.
+
+Method: [scores.md](scores.md#stress-while-still-method-version-6).
+
+<br clear="both">
+
+## Trends
+
+<img src="images/trends.png" width="300" align="right" alt="The Trends screen: Sleep, Readiness, Load, HRV and resting heart rate of a month">
+
+**The question:** What changes over a week, a month or 6 months?
+
+**What you see:** Sleep, Readiness, Load, HRV and the resting heart rate, with the average of the period and your normal
+range. For 6 months, each bar is one week.
+
+**Limits:**
+
+- The trends start with the first data that the app read.
+- The app shows the change. It does not tell the cause.
+
+<br clear="both">
+
+## Training
+
+<img src="images/training.png" width="300" align="right" alt="The Training screen: the heart rate zones, the buttons Ride and Workout, and the last training">
+
+**The question:** Which heart rate belongs to which zone, and how was my last training?
+
+**What you see:**
+
+- Your five heart rate zones.
+- Two buttons: *Ride* measures the speed with the GPS of the phone. *Workout* records only the heart rate.
+- A switch for the place of the band: wrist or upper arm.
+- Your last training.
+
+**Limits:**
+
+- You start a training in the app. There is no automatic detection in the training mode.
+- There are no other sports yet.
+
+<br clear="both">
+
+## Live ride
+
+<img src="images/ride.png" width="300" align="right" alt="The live screen of a bike ride: heart rate 147 in zone 2, and the speed in kilometers per hour">
+
+**The question:** What are my heart rate, zone and speed now?
+
+**What you see:** the heart rate and the speed in large figures, for a phone on the handlebar. Under them are the
+distance, the averages, the skin temperature and the time in each zone. Stop needs two taps, so a bump does not end the
+ride.
+
+**Limits:**
+
+- The app never keeps a GPS position. Thus there is no map of your route.
+- When the heart rate increases fast, the live value can be behind for some time.
+- The ride and the live data need more tests with a band.
+
+<br clear="both">
+
+## Loop
+
+<img src="images/loop.png" width="300" align="right" alt="The Loop screen: the battery of the band, the reads of today, and the way of the data from the band to the bucket">
+
+**The question:** Did the app read the band, and where does my data go?
+
+**What you see:**
+
+- The battery and the firmware version of the band.
+- The reads of today. The app reads the band when it comes near, and every 2 hours. You do not have to start a read.
+- The way of your data: from the band to the phone, and encrypted to your own bucket.
+- What waits for upload, and the storage on the band.
+
+The app shows a button only when it needs you, for example when Bluetooth is off.
+
+**Limits:**
+
+- The app does not update the firmware of the band. Polar Flow does this.
+- Without Polar Flow, the app deletes old files from the band after the upload. This part has no test with a real band
+  yet. See [phone-app.md](phone-app.md), "Clean the band".
+- Polar Flow on the same phone deletes data from the band after it reads it. Then this app does not get everything.
+
+<br clear="both">
+
+## On the laptop
+
+The laptop part has no app screens, thus this section has no images. Its messages are in Dutch.
+
+| Feature | The question that it answers |
+|---|---|
+| Database | What does my full history hold? All data is in one DuckDB file for SQL and Python. |
+| Deviations and notes | Which periods were not normal for me, and what happened then? You explain them afterwards, or not at all. |
+| Scores | Do the phone and the laptop calculate the same? The laptop calculates each score again from the raw data. |
+| Notebooks and local pages | What relations are in my data? You can explore them in your browser, without a server of another party. |
+
+Reference: [laptop.md](laptop.md).

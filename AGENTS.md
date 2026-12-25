@@ -1,8 +1,9 @@
 # neverhealth: agent guide
 
 This file is for AI agents that work in this repository. It holds the mission, the vision, the
-roadmap and the rules. Human setup and use: [README.md](README.md). How to contribute:
-[CONTRIBUTING.md](CONTRIBUTING.md).
+roadmap and the rules. What the app does: [README.md](README.md) and
+[docs/features.md](docs/features.md). Setup: [docs/setup.md](docs/setup.md). Use on the laptop:
+[docs/laptop.md](docs/laptop.md). How to contribute: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 If `private/STATUS.md` exists, read it first. It holds the private status of the maintainer. Git ignores
 it. Never copy its text into a public file.
@@ -205,7 +206,10 @@ Open work:
   [android/README.md](android/README.md), "Screen images"). Read the PNG files to check a change.
   Keep the screen code and the parse code free of Polar SDK classes. The SDK classes do not load in
   the unit tests.
-- Use only synthetic data in the Android tests (`Fixtures.kt`). Images with real data stay outside
+- `docs/images/` shows the present screens. CI compares them. After a change to a screen or a score, make them again
+  and look at them (android/README.md, "Images for the documentation"). Also update `docs/features.md`. Never put an
+  image there by hand, and never an image with real data.
+- Use only synthetic data in the Android tests (`Fixtures.kt`, `Demo.kt`). Images with real data stay outside
   the repository.
 - To debug the phone app, run `uv run neverhealth phone-log`. It shows the state of the phone and the
   app log. Add `--sdk` for the Bluetooth log of the Polar SDK.

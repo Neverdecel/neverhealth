@@ -39,7 +39,7 @@ uv run neverhealth note 2026-10-10 "?"          # looked at it, cause unknown
 ## 3. Data access
 
 - Start from the `daily` view (one row per date, all metrics, plus `note` and `tags`). Table overview:
-  README.md, section "The database". Schemas: `SCHEMAS` in `src/neverhealth/build.py`.
+  docs/laptop.md, section "The database". Schemas: `SCHEMAS` in `src/neverhealth/build.py`.
 - Always open DuckDB read-only: `duckdb.connect("data/neverhealth.duckdb", read_only=True)`;
   DuckDB 2.x: `con.execute(sql).df()` / `.fetchall()`.
 - Helpers: `neverhealth.analysis` (`load_daily`, `with_baseline`, `lagged_spearman`,
