@@ -24,6 +24,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.After
 import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
@@ -78,6 +79,12 @@ class ShowcaseTest {
         BottomBar(tab) {}
     }
 
+    /** The colors are global: the next test starts dark. */
+    @After
+    fun dark() {
+        Dk.now = DarkPalette
+    }
+
     @Test
     fun images() {
         val day = LocalDate.of(2026, 11, 10)
@@ -94,7 +101,7 @@ class ShowcaseTest {
 
         compose.setContent {
             CompositionLocalProvider(LocalStill provides true) {
-                NhTheme(dark = true) {
+                NhTheme {
                     // The room of the status bar.
                     Box(Modifier.fillMaxSize().background(Dk.bg).padding(top = 20.dp)) { screen?.let { (name, content) -> key(name) { content() } } }
                 }
@@ -122,6 +129,9 @@ class ShowcaseTest {
                 }
             },
         )
+        // The light mode: one screen, so that CI also compares its colors.
+        Dk.now = LightPalette
+        shots["today-light"] = shot("today-light") { WithTabs(Tab.TODAY) { TodayScreen(today, onFix = {}) } }
         val images = shots.mapValues { Frame.phone(it.value, shrink = 2) } +
             ("hero" to Frame.row(listOf("today", "sleep", "energy", "trends").map { Frame.phone(shots.getValue(it), shrink = 3) }))
 

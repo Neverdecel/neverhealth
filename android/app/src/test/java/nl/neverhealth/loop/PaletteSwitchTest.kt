@@ -34,7 +34,7 @@ class PaletteSwitchTest {
             seen = Dk.bg
             TodayScreen(TodayState(now, SyncLine("17:41"), null), onFix = {})
         }
-        for (look in listOf(PaperPalette, ClearPalette, DarkPalette)) {
+        for (look in listOf(LightPalette, DarkPalette)) {
             compose.runOnUiThread { Dk.now = look }
             compose.waitForIdle()
             assertEquals(look.bg, seen)

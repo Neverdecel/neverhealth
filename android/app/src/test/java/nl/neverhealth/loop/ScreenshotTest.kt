@@ -36,7 +36,7 @@ class ScreenshotTest {
 
     private fun shot(name: String, content: @Composable () -> Unit) =
         captureRoboImage("$out/$name.png") {
-            androidx.compose.runtime.CompositionLocalProvider(LocalStill provides true) { NhTheme(dark = true) { content() } }
+            androidx.compose.runtime.CompositionLocalProvider(LocalStill provides true) { NhTheme { content() } }
         }
 
     private fun now(default: LocalDateTime) = System.getProperty("nh.sampleNow")?.let(LocalDateTime::parse) ?: default

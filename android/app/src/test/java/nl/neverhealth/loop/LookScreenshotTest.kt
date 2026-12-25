@@ -56,6 +56,9 @@ class LookScreenshotTest {
             footer = "Loop DEMO. The app reads the Loop by itself when the Loop is near, and every 2 hours.\n" +
                 "Uses the Polar BLE SDK, © Polar Electro Oy, under the Polar SDK license.", firmware = BandFirmware("1.2.3", now))
         val ride = demo.live(31 * 60 + 48)
+        val blocked = SyncLine("needs help", blocked = true)
+        val stale = SyncLine("9 Nov 22:10", stale = true)
+        val empty = (6 downTo 0).map { DayView(day.minusDays(it.toLong()), null, null, null, emptyList(), null) }
         return listOf(
             Page("today", 1140, 1900) { WithTabs(Tab.TODAY) { TodayScreen(today, onFix = {}) } },
             Page("sleep", 1000, 1500) { DetailScreen(Score.SLEEP, detail, now) {} },
@@ -73,6 +76,17 @@ class LookScreenshotTest {
             Page("ride-waiting-short", 640, 640) { TrainingLiveScreen(ride.copy(hr = null, zone = 0, kmh = null, band = "Connecting to the Loop again…")) {} },
             Page("ride-no-location-short", 640, 640) { TrainingLiveScreen(ride.copy(kmh = null, gpsAllowed = false)) {} },
             Page("workout-short", 640, 640) { TrainingLiveScreen(ride.copy(sport = Sport.WORKOUT)) {} },
+            // First start, blocked, and faults.
+            Page("today-empty", 740, 900) { WithTabs(Tab.TODAY) { TodayScreen(TodayState(now, SyncLine("syncing", running = true), empty), onFix = {}) } },
+            Page("today-blocked", 740, 900) { WithTabs(Tab.TODAY) { TodayScreen(TodayState(now, blocked, empty), onFix = {}) } },
+            Page("today-stale", 740, 900) { WithTabs(Tab.TODAY) { TodayScreen(today.copy(sync = stale, live = LiveNow(LivePhase.AWAY, null, null, fresh = false)), onFix = {}) } },
+            Page("today-paused", 740, 900) { WithTabs(Tab.TODAY) { TodayScreen(today.copy(live = LiveNow(LivePhase.PAUSED, 74, 31.2, fresh = false)), onFix = {}) } },
+            Page("trends-empty", 740, 900) { WithTabs(Tab.TRENDS) { TrendsScreen(TrendsState(day, emptyMap())) } },
+            Page("training-blocked", 740, 740) { WithTabs(Tab.TRAINING) { TrainingScreen(TrainingStart(Demo.ZONES, blocked, null), onStart = {}, onFix = {}) } },
+            Page("training-saving", 740, 740) { WithTabs(Tab.TRAINING) { TrainingScreen(TrainingStart(Demo.ZONES, sync, null, saving = true, placement = Placement.UPPER_ARM), onStart = {}, onFix = {}) } },
+            Page("loop-blocked", 1000, 1900) { WithTabs(Tab.LOOP) { LoopScreen(loop.copy(sync = blocked, battery = 8, syncsToday = reads.map { it.copy(ok = false) },
+                storage = 400_000L to 15_000_000L, flowInstalled = true)) {} } },
+            Page("loop-stale", 740, 1400) { WithTabs(Tab.LOOP) { LoopScreen(loop.copy(sync = stale, pending = 12, cleanup = BandCleanup.notice(CleanupState.Data(stopped = "test")))) {} } },
         ) + setup()
     }
 
@@ -93,7 +107,7 @@ class LookScreenshotTest {
         Dk.now = look
         captureRoboImage("$out/$name.png") {
             CompositionLocalProvider(LocalStill provides true) {
-                NhTheme(dark = look.dark) { Box(Modifier.fillMaxSize().background(Dk.bg).padding(top = 8.dp)) { content() } }
+                NhTheme { Box(Modifier.fillMaxSize().background(Dk.bg).padding(top = 8.dp)) { content() } }
             }
         }
     }
@@ -108,11 +122,9 @@ class LookScreenshotTest {
         }
     }
 
-    /** The two light proposals at normal text. */
     @Test
     fun light() {
-        for (p in pages()) for ((name, look) in listOf("paper" to PaperPalette, "clear" to ClearPalette))
-            shot("${p.name}-$name", p.height, look = look, content = p.content)
+        for (p in pages()) shot("${p.name}-light", p.height, look = LightPalette, content = p.content)
     }
 
     /** The colors are global: the next test starts dark. */

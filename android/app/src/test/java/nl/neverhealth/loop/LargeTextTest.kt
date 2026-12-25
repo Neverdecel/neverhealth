@@ -64,7 +64,7 @@ class LargeTextTest {
         compose.activityRule.scenario.recreate()
         compose.activity.runOnUiThread {
             compose.activity.setContent {
-                CompositionLocalProvider(LocalStill provides true) { NhTheme(dark = true) { Box(Modifier.fillMaxSize().background(Dk.bg)) { content() } } }
+                CompositionLocalProvider(LocalStill provides true) { NhTheme { Box(Modifier.fillMaxSize().background(Dk.bg)) { content() } } }
             }
         }
         compose.waitForIdle()
