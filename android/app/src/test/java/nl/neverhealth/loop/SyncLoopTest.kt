@@ -32,6 +32,7 @@ import androidx.work.impl.model.WorkSpec
 import androidx.work.workDataOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -44,7 +45,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
-import org.robolectric.annotation.Config
+import org.robolectric.annotation.Config as Robo
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -79,16 +80,19 @@ private object NoTrace : Tracer {
 }
 
 /**
- * The real WorkManager with a phone on the charger at 4%. Android 17 starts a job with the constraint "battery not
+ * The real WorkManager with a phone on the charger with a low battery (invented values). Android 17 starts a job with the constraint "battery not
  * low" when the phone started on the charger (BatteryService), and WorkManager wants more than 15%. The test takes
  * the place of Android: it starts each job that waits, and it gives the intents to the foreground service.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = Application::class)
+@Robo(sdk = [35], application = Application::class)
 class SyncLoopTest {
     private val app = RuntimeEnvironment.getApplication()
     private lateinit var wm: WorkManagerImpl
     private lateinit var foreground: ServiceController<SystemForegroundService>
+    private var foregroundStarts = 0
+    /** False: also the jobs that read are the real [SyncWorker]. Without a configuration, it ends with a failure. */
+    private var fakeReads = true
 
     @Before
     fun start() {
@@ -104,7 +108,7 @@ class SyncLoopTest {
         // The job that reads is a fake; each other job is the real SyncWorker.
         val factory = object : WorkerFactory() {
             override fun createWorker(ctx: Context, name: String, params: WorkerParameters): ListenableWorker? =
-                if (name == SyncWorker::class.java.name && params.inputData.getBoolean("reads", false)) FakeRead(ctx, params) else null
+                if (fakeReads && name == SyncWorker::class.java.name && params.inputData.getBoolean("reads", false)) FakeRead(ctx, params) else null
         }
         WorkManager.initialize(app, Configuration.Builder().setWorkerFactory(factory).setTracer(NoTrace).build())
         wm = WorkManagerImpl.getInstance(app)
@@ -133,7 +137,16 @@ class SyncLoopTest {
             .putExtra(BatteryManager.EXTRA_PLUGGED, BatteryManager.BATTERY_PLUGGED_AC))
     }
 
-    /** Android for [ms]: starts [id], and the jobs with [names], each time that they wait. */
+    /** [android] until [done]: the first start of WorkManager in a test run is slow. */
+    private fun androidUntil(vararg names: String, done: () -> Boolean) {
+        val end = System.nanoTime() + 20_000_000_000
+        while (!done() && System.nanoTime() < end) android(null, *names, ms = 20)
+        assertTrue("not in 20 s: ${names.map { it to states(it) }}", done())
+    }
+
+    private fun ended(name: String) = states(name).let { it.isNotEmpty() && it.all(WorkInfo.State::isFinished) }
+
+    /** Android for [ms]: starts [id], and the jobs with [names], each time that they wait and their time is there. */
     private fun android(id: UUID?, vararg names: String, ms: Long = 2_000) {
         val end = System.nanoTime() + ms * 1_000_000
         while (System.nanoTime() < end) {
@@ -141,13 +154,16 @@ class SyncLoopTest {
             val ids = listOfNotNull(id?.toString()) + names.flatMap { n -> wm.getWorkInfosForUniqueWork(n).get().map { it.id.toString() } }
             for (i in ids) {
                 val spec = db.submit<WorkSpec?> { wm.workDatabase.workSpecDao().getWorkSpec(i) }.get() ?: continue
-                if (spec.state == WorkInfo.State.ENQUEUED && !wm.processor.isEnqueued(i)) {
+                if (spec.state == WorkInfo.State.ENQUEUED && spec.calculateNextRunTime() <= System.currentTimeMillis() && !wm.processor.isEnqueued(i)) {
                     db.submit { wm.processor.startWork(StartStopToken(WorkGenerationalId(i, spec.generation))) }.get()
                 }
             }
             while (true) {
                 val intent = shadowOf(app).nextStartedService ?: break
-                if (intent.component?.className == SystemForegroundService::class.java.name) foreground.get().onStartCommand(intent, 0, 1)
+                if (intent.component?.className == SystemForegroundService::class.java.name) {
+                    if (intent.action == "ACTION_START_FOREGROUND") foregroundStarts++
+                    foreground.get().onStartCommand(intent, 0, 1)
+                }
             }
             Thread.sleep(5)
         }
@@ -166,7 +182,7 @@ class SyncLoopTest {
     /** The fault of the versions before this rule: a read with the constraint, in the foreground. */
     @Test
     fun aForegroundReadWithTheBatteryConstraintLoops() {
-        battery(4)
+        battery(LOW)
         val job = old()
         wm.enqueue(job).result.get()
         waitedFor(10, job.id)
@@ -175,10 +191,10 @@ class SyncLoopTest {
         assertEquals(WorkInfo.STOP_REASON_CONSTRAINT_BATTERY_NOT_LOW, FakeRead.reason)
     }
 
-    /** Why the stops of other days made no loop: a job that did not wait for hours gets its wait after a stop. */
+    /** The third condition of the loop: a job that ran less than some hours ago gets its wait after a stop. */
     @Test
     fun aRecentJobWaitsAfterTheStop() {
-        battery(4)
+        battery(LOW)
         val job = old()
         wm.enqueue(job).result.get()
         android(job.id)
@@ -187,7 +203,7 @@ class SyncLoopTest {
 
     @Test
     fun above15PercentTheSameReadDoesNotStop() {
-        battery(16)
+        battery(ENOUGH)
         val job = old()
         wm.enqueue(job).result.get()
         waitedFor(10, job.id)
@@ -198,7 +214,7 @@ class SyncLoopTest {
 
     @Test
     fun thePeriodicJobStartsOneReadThatKeepsRunning() {
-        battery(4)
+        battery(LOW)
         SyncWorker.schedule(app)
         waitedFor(10, wm.getWorkInfosForUniqueWork("periodic").get().single().id)
         android(null, "periodic", "periodic-read")
@@ -208,7 +224,7 @@ class SyncLoopTest {
 
     @Test
     fun theNightJobStartsOneReadThatKeepsRunning() {
-        battery(4)
+        battery(LOW)
         wm.enqueueUniqueWork("night", ExistingWorkPolicy.REPLACE, SyncWorker.night()).result.get()
         waitedFor(10, wm.getWorkInfosForUniqueWork("night").get().single().id)
         android(null, "night", "night-read")
@@ -219,7 +235,7 @@ class SyncLoopTest {
     /** The jobs of version 0.16.0 stay in the database after a kill or an update, also when they were running. */
     @Test
     fun aStoredLoopOfAnOlderVersionEndsAfterARestart() {
-        battery(4)
+        battery(LOW)
         val constraint = Constraints.Builder().setRequiresBatteryNotLow(true).build()
         val periodic = PeriodicWorkRequestBuilder<SyncWorker>(2, TimeUnit.HOURS).setConstraints(constraint).build()
         val night = OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(constraint).setInputData(workDataOf("mode" to "night")).build()
@@ -256,33 +272,165 @@ class SyncLoopTest {
         assertEquals(listOf("at a.Lock.take(Lock.java:7)", "- waiting to lock <0x1> (a a.Lock) held by thread 9"), Diagnostics.mainThread(trace.lineSequence()))
     }
 
+    private fun jobs(name: String) = wm.getWorkInfosForUniqueWork(name).get()
+    private fun states(name: String) = jobs(name).map { it.state }
+    private fun full(kind: String) = repeat(JobGuard.MAX_STARTS) { assertTrue(JobGuard.start(app, kind)) }
+
+    private fun startRead(kind: String) =
+        wm.enqueueUniqueWork("$kind-read", ExistingWorkPolicy.REPLACE, SyncWorker.read(kind)).result.get()
+
     @Test
     fun aRefusedStartComesBackAfterTheWindow() {
-        // No battery problem here: something unknown starts the same read again and again.
-        repeat(JobGuard.MAX_STARTS) { assertTrue(JobGuard.start(app, "now")) }
-        SyncWorker.runNow(app)
-        android(null, "now", ms = 1_000)
-        assertEquals(listOf(WorkInfo.State.SUCCEEDED), wm.getWorkInfosForUniqueWork("now").get().map { it.state })
-        val later = wm.getWorkInfosForUniqueWork("now-later").get().single()
+        fakeReads = false
+        full("periodic") // something unknown stopped this kind again and again
+        startRead("periodic")
+        androidUntil("periodic-read", "periodic-later") { ended("periodic-read") }
+        assertEquals(listOf(WorkInfo.State.SUCCEEDED), states("periodic-read"))
+        val later = jobs("periodic-later").single()
         assertEquals(WorkInfo.State.ENQUEUED, later.state)
         assertEquals(JobGuard.WINDOW_MIN * 60_000, later.initialDelayMillis)
         // It read nothing, thus it makes no day final.
         assertEquals(null, Status(app).lastCompleteRead)
         assertEquals(null, Status(app).lastAttempt)
         // An other kind of job does not wait for it.
-        assertTrue(JobGuard.start(app, "forced"))
+        assertTrue(JobGuard.start(app, "night"))
+
+        // The later job is refused too: it plans the next one, and does not lose the read.
+        waitedFor(1, later.id)
+        androidUntil("periodic-later") { wm.getWorkInfoById(later.id).get()!!.state.isFinished }
+        assertEquals(WorkInfo.State.SUCCEEDED, wm.getWorkInfoById(later.id).get()!!.state)
+        val next = jobs("periodic-later").single { it.id != later.id }
+        assertEquals(WorkInfo.State.ENQUEUED, next.state)
+
+        // After the window, the later job itself reads the band.
+        JobGuard.ended(app, "periodic")
+        fakeReads = true
+        waitedFor(1, next.id)
+        androidUntil("periodic-later", "periodic-read") { FakeRead.starts.get() > 0 }
+        assertEquals(1, FakeRead.starts.get())
+        assertEquals(WorkInfo.State.RUNNING, wm.getWorkInfoById(next.id).get()!!.state)
+    }
+
+    @Test
+    fun aSecondPeriodicJobDoesNotStopTheReadThatRuns() {
+        repeat(2) {
+            wm.enqueueUniqueWork("night", ExistingWorkPolicy.REPLACE, SyncWorker.night()).result.get()
+            waitedFor(1, jobs("night").single().id)
+            androidUntil("night", "night-read") { ended("night") && FakeRead.starts.get() > 0 }
+            android(null, "night", "night-read", ms = 300) // a read that REPLACE starts
+            assertEquals(listOf(WorkInfo.State.SUCCEEDED), states("night"))
+        }
+        assertEquals(1, FakeRead.starts.get())
+        assertEquals(listOf(WorkInfo.State.RUNNING), states("night-read"))
+    }
+
+    @Test
+    fun sixNormalStartsAreNotRefused() {
+        fakeReads = false
+        repeat(JobGuard.MAX_STARTS + 1) {
+            startRead("periodic")
+            androidUntil("periodic-read") { ended("periodic-read") }
+            assertEquals(listOf(WorkInfo.State.FAILED), states("periodic-read")) // no configuration: a normal end
+        }
+        assertEquals(emptyList<WorkInfo>(), jobs("periodic-later"))
+    }
+
+    @Test
+    fun aStartByTheUserIsNeverRefused() {
+        full("now")
+        full("forced")
+        for ((replace, kind) in listOf(false to "now", true to "forced")) {
+            SyncWorker.runNow(app, replace)
+            androidUntil("now") { ended("now") }
+            assertEquals(listOf(WorkInfo.State.FAILED), states("now")) // it ran; there is no configuration
+            assertEquals(emptyList<WorkInfo>(), jobs("$kind-later"))
+        }
+    }
+
+    /** WorkManager can also repeat a stopped "now" job without the user. */
+    @Test
+    fun aRepeatedStartOfTheSameNowJobHasTheLimit() {
+        full("now")
+        val job = OneTimeWorkRequestBuilder<SyncWorker>().setInputData(workDataOf("mode" to "now")).setInitialRunAttemptCount(5).build()
+        wm.enqueueUniqueWork("repeated", ExistingWorkPolicy.KEEP, job).result.get()
+        waitedFor(10, job.id)
+        androidUntil("repeated") { ended("repeated") }
+        assertEquals(listOf(WorkInfo.State.SUCCEEDED), states("repeated"))
+        assertEquals(listOf(WorkInfo.State.ENQUEUED), states("now-later"))
+    }
+
+    /** Version 0.16.0 planned a retry after a failed read. After the update, it waits, and then one read starts. */
+    @Test
+    fun aStoredRetryOfAnOlderVersionStartsOneRead() {
+        battery(LOW)
+        val job = PeriodicWorkRequestBuilder<SyncWorker>(2, TimeUnit.HOURS)
+            .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build())
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 5, TimeUnit.MINUTES).setInitialRunAttemptCount(1).build()
+        wm.enqueueUniquePeriodicWork("periodic", ExistingPeriodicWorkPolicy.KEEP, job).result.get()
+        end()
+        process()
+        SyncWorker.schedule(app) // App.onCreate
+        android(null, "periodic", "periodic-read", ms = 500)
+        assertEquals(0, FakeRead.starts.get())
+        waitedFor(1, job.id)
+        androidUntil("periodic", "periodic-read") { FakeRead.starts.get() > 0 }
+        android(null, "periodic", "periodic-read", ms = 500)
+        assertEquals(1, FakeRead.starts.get())
+        assertEquals(listOf(WorkInfo.State.RUNNING), states("periodic-read"))
+        assertEquals(listOf(WorkInfo.State.ENQUEUED), states("periodic"))
+    }
+
+    /** An upload has a constraint (network), thus it must not run in the foreground. */
+    @Test
+    fun anUploadDoesNotRunInTheForeground() {
+        app.getSharedPreferences("neverhealth", Context.MODE_PRIVATE).edit().putString("config", """{"endpoint":"https://example.invalid",
+            "bucket":"b","accessKeyId":"a","secretAccessKey":"s","publicKey":"${"A".repeat(43)}=","deviceId":"00000000"}""").commit()
+        SyncWorker.sendLogs(app)
+        androidUntil("upload") { ended("upload") }
+        assertEquals(0, foregroundStarts)
+        // The same way with a read: this test sees a job in the foreground.
+        SyncWorker.runNow(app)
+        androidUntil("now") { ended("now") }
+        assertEquals(1, foregroundStarts)
+    }
+
+    @Test
+    fun onlyStartsWithoutANormalEndCount() = runBlocking {
+        suspend fun run(stopped: Boolean = false, always: Boolean = false, work: suspend () -> String = { "ran" }) =
+            JobGuard.limited(app, "x", always, { stopped }, { "refused" }, work)
+        repeat(20) { assertEquals("ran", run()) }
+        // A stop during an upload that blocks: the work still returns, but it is no normal end.
+        repeat(JobGuard.MAX_STARTS) { assertEquals("ran", run(stopped = true)) }
+        assertEquals("refused", run())
+        assertEquals("ran", run(stopped = true, always = true))
+        assertEquals("refused", run())
+        JobGuard.ended(app, "x")
+        // The work never returns: a stop, or the end of the process.
+        repeat(JobGuard.MAX_STARTS) { runCatching { run { throw CancellationException() } } }
+        assertEquals("refused", run())
     }
 
     @Test
     fun theGuardLimitsTheStartsInTheWindow() {
         val t = 1_000_000_000L
         val minute = 60_000L
-        for (i in 0 until JobGuard.MAX_STARTS) assertTrue(JobGuard.start(app, "x", t + i))
-        assertFalse(JobGuard.start(app, "x", t + 10))
-        assertFalse(JobGuard.start(app, "x", t + JobGuard.WINDOW_MIN * minute - 1))
+        fun start(now: Long) = JobGuard.start(app, "x", now = now)
+        for (i in 0 until JobGuard.MAX_STARTS) assertTrue(start(t + i))
+        assertFalse(start(t + 10))
+        assertFalse(start(t + JobGuard.WINDOW_MIN * minute - 1))
         // The refused starts did not count, thus the later job runs.
-        assertTrue(JobGuard.start(app, "x", t + JobGuard.WINDOW_MIN * minute + 10))
+        assertTrue(start(t + JobGuard.WINDOW_MIN * minute + 10))
         // The clock went back: the old times do not block.
-        assertTrue(JobGuard.start(app, "x", t - 1_000 * minute))
+        assertTrue(start(t - 1_000 * minute))
+    }
+
+    @Test
+    fun theStateListsTheLaterJobs() {
+        for (kind in listOf("periodic", "night", "now", "forced", "upload")) assertTrue(kind, "$kind-later" in Diagnostics.JOBS)
+    }
+
+    private companion object {
+        const val LOW = 10
+        const val ENOUGH = 50
     }
 }

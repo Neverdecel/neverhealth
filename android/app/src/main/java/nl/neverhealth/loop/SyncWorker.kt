@@ -146,7 +146,7 @@ class Status(ctx: Context) {
         get() = prefs.getString("live_test_build", null)
         set(v) = prefs.edit().putString("live_test_build", v).apply()
 
-    fun log(line: String) = Logs.app(line)
+    fun log(line: String, key: String = line) = Logs.app(line, key)
 
     fun tail(n: Int = 30): List<String> = Logs.day.tail(Logs.APP, n)
 }
@@ -167,7 +167,6 @@ private fun instant(text: String?): Instant? = text?.let { runCatching { Instant
 class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         val ctx = applicationContext
-        val status = Status(ctx)
         // The periodic job has no input data.
         val mode = inputData.getString(MODE) ?: MODE_PERIODIC
         // A job with a constraint only starts the job that reads: see [read].
@@ -175,11 +174,23 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             enqueueRead(ctx, mode)
             return Result.success()
         }
-        if (!JobGuard.start(ctx, mode)) {
-            status.log("Taak $mode startte ${JobGuard.MAX_STARTS} keer in ${JobGuard.WINDOW_MIN} minuten: opnieuw over ${JobGuard.WINDOW_MIN} minuten")
-            enqueueLater(ctx, mode, LATER in tags)
-            return Result.success()
-        }
+        return JobGuard.limited(
+            ctx, mode,
+            // A new job of the user, of a return of the band or of the end of a training always reads. Only the starts
+            // that WorkManager repeats by itself, for the same job, have the limit.
+            always = (mode == MODE_NOW || mode == MODE_FORCED) && runAttemptCount == 0,
+            stopped = { isStopped },
+            refused = {
+                Status(ctx).log("Taak $mode stopte ${JobGuard.MAX_STARTS} keer in ${JobGuard.WINDOW_MIN} minuten: opnieuw over ${JobGuard.WINDOW_MIN} minuten")
+                enqueueLater(ctx, mode, LATER in tags)
+                Result.success()
+            },
+            work = { work(ctx, mode) },
+        )
+    }
+
+    private suspend fun work(ctx: Context, mode: String): Result {
+        val status = Status(ctx)
         val cfg = Config.load(ctx) ?: return Result.failure().also { status.log("Geen configuratie") }
         val setup = Setup(ctx)
         val uploadOnly = mode == MODE_UPLOAD
@@ -249,7 +260,8 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                     // Android stopped this job (a constraint, a replaced job): no failure of the band. The read lock
                     // goes free in the finally, and the next job reads the open days again.
                     if (e is CancellationException && !currentCoroutineContext().isActive) {
-                        status.log("Uitlezen gestopt: Android beëindigde de taak ($mode, code $stopReason, ${PhonePower.of(ctx)})")
+                        // The battery and the minutes change: without them in the key, each line would be a new text.
+                        status.log("Uitlezen gestopt: Android beëindigde de taak ($mode, code $stopReason, ${PhonePower.of(ctx)})", key = "gestopt $mode $stopReason")
                         throw e
                     }
                     failure = e.message ?: e.javaClass.simpleName

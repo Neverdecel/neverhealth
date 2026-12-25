@@ -8,30 +8,45 @@ import android.os.SystemClock
 import java.time.Duration
 
 /**
- * The safety limit on the starts of a job. WorkManager starts a stopped job again at once, without a wait. Thus
+ * The safety limit on the starts of a job. WorkManager can start a stopped job again at once, without a wait. Thus
  * a cause that stops each start makes a loop (docs/phone-app.md, "A job that Android stops again and again").
- * Each kind of job has its own count, thus a loop of one kind does not hold the other kinds.
+ * Only the starts without a normal end count: a stop by Android, or the end of the process. Each kind of job has
+ * its own count, thus a loop of one kind does not hold the other kinds.
  */
 object JobGuard {
     const val MAX_STARTS = 5
     const val WINDOW_MIN = 10L
     private val WINDOW_MS = Duration.ofMinutes(WINDOW_MIN).toMillis()
 
-    /** The starts to keep, with [now], or null: too many starts in the window. A refused start does not count. */
-    fun starts(before: List<Long>, now: Long): List<Long>? {
-        val recent = before.filter { it in (now - WINDOW_MS + 1)..now } // a time after now: the clock changed
-        return if (recent.size >= MAX_STARTS) null else recent + now
+    /**
+     * Runs [work], or [refused] after too many starts without a normal end. [always]: a start by the user, never
+     * refused. [stopped]: Android stopped the job. Work that blocks can still return after a stop: that is not a
+     * normal end.
+     */
+    suspend fun <T> limited(
+        ctx: Context, kind: String, always: Boolean, stopped: () -> Boolean, refused: suspend () -> T, work: suspend () -> T,
+    ): T {
+        if (!start(ctx, kind, always)) return refused()
+        return work().also { if (!stopped()) ended(ctx, kind) }
     }
 
     /** Counts a start of [kind]. False: this start must wait. The count is on the disk: a new process keeps it. */
     @Synchronized
-    fun start(ctx: Context, kind: String, now: Long = System.currentTimeMillis()): Boolean {
-        val prefs = ctx.getSharedPreferences("job_starts", Context.MODE_PRIVATE)
-        val before = prefs.getString(kind, null).orEmpty().split(",").mapNotNull(String::toLongOrNull)
-        val kept = starts(before, now) ?: return false
-        prefs.edit().putString(kind, kept.joinToString(",")).commit()
+    fun start(ctx: Context, kind: String, always: Boolean = false, now: Long = System.currentTimeMillis()): Boolean {
+        val before = prefs(ctx).getString(kind, null).orEmpty().split(",").mapNotNull(String::toLongOrNull)
+        val recent = before.filter { it in (now - WINDOW_MS + 1)..now } // a time after now: the clock changed
+        if (recent.size >= MAX_STARTS && !always) return false // a refused start does not count
+        prefs(ctx).edit().putString(kind, (recent + now).takeLast(MAX_STARTS).joinToString(",")).commit()
         return true
     }
+
+    /** A normal end of [kind]: the count starts again. */
+    @Synchronized
+    fun ended(ctx: Context, kind: String) {
+        prefs(ctx).edit().remove(kind).commit()
+    }
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("job_starts", Context.MODE_PRIVATE)
 }
 
 /** The battery of the phone and the time since its start, for the app log and the state. */

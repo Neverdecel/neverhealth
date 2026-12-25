@@ -20,6 +20,9 @@ import java.time.ZoneId
  */
 object Diagnostics {
     private const val SOURCE = "neverhealth-app"
+    /** The unique jobs of [SyncWorker]. A "-later" job is a start that [JobGuard] moved. */
+    internal val JOBS = listOf("periodic", "periodic-read", "night", "night-read", "now", "upload") +
+        listOf("periodic", "night", "now", "forced", "upload").map { "$it-later" }
     private val STREAMS = listOf(Logs.APP to "_phone_log", Logs.SDK to "_phone_sdklog")
 
     fun record(ctx: Context, outbox: Outbox, cfg: Config) {
@@ -124,7 +127,7 @@ object Diagnostics {
                     dir.name to obj("count" to keys.size, "first" to keys.firstOrNull(), "last" to keys.lastOrNull())
                 }
             },
-            "work" to listOf("periodic", "periodic-read", "night", "night-read", "now", "upload").associateWith { name ->
+            "work" to JOBS.associateWith { name ->
                 runCatching {
                     WorkManager.getInstance(ctx).getWorkInfosForUniqueWork(name).get().map {
                         obj(

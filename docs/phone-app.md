@@ -579,7 +579,7 @@ time:
    counts this time from the end of the last run, not from the stop (`WorkSpec.calculateNextRunTime`). After more
    than 5 hours without a run, there is no wait.
 
-A phone that is empty at night can give the three conditions in the morning, on the charger. The
+A phone that was off for hours with an empty battery can give the three conditions when it starts on a charger. The
 database of WorkManager holds the job, thus a restart of the app does not end the loop. `SyncLoopTest.kt` makes the
 loop with the real WorkManager.
 
@@ -589,14 +589,19 @@ The rules since then (`SyncWorker.kt`, `JobGuard.kt`):
   constraint (`periodic-read`, `night-read`), and that job reads in the foreground. Never give a job that calls
   `setForeground` a constraint. An upload has a constraint (network), thus it does not run in the foreground.
 - A stored job of an older version does the same after the update. Its loop ends at its first start.
-- Safety limit for a cause that we do not know: each kind of job starts a maximum of 5 times in 10 minutes. The next
-  start does nothing, and plans the same job 10 minutes later (`<kind>-later`). It makes no day final, thus no read
-  is lost. The count is on the disk, thus a restart of the app keeps it.
+- Safety limit for a cause that we do not know: after 5 starts without a normal end in 10 minutes, the next start of
+  that kind of job does nothing. It plans the same job 10 minutes later (`<kind>-later`). It makes no day final, thus
+  no read is lost. The count is on the disk, thus a restart of the app keeps it.
+  - A stop by Android and the end of the process are not normal ends. A result of the job is a normal end, also a
+    failure or a retry, and it clears the count. A result that comes after a stop does not clear it.
+  - A new job from the user, the return of the band or the end of a training (`now`, `forced`) always reads. WorkManager
+    can repeat such a job by itself after a stop, and only these repeats have the limit.
 - The line `Uitlezen gestopt` shows the kind of job, the stop code of Android, the battery of the phone, the charger,
   and the minutes since the phone started. Code 5 is "battery not low". The state holds the same battery data
   (`phone`).
 - The app log writes a repeated line 5 times. After that, it writes only number 10, 100, 1000 and so on, with the
-  count. A line without a repeat in 10 minutes starts again.
+  count. A line without a repeat in 10 minutes starts again. The numbers in `Uitlezen gestopt` do not make it a new
+  line. The log never hides a line that the Loop screen uses (`Sync vanaf`, `Uitlezen mislukt`).
 - For a frozen app (ANR), the state holds the stack of the main thread (`exits`, `main_thread`). It has only names
   from the code.
 
