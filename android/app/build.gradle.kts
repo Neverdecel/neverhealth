@@ -53,8 +53,14 @@ android {
                 it.systemProperty("nh.screenshots", project.layout.buildDirectory.dir("screenshots").get().asFile.path)
                 project.findProperty("sample")?.let { dir -> it.systemProperty("nh.sample", dir.toString()) }
                 project.findProperty("sampleNow")?.let { t -> it.systemProperty("nh.sampleNow", t.toString()) }
+                // The images of the documentation (ShowcaseTest): write docs/images/, or compare with it (-Pshowcase=check).
+                it.systemProperty("nh.showcase.docs", rootProject.file("../docs/images").path)
+                it.systemProperty("nh.showcase.made", project.layout.buildDirectory.dir("showcase").get().asFile.path)
+                if (project.findProperty("showcase") == "check") it.systemProperty("nh.showcase.check", "true")
+                // Gradle does not know these images. Without this line, it skips the test when only an image is missing.
+                it.outputs.upToDateWhen { false }
             } else {
-                it.exclude("**/*ScreenshotTest*")
+                it.exclude("**/*ScreenshotTest*", "**/*ShowcaseTest*")
             }
             // The parity check of the scores with the laptop, only on request: -Pparity=DIR (see ScoreParityTest).
             val parity = project.findProperty("parity")
