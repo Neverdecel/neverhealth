@@ -267,3 +267,13 @@ class Demo(private val store: LocalStore, private val day: LocalDate, private va
 
     fun time(t: LocalDateTime): String = String.format(Locale.UK, "%02d:%02d", t.hour, t.minute)
 }
+
+/** The wizard at [step], in the state of that step with the most text. */
+internal fun wizard(step: Step) = WizardState(
+    deviceId = "DEMO", steps = Step.entries.filter { it != Step.DONE }, current = step, flowInstalled = true,
+    btPermission = false, notifyPermission = true, btOn = true, permissionsAsked = true,
+    find = FindView(null, busy = false, progress = null, failure = "the Loop did not answer within a minute", gaveUp = true),
+    probeSummary = "battery 64% · Loop clock 17:41 · 11.9 of 15.0 MB free", ftu = Demo.FTU, ftuBusy = false,
+    ftuFailure = "the connection to the Loop dropped", associated = false, associationMessage = "Not allowed.",
+    reading = true, readProgress = "9 Nov · heart rate", readFailure = null,
+)

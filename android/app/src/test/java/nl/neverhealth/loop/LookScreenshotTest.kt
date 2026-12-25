@@ -68,7 +68,17 @@ class LookScreenshotTest {
             Page("ride-waiting", 740, 740) { TrainingLiveScreen(ride.copy(hr = null, zone = 0, kmh = null, band = "Connecting to the Loop again…")) {} },
             Page("workout", 740, 740) { TrainingLiveScreen(ride.copy(sport = Sport.WORKOUT)) {} },
             Page("loop", 740, 1400) { WithTabs(Tab.LOOP) { LoopScreen(loop) {} } },
-        )
+            // The smallest height of a phone.
+            Page("ride-short", 640, 640) { TrainingLiveScreen(ride) {} },
+            Page("ride-waiting-short", 640, 640) { TrainingLiveScreen(ride.copy(hr = null, zone = 0, kmh = null, band = "Connecting to the Loop again…")) {} },
+            Page("ride-no-location-short", 640, 640) { TrainingLiveScreen(ride.copy(kmh = null, gpsAllowed = false)) {} },
+            Page("workout-short", 640, 640) { TrainingLiveScreen(ride.copy(sport = Sport.WORKOUT)) {} },
+        ) + setup()
+    }
+
+    /** The steps of the wizard, each in its state with the most text. */
+    private fun setup(): List<Page> = Step.entries.filter { it != Step.DONE }.map { step ->
+        Page("setup-${step.name.lowercase().replace('_', '-')}", 1000, 2000) { SetupScreen(wizard(step), WizardActions()) }
     }
 
     @Composable
