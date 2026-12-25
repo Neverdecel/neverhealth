@@ -57,7 +57,8 @@ uv run python -I .claude/skills/phone-test/scripts/parity.py /tmp/neverhealth-pa
 
 ## Pull requests
 
-1. Make a branch from `next`. `main` is the version that the owner uses.
+1. Make a branch from `next`. `main` is the version that users install. When you make a fork, clear *Copy the `main`
+   branch only*: if not, your fork has no `next`.
 2. Make small commits. The subject line tells what the commit does, for example "Keep the recharge of the
    night that wins".
 3. Open a pull request against `next`. GitHub selects `main` first, thus change the base branch. Tell what
