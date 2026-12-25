@@ -20,12 +20,6 @@ object ReadPlan {
     /** After a long gap, a read goes at most this far back. */
     const val MAX_READ_DAYS = 60L
 
-    /**
-     * For each call of the 24/7 heart rate and PPI, the SDK downloads all 24/7 files of the band and keeps only
-     * the asked dates. Thus one call covers some days. Not more: the PPI of one day is 13 to 17 MB as JSON.
-     */
-    const val CHUNK_DAYS = 4L
-
     /** The first day to read. [lastComplete]: the start of the last read without errors. */
     fun from(lastComplete: LocalDateTime?, now: LocalDateTime, localEmpty: Boolean): LocalDate {
         val today = now.toLocalDate()
@@ -37,18 +31,6 @@ object ReadPlan {
             open.isAfter(today) -> today
             else -> open
         }
-    }
-
-    /** [from]..[to] in parts of at most [CHUNK_DAYS] days, oldest first. */
-    fun chunks(from: LocalDate, to: LocalDate): List<Pair<LocalDate, LocalDate>> {
-        val out = mutableListOf<Pair<LocalDate, LocalDate>>()
-        var start = from
-        while (!start.isAfter(to)) {
-            val end = start.plusDays(CHUNK_DAYS - 1).let { if (it.isAfter(to)) to else it }
-            out += start to end
-            start = end.plusDays(1)
-        }
-        return out
     }
 
     /** A good read is younger than [gapMin] minutes: this run does not read the band again. */

@@ -189,6 +189,9 @@ Open work:
   error.
 - The Polar SDK hides read errors and returns an empty result. Do each read of band files through
   `BandRead` (`take`, `files` or `training`). Do not use the result of the SDK directly.
+- The 24/7 files come through `AutoRead.kt`: one download for each file, and only the files that the read needs.
+  Never use `get247HrSamples` or `get247PPiSamples`: each call downloads all files. A file can stay on the band
+  unread only when its date is known and outside the read (docs/phone-app.md, "One download for each 24/7 file").
 - Only `BandCleaner` (`BandCleanup.kt`) deletes data from the band, and only `AUTO_SAMPLE`. A deletion is
   permanent. Each rule has a test in `BandCleanupTest.kt` that fails without the rule. Keep this so.
 - `ble_auto_raw` holds raw 24/7 files of the band that differ from the phone copy. It is the only copy of that

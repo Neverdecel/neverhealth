@@ -40,21 +40,6 @@ class ReadPlanTest {
     }
 
     @Test
-    fun chunksCoverEachDayOnce() {
-        val parts = ReadPlan.chunks(LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 10))
-        assertEquals(
-            listOf(
-                LocalDate.of(2026, 11, 1) to LocalDate.of(2026, 11, 4),
-                LocalDate.of(2026, 11, 5) to LocalDate.of(2026, 11, 8),
-                LocalDate.of(2026, 11, 9) to LocalDate.of(2026, 11, 10),
-            ),
-            parts,
-        )
-        assertEquals(listOf(today to today), ReadPlan.chunks(today, today))
-        assertEquals(emptyList<Pair<LocalDate, LocalDate>>(), ReadPlan.chunks(today, today.minusDays(1)))
-    }
-
-    @Test
     fun aRecentReadIsEnough() {
         val now = Instant.parse("2026-11-11T12:00:00Z")
         assertTrue(ReadPlan.recentEnough(now.minusSeconds(59 * 60), now, 60))

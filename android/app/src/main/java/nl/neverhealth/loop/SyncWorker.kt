@@ -200,12 +200,24 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                 val local = SharedLocal.get(ctx)
                 val from = status.readFrom(started, local.isEmpty())
                 val clock = SystemClock.elapsedRealtime()
+                var scored = false
+                // Also after a failed read: part of the days can be new. Method: docs/scores.md.
+                fun scores() {
+                    if (scored) return
+                    scored = true
+                    val begin = SystemClock.elapsedRealtime()
+                    runCatching { ScoreRows.update(local, SharedScores.get(ctx), outbox, cfg.ftu, from, settings = cfg.body.orEmpty()) }
+                        .onSuccess { status.log("Scores bijgewerkt: $it dag(en), ${SystemClock.elapsedRealtime() - begin} ms") }
+                        .onFailure { status.log("Scores berekenen mislukt: ${it.javaClass.simpleName} ${it.message}") }
+                }
                 try {
                     // While Polar Flow is installed it looks after the band; we only read.
                     val summary = Loop.sync(cfg.deviceId, from, outbox, local, own = !setup.flowInstalled(), ftu = cfg.ftuOn(started.toLocalDate()), log = status::log,
                         stopExercise = status.bandExerciseOpen, liveTest = status.liveTestBuild == null,
                         restoreLocation = status.bandLocationRestore, openCleanup = { CleanupState.get(ctx) },
-                        retries = Retries(File(ctx.filesDir, "retries.json")))
+                        retries = Retries(File(ctx.filesDir, "retries.json")), index = AutoIndex(File(ctx.filesDir, "auto_files.json"), cfg.deviceId),
+                        // The screen shows the new scores now. The cleanup of the band comes after it.
+                        onData = { scores(); if (it.read) status.lastLoopSync = Instant.now().toString() })
                     if (summary.exerciseStopped) status.bandExerciseOpen = false
                     if (summary.locationRestored) status.bandLocationRestore = null
                     if (summary.liveTested) status.liveTestBuild = BuildConfig.VERSION_NAME
@@ -244,10 +256,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                     retryBand = true
                     status.log("Uitlezen mislukt: ${e.javaClass.simpleName} ${e.message}")
                 }
-                // Also after a failed read: part of the days can be new. Method: docs/scores.md.
-                runCatching { ScoreRows.update(local, SharedScores.get(ctx), outbox, cfg.ftu, from, settings = cfg.body.orEmpty()) }
-                    .onSuccess { if (it > 0) status.log("Scores bijgewerkt: $it dag(en)") }
-                    .onFailure { status.log("Scores berekenen mislukt: ${it.javaClass.simpleName} ${it.message}") }
+                scores()
                 nightPlanned = runCatching { planNightRead(status, local, mode) }
                     .onFailure { status.log("Nachtcontrole mislukt: ${it.javaClass.simpleName} ${it.message}") }
                     .getOrDefault(false)
@@ -255,6 +264,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             // State and logs go along with every run; a failed run is exactly when they are needed.
             runCatching { Diagnostics.record(ctx, outbox, cfg) }
                 .onFailure { status.log("Diagnose vastleggen mislukt: ${it.javaClass.simpleName} ${it.message}") }
+            val uploadStart = SystemClock.elapsedRealtime()
             val uploaded = try {
                 uploadLock.withLock { uploadPending(outbox, R2Client(cfg), phoneCopy(status), status::log) }
             } catch (e: Exception) {
@@ -266,6 +276,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             // The files stay in the outbox. A separate job uploads them when there is a network: it does not read
             // the band again.
             if (uploadFailed && !uploadOnly) enqueueUpload(ctx)
+            if (reading) status.log("Upload: ${uploaded ?: 0} bestand(en), ${SystemClock.elapsedRealtime() - uploadStart} ms")
             val upload = uploaded?.let { "$it geüpload" } ?: "upload wacht"
             // An upload-only run (logs, test) leaves the sync result alone unless the upload failed.
             if (reading || uploadFailed) status.lastResult = "${now()}: ${failure ?: "ok"}, $upload"

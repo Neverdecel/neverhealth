@@ -33,11 +33,16 @@ class BandDaysTest {
 
     /** Two days with all kinds; the band was on the wrist. */
     private open inner class Band : BandFiles {
-        override suspend fun hr(first: LocalDate, last: LocalDate) = listOf(yesterday, today).map { d ->
-            d to mapOf("date" to d, "samples" to (8..20).map { mapOf("startTime" to "%02d:00:00.000".format(it), "hrSamples" to listOf(60)) }) as Any
+        /** The file of a day is its date as text. */
+        override suspend fun autoFile(name: String): ByteArray = when (name) {
+            "" -> TestPb.msg(1 to TestPb.msg(1 to "AUTOS000.BPB".toByteArray(), 2 to 10), 1 to TestPb.msg(1 to "AUTOS001.BPB".toByteArray(), 2 to 10))
+            else -> "${if (name == "AUTOS000.BPB") yesterday else today}".toByteArray()
         }
-        override suspend fun ppi(first: LocalDate, last: LocalDate) =
-            listOf(today to mapOf("date" to today, "samples" to mapOf("startTime" to "10:00")) as Any)
+        override fun autoDate(file: ByteArray): LocalDate = LocalDate.parse(String(file))
+        override fun autoHr(file: ByteArray): Any =
+            mapOf("date" to String(file), "samples" to (8..20).map { mapOf("startTime" to "%02d:00:00.000".format(it), "hrSamples" to listOf(60)) })
+        override fun autoPpi(file: ByteArray): List<Any> =
+            if (String(file) == "$today") listOf(mapOf("date" to today, "samples" to mapOf("startTime" to "10:00"))) else emptyList()
         override suspend fun trainings(first: LocalDate, last: LocalDate) = listOf(TrainingRef(yesterday, "/U/0/T.BPB", 9) { training() })
         open suspend fun training(): Any = JsonParser.parseString("""{"reference":{"fileSize":9},"sessionSummary":"CgA=",
             "exercises":[{"exerciseDataTypes":["SAMPLES"],"fileSizes":{"SAMPLES.BPB":5},"exerciseSummary":"CgA=","samples":"CgA="}]}""")
@@ -52,7 +57,8 @@ class BandDaysTest {
     private fun read(band: BandFiles): SyncSummary = runBlocking {
         val summary = SyncSummary()
         val outbox = Outbox(File(tmp.root, "outbox"), Sealer(ByteArray(32)) { m, _ -> m })
-        BandRead(outbox, local, Retries(File(tmp.root, "retries.json")), summary, { true }, log::add).days(band, yesterday, today) { _, _ -> }
+        BandRead(outbox, local, Retries(File(tmp.root, "retries.json")), summary, { true }, log::add)
+            .days(band, yesterday, today, AutoIndex(File(tmp.root, "auto_files.json"), "A"), Steps()) { _, _ -> }
         status.readDone(summary, today.atTime(9, 0), yesterday)
         summary
     }
@@ -135,9 +141,9 @@ class BandDaysTest {
     @Test
     fun aFailedCallForSomeDaysKeepsTheDaysOpenAndTheRestComesIn() {
         val s = read(object : Band() {
-            override suspend fun hr(first: LocalDate, last: LocalDate): List<Pair<LocalDate, Any>> = error("lost")
+            override suspend fun autoFile(name: String): ByteArray = error("lost")
         })
-        assertEquals(1, s.errors)
+        assertEquals(2, s.errors) // one for each kind of the 24/7 files
         assertTrue(local.keys("ble_sleep").size == 2 && local.keys("ble_hr247").isEmpty())
         assertNull(status.lastCompleteRead)
     }

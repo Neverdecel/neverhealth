@@ -17,6 +17,10 @@ import com.polar.sdk.api.model.PolarTemperatureData
 import com.polar.sdk.api.model.PolarUserDeviceSettings
 import com.polar.sdk.api.model.PolarFirstTimeUseConfig
 import com.polar.sdk.api.model.PolarSensorSetting
+import com.polar.sdk.api.model.activity.Polar247HrSamplesData
+import com.polar.sdk.api.model.activity.Polar247PPiSamplesData
+import com.polar.sdk.api.model.activity.fromPbPPiDataSamples
+import fi.polar.remote.representation.protobuf.AutomaticSamples.PbAutomaticSampleSessions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
@@ -232,7 +236,7 @@ object Loop {
      * lost its setup (a reset). While Polar Flow is installed, Flow does this, and the app only reads. [liveTest]:
      * after the read, run the live data test ([liveTest]) on the same connection. When Android stops the job in the
      * cleanup ([BandCleaner]), the read does not count and the next one gets the same days: their scores still need
-     * an update.
+     * an update. [onData] runs when all data of the band is in, before the cleanup, which can take minutes.
      */
     suspend fun sync(
         deviceId: String,
@@ -247,8 +251,12 @@ object Loop {
         restoreLocation: Int? = null,
         openCleanup: () -> CleanupState,
         retries: Retries,
-    ): SyncSummary =
-        session(deviceId) {
+        index: AutoIndex,
+        onData: (SyncSummary) -> Unit,
+    ): SyncSummary {
+        val steps = Steps()
+        return session(deviceId) {
+            steps.done("verbinden")
             val started = LocalDateTime.now()
             val cleanup = openCleanup() // here, not before the wait for the band: a setup in between can change it
             val control = CONTROL in ready.value
@@ -261,6 +269,7 @@ object Loop {
             val setUp = if (own && control) catching { api.isFtuDone(deviceId) }.getOrNull() else null
             // Only a factory reset removes the setup. An error of the read gives null, not false.
             if (setUp == false && cleanup.reset()) log("Opruimen: de Loop is gereset, de controle van het laatste wissen vervalt")
+            if (setUp == false) index.clear()
             if (setUp == false && ftu != null) {
                 catching { writeFtu(deviceId, ftu) }
                     .onSuccess { log("Loop was niet ingesteld (na een reset?): gegevens en klok opnieuw geschreven") }
@@ -285,9 +294,13 @@ object Loop {
                 summary.freeBytes = it.freeSpace
                 summary.totalBytes = it.totalSpace
             }
+            steps.done("voorbereiden")
+            val open = LiveBand.wanted
             try {
                 BandRead(outbox, local, retries, summary, { connected.value }, log)
-                    .days(SdkFiles(deviceId), fromDate, started.toLocalDate()) { days, kind -> progress.value = "$days · ${LABELS[kind] ?: kind}" }
+                    .days(SdkFiles(deviceId), fromDate, started.toLocalDate(), index, steps) { days, kind -> progress.value = "$days · ${LABELS[kind] ?: kind}" }
+                log("Tijden (${if (open) "app open" else "achtergrond"}): $steps; ${summary.auto}")
+                onData(summary)
                 val openExercise = stopExercise && !exerciseStopped
                 val bandBusy = { gate.busy(openExercise, waiting.value, TrainingState.running.value, LiveBand.wanted) }
                 if (own && control && local != null) {
@@ -320,6 +333,7 @@ object Loop {
             }
             summary
         }
+    }
 
     /**
      * One-time test of the live data of the band (docs/phone-app.md, "Live data"): the wear location, the live
@@ -653,8 +667,14 @@ object Loop {
 
     /** The files of the band through the SDK. Only calls here: the rules are in [BandRead], where the unit tests run them. */
     private class SdkFiles(private val id: String) : BandFiles {
-        override suspend fun hr(first: LocalDate, last: LocalDate) = api.get247HrSamples(id, first, last).map { it.date to it }
-        override suspend fun ppi(first: LocalDate, last: LocalDate) = api.get247PPiSamples(id, first, last).map { it.date to it }
+        // The same request and the same conversion as get247HrSamples and get247PPiSamples. These two download all files.
+        override suspend fun autoFile(name: String) = api.getFile(id, BandCleaner.FOLDER + name)
+        override fun autoDate(file: ByteArray): LocalDate = PbAutomaticSampleSessions.parseFrom(file).day.let { LocalDate.of(it.year, it.month, it.day) }
+        override fun autoHr(file: ByteArray) = Polar247HrSamplesData.fromProto(PbAutomaticSampleSessions.parseFrom(file))
+        override fun autoPpi(file: ByteArray) = PbAutomaticSampleSessions.parseFrom(file).let { f ->
+            val date = LocalDate.of(f.day.year, f.day.month, f.day.day)
+            f.ppiSamplesList.map { Polar247PPiSamplesData(date, fromPbPPiDataSamples(it)) }
+        }
         override suspend fun trainings(first: LocalDate, last: LocalDate) = api.getTrainingSessionReferences(id, first, last).toList()
             .map { ref -> TrainingRef(ref.date, ref.path, ref.fileSize) { api.getTrainingSession(id, ref) } }
         override suspend fun sleep(day: LocalDate) = api.getSleep(id, day, day)
@@ -681,6 +701,8 @@ data class SyncSummary(
     var locationRestored: Boolean = false,
     /** Null after a failure, which is not an error of the read ([BandFirmware.read]). */
     var firmware: BandFirmware? = null,
+    /** The downloads of 24/7 files ([AutoRead]), for the log. */
+    var auto: String = "",
 ) {
     /** The finished days of this read are final ([ReadPlan.from]). */
     val complete: Boolean get() = errors == 0 && open == 0

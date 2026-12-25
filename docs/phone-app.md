@@ -372,8 +372,8 @@ To start a stopped cleanup again: find the cause first. Then a new version of th
 **Time.** A cleanup downloads all 24/7 files 3 times: the app counts, the SDK deletes, the app counts
 again. One download took approximately 5 seconds for each file in a test. Thus the first cleanup
 adds approximately 3 minutes to one read each day. Each file that is gone saves approximately 9
-seconds of each read, because a read downloads all files two times. These are calculations from the log
-of version 0.15.0, not measurements of this version.
+seconds of each read in version 0.15.0, because that version downloads all files two times (see "One download
+for each 24/7 file"). These are calculations from the log of version 0.15.0, not measurements of this version.
 
 Test before this version (version 0.15.0): passed. It deleted only the oldest day. The heart rate block
 counts of the other days did not change. It did not compare the beat-to-beat data.
@@ -382,18 +382,49 @@ counts of the other days did not change. It did not compare the beat-to-beat dat
 day that must stay does not keep the later days on the band. Nobody tested this function on the Loop, and a
 wrong path can delete other data. Test it first, with one file that is in R2 as `ble_auto_raw`.
 
-Each read gets slower without a cleanup (finding in the SDK log):
+### One download for each 24/7 file
 
-- For each call of the 24/7 heart rate and the PPI, the SDK downloads all 24/7 files of the band
-  (`/U/0/AUTOS/`). Then it keeps only the dates that the app asked for.
-- A band with 110 of these files needed approximately 13 seconds for one call. A read of 7 days made 14
-  of these calls.
-- The number of files increases each day. Possibly, the band also starts a new file at each sync.
-  This is not checked.
+Finding (SDK log): for each call of the 24/7 heart rate and of the PPI, the SDK downloads all files in
+`/U/0/AUTOS/`. Then it discards the dates that the app did not ask for. A full day is approximately 0.4 MB and
+takes approximately 6 seconds. With 15 files on the band, the two calls were approximately 90% of a read of
+160 seconds. A band with 110 small files needed 13 seconds for one call.
 
-Since version 0.6.0, one call covers up to 4 days (`ReadPlan.CHUNK_DAYS`), and a normal read asks
-only for today (see "Sync times"). The app log shows the duration of each read, for example
-`Sync vanaf 2026-11-10: …, 4 s`. Only the cleanup stops the increase.
+Now the app gets the files itself, with `getFile`. The rules are in `AutoRead.kt`. The unit tests are in
+`AutoReadTest.kt`.
+
+1. One download of a file gives the heart rate and the PPI. The app converts the bytes with the same functions of
+   the SDK as before (`Polar247HrSamplesData.fromProto` and `fromPbPPiDataSamples`). Thus the records stay the same.
+2. The name of a file does not tell its date. `files/auto_files.json` remembers the date in each file, with the size
+   and the times of the list. The read leaves a file on the band only when this date is known and is not a date of
+   the read. A new or changed file always comes in.
+3. The read always downloads the files of its own days. It does not compare them with an earlier version. Thus a
+   changed file with an equal size cannot stay hidden.
+4. When a day of the read has no file, the read downloads the other files too. For today, it does this one time each
+   day, because a band that is off has no file for today. For an earlier day, it does this at each read.
+5. The first read after an install, after a lost index or after a reset of the band downloads each file one time.
+
+The read finds errors without the log of the SDK:
+
+- A file that the app cannot decode, or a file that is shorter than the size in the list, is a read error. For a
+  short file, the app asks again one time. Two equal answers are correct: then the list counts differently.
+- An empty list is a read error when the band had files before.
+- A file with an error leaves the index. Thus each read tries it again, and the cleanup waits.
+- A lost connection keeps the days open. What came in before it is stored. The newest file comes first.
+- An error counts two times in the `Sync vanaf` line, one time for each kind.
+
+**The order of a read.** The night, Nightly Recharge, activity, day totals and skin temperature of each day come
+first, the newest day first. Then come the trainings, the 24/7 heart rate and the PPI. The app then calculates the
+scores, before the cleanup starts. Thus a cleanup of some minutes does not delay the screen.
+
+**The times.** Each read writes one line, for example (invented values): `Tijden (achtergrond): verbinden 4.1 s,
+voorbereiden 2.0 s, dagbestanden 3.2 s, trainingen 1.0 s, 24/7 ophalen 6.1 s, 24/7 opslaan 1.4 s; 1 van 15
+24/7-bestanden, 402 kB`. The lines `Scores bijgewerkt` and `Upload` show their time in milliseconds. `Opruimen` shows
+the seconds of the cleanup.
+
+Not tested with a real band yet. The time of a normal read is a calculation: 15 to 25 seconds.
+
+**The connection.** The SDK asks Android for a high connection priority only during the setup of a connection. Then it
+asks for the balanced priority. It has no function to change this. The MTU was 498 in the log.
 
 ## Sync times
 
@@ -547,8 +578,8 @@ Since version 0.6.0:
   (`ReadPlan.from`).
 - After a gap, a read starts at the first day that is not final, at most 60 days back.
 - With an empty local copy (new install, cleared app data), a read gets the last 30 days.
-- The 24/7 heart rate, the PPI and the list of trainings come with one call for up to 4 days (see
-  "Clean the band"). The other data types are in a folder for each day on the band.
+- The 24/7 heart rate and the PPI come from one file for each day (see "One download for each 24/7 file").
+  The list of trainings comes with one call. The other data types are in a folder for each day on the band.
 - The app downloads a training file one time. It downloads the file again only when its size on the
   band changes.
 
@@ -566,8 +597,8 @@ Since version 0.6.0:
 
 The Polar SDK 9.0.0 hides errors. When the read of a file fails, the SDK writes a line to its log and
 returns an empty or partial result (see the source of the SDK). This applies to sleep, Nightly
-Recharge, activity, day totals, skin temperature, the files of a training, and a 24/7 file that is
-damaged. Before version 0.16.0, such a day became final, and a training without samples stayed so.
+Recharge, activity, day totals, skin temperature and the files of a training. The app gets the 24/7 files itself
+and finds their errors without the log (see "One download for each 24/7 file"). Before version 0.16.0, such a day became final, and a training without samples stayed so.
 
 The rules are in `BandRead.kt`. The unit tests are in `BandReadTest.kt` and `BandDaysTest.kt`.
 

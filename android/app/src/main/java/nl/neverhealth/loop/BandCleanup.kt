@@ -532,7 +532,7 @@ class BandCleaner(
         /** Counts of the band for each day that something stopped before the end. */
         const val MAX_TRIES = 3
         /** The files that the SDK reads (`PolarAutomaticSamplesUtils`). */
-        private val FILE = Regex("""AUTOS\d{3}\.BPB""")
+        val FILE = Regex("""AUTOS\d{3}\.BPB""")
         private val DAY_FOLDER = Regex("""^\d{8}/""")
     }
 }

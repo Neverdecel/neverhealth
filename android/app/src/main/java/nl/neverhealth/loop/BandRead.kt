@@ -145,8 +145,13 @@ class TrainingRef(val date: LocalDate, val path: String, val size: Long, val loa
 
 /** The files that the band gives, without the classes of the SDK. The tests have their own band. */
 interface BandFiles {
-    suspend fun hr(first: LocalDate, last: LocalDate): List<Pair<LocalDate, Any>>
-    suspend fun ppi(first: LocalDate, last: LocalDate): List<Pair<LocalDate, Any>>
+    /** The exact bytes of a file in [BandCleaner.FOLDER]. "": the list of the folder ([AutoEntry.list]). */
+    suspend fun autoFile(name: String): ByteArray
+    /** The date in a 24/7 file. Throws when the file is not complete. */
+    fun autoDate(file: ByteArray): LocalDate
+    /** The heart rate and the beat-to-beat data of a 24/7 file, in the form of the SDK. */
+    fun autoHr(file: ByteArray): Any
+    fun autoPpi(file: ByteArray): List<Any>
     suspend fun trainings(first: LocalDate, last: LocalDate): List<TrainingRef>
     suspend fun sleep(day: LocalDate): Any?
     suspend fun recharge(day: LocalDate): Any?
@@ -168,41 +173,62 @@ class BandRead(
     private val log: (String) -> Unit,
 ) {
     /**
-     * Read [from]..[today]. The 24/7 heart rate, the PPI and the list of trainings come with one call for some days:
-     * for each of these calls the SDK downloads all 24/7 files of the band, or reads all its folders. The other kinds
-     * are in a folder for each day. [progress] gets the days and the kind, for the screen.
+     * Read [from]..[today], the newest day first. The order is the order in which the user needs the data: the night and
+     * the small files of each day, the trainings, the heart rate, and last the beat-to-beat data, which is the largest.
+     * One download of a 24/7 file gives the two last kinds ([AutoRead]). [progress] gets the days and the kind, for the
+     * screen.
      */
-    suspend fun days(band: BandFiles, from: LocalDate, today: LocalDate, progress: (String, String) -> Unit) {
+    suspend fun days(band: BandFiles, from: LocalDate, today: LocalDate, index: AutoIndex, steps: Steps, progress: (String, String) -> Unit) {
         val fmt = DateTimeFormatter.ofPattern("d MMM", Locale.UK)
-        for ((first, last) in ReadPlan.chunks(from, today)) {
-            val range = if (first == last) first.format(fmt) else "${first.format(fmt)} – ${last.format(fmt)}"
-            suspend fun <T> all(kind: String, fetch: suspend () -> List<T>): List<T> {
-                progress(range, kind)
-                return files(kind, first, last, fetch).orEmpty()
-            }
-            val hr = all("ble_hr247") { band.hr(first, last) }.groupBy({ it.first }, { it.second })
-            val ppi = all("ble_ppi247") { band.ppi(first, last) }.groupBy({ it.first }, { it.second })
-            val trainings = all("ble_training") { band.trainings(first, last) }.groupBy { it.date }
-            var day = first
-            while (!day.isAfter(last)) {
-                val label = day.format(fmt)
-                suspend fun one(kind: String, fetch: suspend () -> Any?) {
-                    progress(label, kind)
-                    take(kind, "$day", fetch)
-                }
-                one("ble_sleep") { band.sleep(day) }
-                one("ble_nightly_recharge") { band.recharge(day) }
-                one("ble_hr247") { hr[day] }
-                one("ble_ppi247") { ppi[day] }
-                one("ble_activity_samples") { band.activity(day) }
-                one("ble_daily_summary") { band.dayTotals(day) }
-                one("ble_skin_temp") { band.skinTemperature(day) }
-                progress(label, "ble_training")
-                for (ref in trainings[day].orEmpty()) training("${ref.date}_${ref.path.trim('/')}", ref.size, ref.load)
-                checkDay(day, today)
-                day = day.plusDays(1)
+        val range = if (from == today) today.format(fmt) else "${from.format(fmt)} – ${today.format(fmt)}"
+        val days = generateSequence(today) { it.minusDays(1) }.takeWhile { !it.isBefore(from) }.toList()
+        suspend fun one(kind: String, day: LocalDate, fetch: suspend () -> Any?) {
+            progress(day.format(fmt), kind)
+            take(kind, "$day", fetch)
+        }
+        for (day in days) {
+            one("ble_sleep", day) { band.sleep(day) }
+            one("ble_nightly_recharge", day) { band.recharge(day) }
+            one("ble_activity_samples", day) { band.activity(day) }
+            one("ble_daily_summary", day) { band.dayTotals(day) }
+            one("ble_skin_temp", day) { band.skinTemperature(day) }
+        }
+        steps.done("dagbestanden")
+        progress(range, "ble_training")
+        for (ref in files("ble_training", from, today) { band.trainings(from, today) }.orEmpty()) training("${ref.date}_${ref.path.trim('/')}", ref.size, ref.load)
+        steps.done("trainingen")
+        progress(range, "ble_hr247")
+        val auto = auto(band, from, today, index)
+        steps.done("24/7 ophalen")
+        for (day in days) one("ble_hr247", day) { auto[day]?.map(band::autoHr) }
+        for (day in days) one("ble_ppi247", day) { auto[day]?.flatMap(band::autoPpi) }
+        for (day in days) checkDay(day, today)
+        steps.done("24/7 opslaan")
+    }
+
+    /** The 24/7 files of each day. The two kinds come from the same file, thus an error counts for both. */
+    private suspend fun auto(band: BandFiles, from: LocalDate, today: LocalDate, index: AutoIndex): Map<LocalDate, List<ByteArray>> {
+        val read = AutoRead(band, index)
+        val lost = try {
+            read.run(from, today)
+            null
+        } catch (e: Exception) {
+            rethrowIfStopped(e) // Android stopped the job
+            e
+        }
+        for (kind in AUTO_KINDS) {
+            val bad = read.bad.mapKeys { "$kind:${it.key}" }
+            // After an exception, the read did not see each file: the counts of the others stay.
+            if (lost == null && connected()) retries.clearOthers("$kind:", bad.keys)
+            for ((id, why) in bad) hidden(id, "$kind $from..$today", "${id.substringAfter(':')} $why")
+            if (lost != null) {
+                // The days stay open (errors > 0): the next read gets them again.
+                s.errors++
+                log("$kind $from..$today: ${lost.javaClass.simpleName} ${lost.message}")
             }
         }
+        s.auto = "${read.downloads} van ${read.listed} 24/7-bestanden, ${read.bytes / 1000} kB"
+        return read.days
     }
 
     /** One kind of one day. A partial result is stored too: [BandMerge] keeps what earlier reads gave. */
@@ -218,7 +244,7 @@ class BandRead(
         }
     }
 
-    /** One call for some days (the 24/7 files). Null after an error; the files that came when one file failed. */
+    /** One call for some days (the list of trainings). Null after an error; what came when the SDK hid an error. */
     suspend fun <T> files(kind: String, first: LocalDate, last: LocalDate, fetch: suspend () -> List<T>): List<T>? =
         try {
             val (data, faults) = SdkFaults.watch(fetch)
@@ -339,6 +365,7 @@ class BandRead(
         const val RECENT_DAYS = 2L
         /** The band makes a Nightly Recharge only after enough sleep. */
         const val RECHARGE_SLEEP_S = 4 * 3600L
+        val AUTO_KINDS = listOf("ble_hr247", "ble_ppi247")
         val DAY_KINDS = listOf("ble_activity_samples", "ble_daily_summary", "ble_skin_temp")
     }
 }
