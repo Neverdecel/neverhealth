@@ -10,8 +10,8 @@ best chance.
 
 ## Before you start
 
-1. For a bug, open an issue. Give the command, the expected result and the actual result.
-2. For a new feature or a change to a score, open an issue first. Read the principles in
+1. For a bug, open an issue with the bug form. Give the command, the expected result and the actual result.
+2. For a new feature or a change to a score, open an issue with the idea form first. Read the principles in
    [AGENTS.md](AGENTS.md). A change that asks the user for daily input does not fit this project.
 3. For a vulnerability, follow [SECURITY.md](SECURITY.md).
 
@@ -57,10 +57,12 @@ uv run python -I .claude/skills/phone-test/scripts/parity.py /tmp/neverhealth-pa
 
 ## Pull requests
 
-1. Make a branch from `main`.
+1. Make a branch from `next`. `main` is the version that users install. When you make a fork, clear *Copy the `main`
+   branch only*: if not, your fork has no `next`.
 2. Make small commits. The subject line tells what the commit does, for example "Keep the recharge of the
    night that wins".
-3. Open a pull request. Tell what changes for the user, and which tests you ran.
+3. Open a pull request against `next`. GitHub selects `main` first, thus change the base branch. Tell what
+   changes for the user, and which tests you ran.
 4. A maintainer merges with a merge commit. Thus the small commits stay in the history.
 
 Your contribution gets the license of this repository ([LICENSE](LICENSE)). Do not copy code from Polar, from
