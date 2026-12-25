@@ -66,4 +66,22 @@ class LogsTest {
         now = now.plusMinutes(Repeats.QUIET_MIN + 1)
         assertEquals("gestopt", repeats.line("gestopt"))
     }
+
+    @Test
+    fun aKeyWithoutTheNumbersLimitsALineThatChanges() {
+        var now = LocalDateTime.of(2026, 11, 9, 6, 0)
+        val repeats = Repeats { now }
+        val written = (1..200).mapNotNull { now = now.plusSeconds(20); repeats.line("gestopt, ${it / 3} min aan", "gestopt") }
+        assertEquals(Repeats.FIRST + 2, written.size)
+        assertEquals("gestopt, 33 min aan (al 100 keer, herhalingen weggelaten)", written.last())
+    }
+
+    @Test
+    fun theLogNeverHidesALineOfTheLoopScreen() {
+        val repeats = Repeats { LocalDateTime.of(2026, 11, 9, 6, 0) }
+        for (line in listOf("Uitlezen mislukt: LoopUnreachable Loop niet bereikbaar", "Sync vanaf 2026-11-09: 0 nieuw/gewijzigd, 1 ongewijzigd, 0 fouten, 4 s")) {
+            val written = (1..9).mapNotNull { repeats.line(line) }
+            assertEquals(9, LoopState.syncs(written.map { "06:00:00 $it" }).size)
+        }
+    }
 }

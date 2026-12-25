@@ -62,9 +62,10 @@ class DayLog(private val dir: File, private val clock: () -> LocalDateTime = Loc
 }
 
 /**
- * Limits equal lines: a loop must not fill the log. The first [FIRST] lines with the same text go to the log. After
- * that, only number 10, 100, 1000 and so on, with the count. The count of a text stops after [QUIET_MIN] minutes
- * without it.
+ * Limits equal lines: a loop must not fill the log. The first [FIRST] lines with the same key go to the log. After
+ * that, only number 10, 100, 1000 and so on, with the count. The count of a key stops after [QUIET_MIN] minutes
+ * without it. The key is the text, or a text without the numbers that change. The Loop screen reads its marks
+ * from the log, thus these lines always go to it.
  */
 class Repeats(private val clock: () -> LocalDateTime = LocalDateTime::now) {
     private class Seen(var count: Int, var last: LocalDateTime)
@@ -73,10 +74,11 @@ class Repeats(private val clock: () -> LocalDateTime = LocalDateTime::now) {
 
     /** The line to write, or null. */
     @Synchronized
-    fun line(text: String): String? {
+    fun line(text: String, key: String = text): String? {
+        if (LoopState.isMark(text)) return text
         val now = clock()
         seen.values.removeAll { it.last.plusMinutes(QUIET_MIN).isBefore(now) || it.last.isAfter(now) }
-        val s = seen.getOrPut(text) { Seen(0, now) }
+        val s = seen.getOrPut(key) { Seen(0, now) }
         s.count++
         s.last = now
         return when {
@@ -121,8 +123,8 @@ object Logs {
 
     private val repeats = Repeats()
 
-    fun app(line: String) {
-        repeats.line(line)?.let { day.append(APP, it) }
+    fun app(line: String, key: String = line) {
+        repeats.line(line, key)?.let { day.append(APP, it) }
     }
 
     /** Each line of the SDK log. The read also needs it, because the SDK reports its read errors only here. */
