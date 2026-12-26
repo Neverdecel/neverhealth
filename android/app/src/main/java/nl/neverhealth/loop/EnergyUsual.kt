@@ -148,11 +148,10 @@ object EnergyUsual {
     }
 
     /** Reads up to 28 earlier days of the local copy; call off the main thread, after the screen has its own data. */
-    fun load(store: LocalStore, scores: ScoreStore, date: LocalDate, ftu: Ftu?): Days {
+    fun load(store: LocalStore, scores: ScoreStore, date: LocalDate, body: BodyData): Days {
         val rows = scores.all()
         val inp = Energy.inputs(store) { null } // the readiness is not necessary here
-        val vo2max = ScoreRows.vo2max(ftu)
-        fun use(d: LocalDate) = runCatching { day(d, inp, rows[d], vo2max) }.getOrNull()
+        fun use(d: LocalDate) = runCatching { day(d, inp, rows[d], ScoreRows.vo2max(body.on(d))) }.getOrNull()
         return days(date, ::use)
     }
 
