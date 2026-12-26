@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
@@ -286,6 +289,81 @@ class LargeTextTest {
             assertWhole("…")
             assertEquals(0, compose.onAllNodes(hasText("0 days", substring = true), useUnmergedTree = true).fetchSemanticsNodes().size)
         }
+    }
+
+    // ── 7. About you ────────────────────────────────────────────────────────
+
+    @Test
+    fun aboutYou() {
+        for (font in listOf(1.3f, 2f)) {
+            show(font) { DemoBody.Screen(DemoBody.known) }
+            assertWhole("1990")
+            assertWhole("About you")
+            assertAllWhole()
+            show(font) { DemoBody.Screen(DemoBody.estimated) }
+            for (t in listOf("183 bpm", "60 bpm", "34 ml/kg/min")) assertWhole(t)
+            assertAllWhole()
+            show(font) { DemoBody.Screen(DemoBody.known, DemoBody.wrong) }
+            text("This date does not exist.").performScrollTo().assertIsDisplayed()
+            text("Save").assertIsDisplayed() // outside the part that scrolls
+            assertAllWhole()
+        }
+    }
+
+    /** Save shows the errors and stores nothing; a tap on "I don't know" gives the estimate. */
+    @Test
+    fun aboutYouTaps() {
+        var form by mutableStateOf(BodyForm("FEMALE", "1", "1", "1990", "172", "66", "", "58", "44"))
+        var saves = 0
+        var opened = 0
+        show(1f) { BodyScreen(DemoBody.none, form, day, onForm = { form = it }, onSave = { saves++; form = form.copy(tried = true) }, onBack = {}) }
+        text("Save").performClick()
+        compose.waitForIdle()
+        text("Give your maximum heart rate, or choose \"I don't know\".").performScrollTo().assertIsDisplayed()
+        compose.onAllNodes(hasText("I don't know"))[0].performScrollTo().performClick()
+        compose.waitForIdle()
+        text("183 bpm").performScrollTo().assertIsDisplayed()
+        text("Estimated. From your age.").performScrollTo().assertIsDisplayed()
+        assertEquals(1, saves)
+        assertEquals(setOf("maxHr"), form.unknown)
+        show(1f) { LoopScreen(LoopState("DEMO", sync, 72, emptyList(), 3, 0, null, false, "", about = aboutLine(DemoBody.estimated)), onAbout = { opened++ }) {} }
+        text("66 kg · maximum heart rate 183 (estimated)").performScrollTo().performClick()
+        assertEquals(1, opened)
+    }
+
+    /** The word "estimated" with Load, Energy and the zones, and nowhere when each value is given. */
+    @Test
+    fun theWordEstimated() {
+        fun count() = compose.onAllNodes(hasText("estimated", substring = true), useUnmergedTree = true).fetchSemanticsNodes().size
+        val d = detail()
+        val names = DemoBody.estimated.estimated
+        for (font in listOf(1f, 2f)) {
+            for (score in listOf(Score.LOAD, Score.ENERGY)) {
+                show(font) { DetailScreen(score, d, now) {} }
+                assertEquals(0, count())
+                show(font) { DetailScreen(score, d.copy(estimated = names), now) {} }
+                assertEquals(if (score == Score.LOAD) 2 else 1, count())
+                text("Your maximum heart rate and VO2max are estimated. To give your own value, open About you in the Loop tab.").performScrollTo().assertIsDisplayed()
+            }
+            val start = TrainingStart(Demo.ZONES, sync, null)
+            show(font) { TrainingScreen(start, onStart = {}, onFix = {}) }
+            assertEquals(0, count())
+            show(font) { TrainingScreen(start.copy(estimated = names), onStart = {}, onFix = {}) }
+            assertEquals(1, count())
+            if (font > 1f) assertAllWhole()
+        }
+    }
+
+    /** A band without a setup and without body data: the step asks for the values, and names no command. */
+    @Test
+    fun setupWithoutBodyData() {
+        var about = 0
+        show(1f) { SetupScreen(wizard(Step.FTU).copy(ftu = null, ftuFailure = null), WizardActions(aboutYou = { about++ })) }
+        text("About you").performScrollTo().performClick()
+        assertEquals(1, about)
+        for (t in listOf("neverhealth", "laptop")) assertEquals(0, compose.onAllNodes(hasText(t, substring = true)).fetchSemanticsNodes().size)
+        show(1f) { SetupScreen(wizard(Step.FTU).copy(estimated = setOf("maxHr")), WizardActions()) }
+        compose.onNode(hasText("(estimated)", substring = true)).performScrollTo().assertIsDisplayed()
     }
 
     @Test

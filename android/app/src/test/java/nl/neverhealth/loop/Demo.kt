@@ -1,5 +1,6 @@
 package nl.neverhealth.loop
 
+import androidx.compose.runtime.Composable
 import java.time.DayOfWeek
 import java.time.Duration
 import java.time.LocalDate
@@ -266,6 +267,19 @@ class Demo(private val store: LocalStore, private val day: LocalDate, private va
     fun lastTraining(): PhoneTraining = PhoneTraining.parse(store.data(PhoneTraining.KIND, store.keys(PhoneTraining.KIND).last()))!!
 
     fun time(t: LocalDateTime): String = String.format(Locale.UK, "%02d:%02d", t.hour, t.minute)
+}
+
+/** The person of [Demo] on the screen "About you", and three other states of it. Invented values. */
+internal object DemoBody {
+    val TODAY: LocalDate = LocalDate.of(2026, 11, 10)
+    val known = with(Demo.FTU) { BodyNow(sex, birthDate, heightCm, weightKg, maxHr, restingHr, vo2Max) }
+    val estimated = known.copy(maxHr = 183, restingHr = 60, vo2Max = 34, estimated = setOf("maxHr", "restingHr", "vo2Max"), peak = 178)
+    val none = BodyNow(null, null, null, null, null, null, null, first = true)
+    /** A wrong date, height and maximum, and an estimate that needs the birth date. */
+    val wrong = BodyForm("FEMALE", "31", "2", "1990", "17", "66", maxHr = "58", restingHr = "58", unknown = setOf("vo2Max"), tried = true)
+
+    @Composable
+    fun Screen(now: BodyNow, form: BodyForm = BodyForm.of(now)) = BodyScreen(now, form, TODAY, onForm = {}, onSave = {}, onBack = {})
 }
 
 /** The wizard at [step], in the state of that step with the most text. */

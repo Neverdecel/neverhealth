@@ -1,0 +1,246 @@
+package nl.neverhealth.loop
+
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.io.IOException
+import java.time.Instant
+import java.time.LocalDate
+import java.util.zip.GZIPInputStream
+
+/** The body values that the user gives in the app: the form, the stored changes and their objects in the bucket. Invented values. */
+class BodyStoreTest {
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private val today = LocalDate.of(2026, 11, 10)
+    private val at = Instant.parse("2026-11-10T09:15:30.123Z")
+    private val empty = Config("https://example.invalid", "b", "id", "secret", "key", "X")
+    private val polar = empty.copy(ftu = Ftu("MALE", "1990-01-01", 180f, 75.4f, maxHr = 190, restingHr = 60, vo2Max = 45,
+        trainingBackground = 30, typicalDay = "MOSTLY_MOVING", sleepGoalMinutes = 420))
+    private val log = mutableListOf<String>()
+    private fun store(dir: File = File(tmp.root, "body"), disk: Disk = Disk()) = BodyStore(dir, disk, log::add)
+    private fun Config.with(store: BodyStore) = copy(app = store.all())
+    // No encryption here: CryptoTest checks the sealed format.
+    private fun outbox() = Outbox(File(tmp.root, "outbox"), Sealer(ByteArray(32)) { m, _ -> m }) { "2026-11-10T10:00:00Z" }
+
+    private val filled = BodyForm("FEMALE", "1", "1", "1990", "172", "66", unknown = setOf("maxHr", "restingHr", "vo2Max"))
+
+    // ── The form ────────────────────────────────────────────────────────────
+
+    @Test
+    fun theFirstUseGivesAllValuesAndTheEstimates() {
+        val now = empty.bodyNow(today)
+        assertTrue(now.first)
+        assertEquals(setOf("sex", "birthDate", "heightCm", "weightKg", "maxHr", "restingHr", "vo2Max"), BodyForm.of(now).check(now, today).errors.keys)
+        val c = filled.check(now, today)
+        assertEquals(emptyMap<String, String>(), c.errors)
+        assertEquals(BodySetting("$today", "FEMALE", "1990-01-01", 172f, 66f, 183, 60, 34, listOf("maxHr", "restingHr", "vo2Max")), c.change)
+    }
+
+    @Test
+    fun onlyTheChangedValuesAreStored() {
+        val now = polar.bodyNow(today)
+        val form = BodyForm.of(now)
+        assertEquals(listOf("1", "1", "1990", "180", "75.4", "190", "60", "45"),
+            listOf(form.day, form.month, form.year, form.height, form.weight, form.maxHr, form.restingHr, form.vo2Max))
+        assertNull(form.check(now, today).change)
+        assertEquals(BodySetting("$today", weightKg = 77.5f), form.copy(weight = "77,5").check(now, today).change)
+        assertEquals(BodySetting("$today", maxHr = 183, estimated = listOf("maxHr")), form.copy(unknown = setOf("maxHr")).check(now, today).change)
+        // An empty field without a value before it is not an error, and gives no estimate by itself.
+        val gap = now.copy(vo2Max = null)
+        assertEquals(BodySetting("$today", weightKg = 80f), BodyForm.of(gap).copy(weight = "80").check(gap, today).change)
+        assertTrue("vo2Max" in BodyForm.of(now).copy(vo2Max = "").check(now, today).errors)
+        // The state of the activity.
+        assertEquals(filled.copy(tried = true), BodyForm.of(filled.copy(tried = true).toList()))
+        assertEquals(BodyForm(), BodyForm.of(BodyForm().toList()))
+    }
+
+    /** One time: a birthday and a new weight do not change an estimate. */
+    @Test
+    fun anEstimateStaysAsItWas() {
+        val now = BodyNow("FEMALE", "1990-01-01", 172f, 66f, 183, 60, 34, setOf("maxHr", "restingHr", "vo2Max"))
+        val later = today.plusYears(10)
+        assertEquals(BodySetting("$later", weightKg = 90f), BodyForm.of(now).copy(weight = "90").check(now, later).change)
+        // The same number, now from the user: it is not estimated any more.
+        assertEquals(BodySetting("$today", maxHr = 183), BodyForm.of(now).copy(maxHr = "183", unknown = setOf("restingHr", "vo2Max")).check(now, today).change)
+    }
+
+    @Test
+    fun wrongValues() {
+        val now = polar.bodyNow(today)
+        val form = BodyForm.of(now)
+        fun bad(f: BodyForm) = f.check(now, today).also { assertNull("$f", it.change) }.errors.keys.toList()
+        assertEquals(listOf("birthDate"), bad(form.copy(day = "31", month = "2")))
+        assertEquals(listOf("birthDate"), bad(form.copy(year = "2020")))
+        assertEquals(listOf("birthDate"), bad(form.copy(year = "")))
+        assertEquals(listOf("heightCm"), bad(form.copy(height = "17")))
+        assertEquals(listOf("weightKg"), bad(form.copy(weight = "7..5")))
+        assertEquals(listOf("weightKg"), bad(form.copy(weight = "301")))
+        assertEquals(listOf("maxHr"), bad(form.copy(maxHr = "231")))
+        assertEquals(listOf("restingHr"), bad(form.copy(restingHr = "121")))
+        assertEquals(listOf("vo2Max"), bad(form.copy(vo2Max = "9")))
+        assertEquals(listOf("maxHr"), bad(form.copy(maxHr = "100", restingHr = "110")))
+        // The equations are for age 20 to 79.
+        assertEquals(listOf("maxHr", "vo2Max"), bad(form.copy(year = "1940", unknown = setOf("maxHr", "vo2Max", "restingHr"))))
+        val first = empty.bodyNow(today)
+        assertEquals(setOf("birthDate", "maxHr", "vo2Max"), filled.copy(day = "", month = "", year = "").check(first, today).errors.keys)
+    }
+
+    /** test_body.py has the same file; only the app calculates these. */
+    @Test
+    fun sharedEstimates() {
+        val cases = JsonParser.parseString(File(System.getProperty("nh.scoreCases"), "../body/cases.json").readText()).asJsonObject["estimates"].asJsonArray
+        assertTrue(cases.size() >= 7)
+        fun int(o: JsonObject, k: String) = o[k].takeIf { !it.isJsonNull }?.asInt
+        for (c in cases.map { it.asJsonObject }) {
+            val age = c["age"].asInt
+            assertEquals("$c", int(c, "maxHr"), Body.estimateMaxHr(age))
+            assertEquals("$c", int(c, "vo2Max"), Body.estimateVo2max(age, c["sex"].asString == "FEMALE", c["weightKg"].asFloat))
+        }
+        assertEquals(36, Body.age(LocalDate.of(1990, 11, 10), today))
+        assertEquals(35, Body.age(LocalDate.of(1990, 11, 11), today))
+    }
+
+    // ── The stored changes ──────────────────────────────────────────────────
+
+    @Test
+    fun theFirstBaseAppliesToAllDaysAndALaterChangeFromToday() {
+        val s = store()
+        s.save(empty, filled.check(empty.bodyNow(today), today).change!!, today, at, ::outbox)
+        val cfg = empty.with(s)
+        assertEquals(BodyValues("FEMALE", 60.0, 183.0, 34.0), cfg.scoreBody().on(today.minusYears(3)))
+        assertFalse(cfg.bodyNow(today).first)
+        // A second change on the same day: only from that day, also when the first base is of the same day.
+        s.save(cfg, BodySetting("", maxHr = 190), today, at.plusSeconds(60), ::outbox)
+        val body = empty.with(s).scoreBody()
+        assertEquals(183.0, body.on(today.minusDays(1)).maxHr!!, 0.0)
+        assertEquals(190.0, body.on(today).maxHr!!, 0.0)
+        assertEquals(setOf("maxHr", "restingHr", "vo2Max"), body.estimatedOn(today.minusDays(1)))
+        assertEquals(setOf("restingHr", "vo2Max"), body.estimatedOn(today))
+        assertEquals(listOf(Body.OLDEST, "$today"), s.all().map { it.from })
+    }
+
+    /** Each kind of present value stops a base for all days. */
+    @Test
+    fun aPresentValueStopsAFirstBase() {
+        assertFalse(polar.bodyNow(today).first)
+        assertFalse(empty.copy(polar = listOf(PolarBase(Body.OLDEST, vo2Max = 40.0))).bodyNow(today).first)
+        assertFalse(empty.copy(body = listOf(BodySetting("2026-11-01", weightKg = 70f))).bodyNow(today).first)
+        assertTrue(empty.copy(polar = listOf(PolarBase(Body.OLDEST)), body = emptyList()).bodyNow(today).first)
+    }
+
+    /** The clock of the phone went back, or the laptop had a wrong clock: the last change of the user still wins. */
+    @Test
+    fun theLastChangeWinsWithAWrongClock() {
+        val s = store()
+        val cfg = polar.copy(changes = listOf(BodySetting("$today", maxHr = 170, written = "2026-11-10T11:00:00+01:00")))
+        s.save(cfg, BodySetting("", maxHr = 180), today, Instant.parse("2026-11-10T08:00:00Z"), ::outbox)
+        assertEquals(180, cfg.with(s).bodyNow(today).maxHr)
+        s.save(cfg.with(s), BodySetting("", maxHr = 181), today, Instant.parse("2026-11-10T07:00:00Z"), ::outbox)
+        assertEquals(181, cfg.with(s).bodyNow(today).maxHr)
+        // After a flight to the west, it is the day before.
+        s.save(cfg.with(s), BodySetting("", maxHr = 182), today.minusDays(1), at, ::outbox)
+        assertEquals(182, cfg.with(s).bodyNow(today).maxHr)
+        assertEquals(3, s.all().size)
+    }
+
+    @Test
+    fun aFailedWriteChangesNothing() {
+        store().add(BodySetting("", maxHr = 180), emptyList(), first = false, today, at)
+        val full = object : Disk() { override fun sync(out: java.io.FileOutputStream) = throw IOException("full") }
+        assertThrows(IOException::class.java) { store(disk = full).add(BodySetting("", maxHr = 190), emptyList(), first = false, today, at) }
+        assertEquals(listOf(180), store().all().map { it.maxHr })
+        // One unreadable file does not take the others away, and stays.
+        File(tmp.root, "body/2026-11-09T00-00-00Z.json").writeText("{")
+        assertEquals(listOf(180), store().all().map { it.maxHr })
+        assertEquals(2, File(tmp.root, "body").list()!!.size)
+    }
+
+    /** The log goes to the bucket and to the laptop: it says only that a value changed. */
+    @Test
+    fun theLogHoldsNoValue() {
+        store().save(empty, filled.check(empty.bodyNow(today), today).change!!, today, at) { throw IOException("66 kg") }
+        assertEquals(2, log.size)
+        for (v in listOf("183", "172", "66", "1990", "34", "60", "FEMALE")) assertTrue("$v in $log", log.none { v in it })
+    }
+
+    // ── The setup of the band ───────────────────────────────────────────────
+
+    @Test
+    fun theOwnValuesSetUpTheBand() {
+        assertNull(empty.ftuOn(today))
+        val s = store()
+        s.save(empty, filled.check(empty.bodyNow(today), today).change!!, today, at, ::outbox)
+        assertEquals(Ftu("FEMALE", "1990-01-01", 172f, 66f, 183, 60, 34, 10, "MOSTLY_SITTING", 480), empty.with(s).ftuOn(today))
+        s.save(polar, BodySetting("", restingHr = 55, vo2Max = 47), today, at.plusSeconds(1), ::outbox)
+        // With Polar, the other values of its setup stay.
+        val ftu = polar.copy(app = s.all().takeLast(1)).ftuOn(today)!!
+        assertEquals(listOf(55, 47, 190, 30, 420), listOf(ftu.restingHr, ftu.vo2Max, ftu.maxHr, ftu.trainingBackground, ftu.sleepGoalMinutes))
+    }
+
+    // ── The bucket ──────────────────────────────────────────────────────────
+
+    private class Bucket : ObjectStore {
+        val objects = linkedMapOf<String, ByteArray>()
+        val puts = mutableListOf<String>()
+        override fun put(name: String, body: ByteArray, condition: PutIf): String? {
+            puts += name
+            objects[name] = body
+            return "e"
+        }
+    }
+
+    private fun Bucket.open(name: String) = objects.getValue(name).let { b ->
+        JsonParser.parseString(String(GZIPInputStream(b.copyOfRange(Sealer.MAGIC.size, b.size).inputStream()).readBytes())).asJsonObject
+    }
+
+    private fun upload(b: Bucket) = uploadPending(outbox(), b, PhoneCopy({ _, _ -> null }, {}), log::add)
+
+    @Test
+    fun eachChangeIsItsOwnObject() {
+        val s = store()
+        val b = Bucket()
+        s.save(empty, filled.check(empty.bodyNow(today), today).change!!, today, at, ::outbox)
+        upload(b)
+        // Two changes at the same moment also have two names.
+        repeat(2) { s.save(empty.with(s), BodySetting("", maxHr = 185 + it), today, at, ::outbox) }
+        upload(b)
+        s.queue(outbox()) // each start of the app
+        assertEquals(0, upload(b))
+        assertEquals(listOf("raw/_phone_body/2026-11-10T09-15-30.123Z.json.nh", "raw/_phone_body/2026-11-10T09-15-30.124Z.json.nh",
+            "raw/_phone_body/2026-11-10T09-15-30.125Z.json.nh"), b.puts)
+        // remote.valid_name on the laptop accepts these names.
+        assertTrue(b.puts.all { Regex("raw/[a-z0-9_]+/[A-Za-z0-9._-]+").matches(it.removeSuffix(".nh")) })
+        val first = b.open(b.puts[0])
+        assertEquals("_phone_body", first["kind"].asString)
+        assertEquals(JsonParser.parseString("""{"from":"0001-01-01","sex":"FEMALE","birthDate":"1990-01-01","heightCm":172.0,"weightKg":66.0,"maxHr":183,
+            "restingHr":60,"vo2Max":34,"estimated":["maxHr","restingHr","vo2Max"],"written":"2026-11-10T09:15:30.123Z"}"""), first["data"])
+        assertEquals(JsonParser.parseString("""{"from":"2026-11-10","maxHr":186,"written":"2026-11-10T09:15:30.125Z"}"""), b.open(b.puts[2])["data"])
+    }
+
+    /** The upload removes a damaged waiting file of this kind. The next start of the app queues it again. */
+    @Test
+    fun aDamagedOrLostUploadComesBack() {
+        val s = store()
+        val b = Bucket()
+        s.save(empty, BodySetting("", maxHr = 185), today, at, ::outbox)
+        outbox().pending().single().second.writeBytes(ByteArray(10))
+        assertEquals(0, upload(b))
+        s.queue(outbox())
+        assertEquals(1, upload(b))
+        assertEquals(185, b.open(b.puts.single())["data"].asJsonObject["maxHr"].asInt)
+        // The outbox did not get it at all.
+        s.save(empty, BodySetting("", maxHr = 186), today, at) { throw IOException("full") }
+        s.queue(outbox())
+        assertEquals(1, upload(b))
+    }
+}

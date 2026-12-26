@@ -105,6 +105,40 @@ class ConfigUpdateTest {
         assertEquals(second, Config.load(apk(null)))
     }
 
+    /** The values of "About you" stay after an app update, a new `phone-setup`, and an APK without settings. */
+    @Test
+    fun theValuesOfTheAppStay() {
+        val first = Config.load(apk(settings()))!!
+        val prefs = stored()
+        val today = LocalDate.of(2026, 11, 10)
+        BodyStore.of(app).save(first, BodySetting("", maxHr = 181, restingHr = 52, estimated = listOf("maxHr")), today,
+            java.time.Instant.parse("2026-11-10T09:00:00Z")) { throw java.io.IOException("no outbox here") }
+        assertEquals(prefs, stored()) // apart from the configuration
+        val polar = """[{"from":"0001-01-01","sex":"MALE","restingHr":60.0,"maxHr":190.0,"vo2Max":45.0},
+            {"from":"2026-11-20","sex":"MALE","restingHr":55.0,"maxHr":188.0,"vo2Max":47.0}]"""
+        for (config in listOf(settings(), null, settings(bucket = "other-bucket"), settings(polar = polar), null)) {
+            val cfg = Config.load(apk(config))!!
+            assertEquals(BodyValues("MALE", 52.0, 181.0, 45.0), cfg.scoreBody().on(today))
+            assertEquals(190.0, cfg.scoreBody().on(today.minusDays(1)).maxHr!!, 0.0)
+            assertEquals(setOf("maxHr"), cfg.scoreBody().estimatedOn(today))
+            assertEquals(181, cfg.ftuOn(today)!!.maxHr)
+            assertEquals(78.5f, cfg.bodyNow(today).weightKg) // the setting of the laptop
+        }
+        // A later snapshot of Polar gives only the value that the user never set.
+        assertEquals(BodyValues("MALE", 52.0, 181.0, 47.0), Config.load(apk(null))!!.scoreBody().on(LocalDate.of(2026, 11, 20)))
+    }
+
+    /** The list with the write times comes first; the same change from the bucket and from the app counts one time. */
+    @Test
+    fun aPhoneSetupWithTheChangesOfTheApp() {
+        val change = """{"from":"2026-11-10","maxHr":181,"written":"2026-11-10T09:00:00Z"}"""
+        val json = settings().dropLast(1) + ""","changes":[{"from":"2026-11-10","maxHr":170,"written":"2026-11-10T08:00:00+00:00"},$change]}"""
+        val cfg = Config.load(apk(json))!!
+        assertEquals(181.0, cfg.scoreBody().on(LocalDate.of(2026, 11, 10)).maxHr!!, 0.0)
+        val own = Records.gson.fromJson(change, BodySetting::class.java)
+        assertEquals(cfg.settings(), cfg.copy(app = listOf(own)).settings())
+    }
+
     /** A new user: no settings, thus the app stops at its first screen. */
     @Test
     fun aNewInstallOfAReleaseHasNoSettings() {
