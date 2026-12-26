@@ -102,5 +102,5 @@ uv run neverhealth phone-setup    # builds the new app and installs it over the 
 
 The data on the phone and on the laptop stays.
 
-The release page can have an APK of the phone app. You can use it for an update only when your app has the same key as the
-release. See [release.md](release.md).
+The release page can have an APK of the phone app. It cannot update the app of `phone-setup`, because it has another
+key. Continue to update with `phone-setup`. See [release.md](release.md).
