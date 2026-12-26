@@ -43,7 +43,7 @@ class LocalStore(
         val all = when {
             old == null -> fresh
             kind == "ble_nightly_recharge" -> BandMerge.recharge(data("ble_sleep", key) ?: archive.data("ble_sleep", safe), old, fresh)
-            else -> combined(kind, old, fresh)
+            else -> BandMerge.combine(kind, old, fresh)
         }
         if (target.exists() && !readable(target)) {
             // The caller could not merge with it. Perhaps a part of it is still of use.

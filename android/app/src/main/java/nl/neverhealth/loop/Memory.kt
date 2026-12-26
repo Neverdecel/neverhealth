@@ -1,6 +1,5 @@
 package nl.neverhealth.loop
 
-import com.google.gson.JsonElement
 import java.io.IOException
 
 /**
@@ -22,17 +21,3 @@ internal inline fun <T> orNoMemory(block: () -> T): T =
 
 /** As [runCatching], for a file that can be damaged. A lack of memory is no answer about the file: it is a [NoMemory]. */
 internal inline fun <T> readOrDamaged(block: () -> T): Result<T> = runCatching(block).onFailure { if (isNoMemory(it)) throw NoMemory() }
-
-private val SERIES = setOf("ble_hr247", "ble_ppi247", "ble_activity_samples")
-
-/**
- * [BandMerge.combine] of [old] and [fresh]. It hides each error, also a lack of memory: then it returns the larger of the
- * two, and the other one is lost. For a sample series, one of the two is correct only when it holds all of the other one.
- * Then a merge with the other one gives it back unchanged. If not, this throws a [NoMemory].
- */
-internal fun combined(kind: String, old: JsonElement?, fresh: JsonElement): JsonElement {
-    val merged = BandMerge.combine(kind, old, fresh)
-    if (kind !in SERIES || old == null || (merged !== old && merged !== fresh)) return merged
-    if (BandMerge.combine(kind, if (merged === old) fresh else old, merged) !== merged) throw NoMemory()
-    return merged
-}

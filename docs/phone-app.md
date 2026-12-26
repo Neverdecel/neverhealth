@@ -695,8 +695,8 @@ tests are in `NoMemoryTest.kt`.
 1. Too little memory is an error of that day (`NoMemory`). The file on the phone does not change. The day stays open,
    and the next read gets it again. The other days go on.
 2. A damaged file keeps its own rule: it goes to the archive, and the new read takes its place.
-3. The merge of two reads hides each error and then keeps the larger one. Thus the app examines the result of a sample
-   series: when it does not hold all of the other read, the day is an error.
+3. The merge of two reads never chooses one of them for this reason (`BandMerge.kt`). The other one would be lost. The
+   day is an error, and the file on the phone does not change.
 4. A score row that cannot be calculated for this reason does not change. This also applies to a row that the app cannot
    write. The other rows go on, and the days stay open. The app log shows `Scores berekenen mislukt: ScoresOpen`.
 5. A damaged file in the outbox stays there when the copy of the phone does not fit in the memory. The next upload tries

@@ -157,31 +157,36 @@ class NoMemoryTest {
         assertEquals(before, files())
     }
 
-    /** [BandMerge.combine] hides each error and then returns the larger version. */
+    /** Without its rule, [BandMerge] takes the larger version, and the other one is lost. */
     @Test
     fun aMergeWithTooLittleMemoryDoesNotDropOneVersion() {
-        /** [data], but the memory runs out the first time that the merge looks into it. */
+        /** [data], but the memory runs out the first [left] times that the merge looks into it. */
         @Suppress("DEPRECATION")
-        class Once(val data: JsonElement) : JsonElement() {
-            var first = true
+        class Poor(val data: JsonElement, var left: Int) : JsonElement() {
             override fun deepCopy(): JsonElement = data.deepCopy()
-            override fun getAsJsonArray(): JsonArray { if (first) { first = false; throw OutOfMemoryError("test") }; return data.asJsonArray }
+            override fun getAsJsonArray(): JsonArray { if (left-- > 0) throw OutOfMemoryError("test"); return data.asJsonArray }
             override fun toString() = data.toString()
         }
-        for ((a, b) in listOf(hr(day, 1, 2, 3) to hr(day, 9), hr(day, 9) to hr(day, 1, 2, 3))) {
-            // One of the two is lost without the check.
-            assertEquals(3, hours(json("${BandMerge.combine("ble_hr247", Once(a), b)}")).size)
-            assertThrows(NoMemory::class.java) { combined("ble_hr247", Once(a), b) }
-            assertEquals(listOf(1, 2, 3, 9), hours(combined("ble_hr247", a, b)))
+        val night = json("""[{"date":"$day","result":{"sleepStartTime":"${day.minusDays(1)}T23:00+01:00","sleepEndTime":"${day}T07:00+01:00"}}]""")
+        val nap = json("""[{"date":"$day","result":{"sleepStartTime":"${day}T05:00+01:00","sleepEndTime":"${day}T07:00+01:00"}}]""")
+        // One failure, and a failure at each try.
+        for (times in listOf(1, Int.MAX_VALUE)) {
+            for ((kind, a, b) in listOf(
+                Triple("ble_hr247", hr(day, 1, 2, 3), hr(day, 9)), Triple("ble_hr247", hr(day, 9), hr(day, 1, 2, 3)), Triple("ble_sleep", night, nap),
+            )) {
+                assertThrows(NoMemory::class.java) { BandMerge.combine(kind, Poor(a, times), b) }
+                assertThrows(NoMemory::class.java) { BandMerge.combine(kind, a, Poor(b, times)) }
+            }
         }
-        // A correct result is not an error: a read that holds all, an empty read, and an unknown form.
+        assertEquals(listOf(1, 2, 3, 9), hours(BandMerge.combine("ble_hr247", hr(day, 1, 2, 3), hr(day, 9))))
+        // A correct result is not an error: a read that holds all, an empty read, and an unknown form (the longer text).
         val full = hr(day, 1, 2)
-        assertSame(full, combined("ble_hr247", hr(day, 1), full))
-        assertSame(full, combined("ble_hr247", full, JsonArray()))
+        assertSame(full, BandMerge.combine("ble_hr247", hr(day, 1), full))
+        assertSame(full, BandMerge.combine("ble_hr247", full, JsonArray()))
         val odd = json("""[{"date":"$day","other":"a long text without samples"}]""")
         val short = json("""[{"x":1}]""")
-        assertSame(odd, combined("ble_hr247", odd, short))
-        assertSame(odd, combined("ble_hr247", short, odd))
+        assertSame(odd, BandMerge.combine("ble_hr247", odd, short))
+        assertSame(odd, BandMerge.combine("ble_hr247", short, odd))
     }
 
     /** A damaged file that waits for the upload stays until the copy of the phone is readable. The other files go up. */
@@ -205,6 +210,30 @@ class NoMemoryTest {
         assertTrue(file.exists())
         assertEquals(emptyList<LocalDate>(), again)
         disk.poor = { false }
+        assertEquals(1, uploadPending(outbox, bucket, phone, log::add))
+        assertEquals("raw/ble_hr247/$day.json.nh", sent.last())
+    }
+
+    /** The copy of the phone is readable, but the memory runs out when the outbox makes the file again. */
+    @Test
+    fun anUploadThatCannotMakeAFileAgainSendsTheOthers() {
+        val s = store(Disk())
+        read(s) { take("ble_hr247", "$day") { hr(day, 1) }; take("ble_daily_summary", "$day") { json("""[{"steps":5}]""") } }
+        var poor = true
+        val outbox = Outbox(File(tmp.root, "outbox"), Sealer(ByteArray(32)) { m, _ -> if (poor) throw OutOfMemoryError("test") else m })
+        val file = outbox.pending().first { "hr247" in it.first }.second
+        file.writeBytes(file.readBytes().dropLast(1).toByteArray())
+        val sent = mutableListOf<String>()
+        val bucket = object : ObjectStore {
+            override fun put(name: String, body: ByteArray, condition: PutIf): String { sent += name; return "e" }
+        }
+        val again = mutableListOf<LocalDate>()
+        val phone = PhoneCopy({ kind, key -> s.data(kind, key) }, again::add)
+        assertEquals(1, uploadPending(outbox, bucket, phone, log::add))
+        assertEquals(listOf("raw/ble_daily_summary/$day.json.nh"), sent)
+        assertTrue(file.exists())
+        assertEquals(emptyList<LocalDate>(), again)
+        poor = false
         assertEquals(1, uploadPending(outbox, bucket, phone, log::add))
         assertEquals("raw/ble_hr247/$day.json.nh", sent.last())
     }
