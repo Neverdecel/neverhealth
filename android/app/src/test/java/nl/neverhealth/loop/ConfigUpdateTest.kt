@@ -1,0 +1,114 @@
+package nl.neverhealth.loop
+
+import android.app.Application
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.res.AssetManager
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import java.io.FileNotFoundException
+import java.time.LocalDate
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+/**
+ * An APK without settings (GitHub release) over an install of `neverhealth phone-setup`: the settings stay
+ * (docs/release.md). The storage of the app is the same, and the assets come from the new APK. Invented values.
+ */
+@RunWith(RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [35], application = Application::class)
+class ConfigUpdateTest {
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private val app: Context = RuntimeEnvironment.getApplication()
+
+    private val ftu = """{"sex":"MALE","birthDate":"1990-01-01","heightCm":180.0,"weightKg":80.0,"maxHr":190,"restingHr":60,
+        "vo2Max":45,"trainingBackground":20,"typicalDay":"MOSTLY_SITTING","sleepGoalMinutes":480}"""
+    private val weight = """[{"from":"2026-11-01","weightKg":78.5}]"""
+
+    /** [polar]: the list of the Polar values, new after version 0.18.1. */
+    private fun settings(bucket: String = "example-bucket", polar: String? = null) =
+        """{"endpoint":"https://example.invalid","bucket":"$bucket","accessKeyId":"example-id","secretAccessKey":"example-secret",
+        "publicKey":"j0DFrbaPJWJK5bIU6nZ6bslNgp09e14a0bpvPiE4KF8=","deviceId":"00000000","ftu":$ftu,"body":$weight""" +
+            (polar?.let { ""","polar":$it""" } ?: "") + "}"
+
+    /** The app of an APK with the asset [config]. Null: an APK of a release. */
+    private fun apk(config: String?): Context {
+        val file = tmp.newFile()
+        ZipOutputStream(file.outputStream()).use { zip ->
+            fun add(name: String, text: String) { zip.putNextEntry(ZipEntry(name)); zip.write(text.toByteArray()); zip.closeEntry() }
+            add("assets/licenses.txt", "text")
+            config?.let { add("assets/neverhealth-config.json", it) }
+        }
+        val assets = AssetManager::class.java.getDeclaredConstructor().newInstance()
+        val cookie = AssetManager::class.java.getMethod("addAssetPath", String::class.java).invoke(assets, file.path) as Int
+        check(cookie > 0)
+        return object : ContextWrapper(app) { override fun getAssets() = assets }
+    }
+
+    private fun stored() = app.getSharedPreferences("neverhealth", Context.MODE_PRIVATE).all
+
+    @Test
+    fun aReleaseKeepsTheSettingsOfThePresentInstall() {
+        val before = Config.load(apk(settings()))!!
+        assertEquals("example-bucket", before.bucket)
+        val storage = stored()
+
+        val release = apk(null)
+        assertThrows(FileNotFoundException::class.java) { release.assets.open("neverhealth-config.json") }
+        repeat(2) { // the first start, and each later start
+            val after = Config.load(release)!!
+            assertEquals(before, after) // endpoint, bucket, token, public key, band and body data
+            assertEquals("00000000", after.deviceId)
+            assertEquals(78.5f, after.ftuOn(LocalDate.of(2026, 11, 2))!!.weightKg)
+            // An install of 0.18.1 has no list of Polar values: one base for all dates.
+            assertNull(after.polar)
+            assertEquals(BodyValues("MALE", 60.0, 190.0, 45.0), after.scoreBody().on(LocalDate.of(2026, 11, 2)))
+        }
+        assertEquals(storage, stored())
+    }
+
+    @Test
+    fun aReleaseKeepsTheListOfThePolarValues() {
+        val polar = """[{"from":"0001-01-01","sex":"MALE","restingHr":60.0,"maxHr":190.0,"vo2Max":45.0},
+            {"from":"2026-11-05","sex":"MALE","restingHr":55.0,"maxHr":188.0,"vo2Max":null}]"""
+        val before = Config.load(apk(settings(polar = polar)))!!
+        val after = Config.load(apk(null))!!
+        assertEquals(before, after)
+        assertEquals(listOf(60.0, 55.0), after.polar!!.map { it.restingHr })
+        assertNull(after.polar!![1].vo2Max)
+        for (d in listOf("2026-11-04", "2026-11-05")) {
+            assertEquals(before.scoreBody().on(LocalDate.parse(d)), after.scoreBody().on(LocalDate.parse(d)))
+        }
+        assertEquals(55.0, after.scoreBody().on(LocalDate.of(2026, 11, 5)).restingHr!!, 0.0)
+    }
+
+    /** A later `phone-setup` replaces the settings only when they differ from those of the last `phone-setup`. */
+    @Test
+    fun aLaterPhoneSetupOperatesAfterARelease() {
+        val first = Config.load(apk(settings()))!!
+        Config.load(apk(null))
+        assertEquals(first, Config.load(apk(settings())))
+        val second = Config.load(apk(settings(bucket = "other-bucket")))!!
+        assertNotEquals(first, second)
+        assertEquals("other-bucket", second.bucket)
+        assertEquals(second, Config.load(apk(null)))
+    }
+
+    /** A new user: no settings, thus the app stops at its first screen. */
+    @Test
+    fun aNewInstallOfAReleaseHasNoSettings() {
+        assertNull(Config.load(apk(null)))
+        assertTrue(stored().isEmpty())
+    }
+}
