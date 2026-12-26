@@ -14,8 +14,8 @@ different firmware can operate differently.
 - The app does not update the firmware of the band. Polar Flow does this. The app shows the version (see
   "The firmware version of the band").
 - The day totals can be too low after a reset of the band (see "Day totals after a reset").
-- The app gets the body data for the setup of the band from Polar (`physical_info`). Without this data,
-  the app cannot set up a band after a factory reset (see "Settings").
+- The setup of the band after a factory reset needs all body values, from Polar (`physical_info`) or from the user.
+  If a value is missing, the app first shows a button to the screen *About you* (see [scores.md](scores.md), "Body settings").
 
 ## Why, and what it costs
 
@@ -182,8 +182,8 @@ settings are:
 - the physical data for first use after a factory reset (from the last `physical_info` that has all these values),
 - the values of Polar that the scores use, each with its start date (see [scores.md](scores.md),
   "The Polar snapshots"),
-- the body settings of `neverhealth body`, each with its start date (see [scores.md](scores.md),
-  "Body settings").
+- the body settings of `neverhealth body` and the changes of the app that are in the bucket, each with its start
+  date (see [scores.md](scores.md), "Body settings").
 
 Because the APK holds the phone token, the APK is a secret. Send it only to yourself.
 
@@ -192,7 +192,8 @@ Because the APK holds the phone token, the APK is a secret. Send it only to your
 The app sends its state and its logs with each sync, also when the sync fails. They go through the
 same outbox and encryption as the band data. The kinds are `_phone_state`, `_phone_log` and
 `_phone_sdklog`, with the date as key. `neverhealth phone-log` shows them on the laptop. The score
-rows go the same route, as `_phone_scores` (see [scores.md](scores.md)). Details:
+rows go the same route, as `_phone_scores` (see [scores.md](scores.md)). Each change of the body values also goes
+this route, as `_phone_body`. The logs never hold a body value. Details:
 [android/README.md](../android/README.md), "Diagnostics".
 
 - `Logs.kt` writes one file for each day: the app log and the Polar SDK log. It keeps 14 days. It
