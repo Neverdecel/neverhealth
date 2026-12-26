@@ -84,7 +84,7 @@ class LookScreenshotTest {
             Page("trends-empty", 740, 900) { WithTabs(Tab.TRENDS) { TrendsScreen(TrendsState(day, emptyMap())) } },
             Page("training-blocked", 740, 740) { WithTabs(Tab.TRAINING) { TrainingScreen(TrainingStart(Demo.ZONES, blocked, null), onStart = {}, onFix = {}) } },
             Page("training-saving", 740, 740) { WithTabs(Tab.TRAINING) { TrainingScreen(TrainingStart(Demo.ZONES, sync, null, saving = true, placement = Placement.UPPER_ARM), onStart = {}, onFix = {}) } },
-            Page("loop-blocked", 1000, 1900) { WithTabs(Tab.LOOP) { LoopScreen(loop.copy(sync = blocked, battery = 8, syncsToday = reads.map { it.copy(ok = false) },
+            Page("loop-blocked", 1000, 1900) { WithTabs(Tab.LOOP) { LoopScreen(loop.copy(sync = blocked, battery = 8, localDays = 1096, syncsToday = reads.map { it.copy(ok = false) },
                 storage = 400_000L to 15_000_000L, flowInstalled = true, history = Stored(1096, 1_240_000_000, low = true))) {} } },
             Page("loop-stale", 740, 1400) { WithTabs(Tab.LOOP) { LoopScreen(loop.copy(sync = stale, pending = 12, cleanup = BandCleanup.notice(CleanupState.Data(stopped = "test")))) {} } },
         ) + setup()

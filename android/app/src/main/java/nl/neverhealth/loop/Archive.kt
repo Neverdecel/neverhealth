@@ -103,7 +103,7 @@ class Archive(val dir: File, val disk: Disk = Disk()) {
 
     /**
      * Pack the waiting records, the oldest first. It starts no new record after [budgetMs], thus a large backlog takes
-     * some calls. One call at a time. No lock that a reader or a [take] needs is held during the work. Never throws an
+     * some calls. A record that has no room for its packed file waits, and the smaller ones go on. One call at a time. No lock that a reader or a [take] needs is held during the work. Never throws an
      * [Exception]: what does not work stays as it is, for the next call.
      */
     fun pack(budgetMs: Long, log: (String) -> Unit) {
@@ -113,12 +113,16 @@ class Archive(val dir: File, val disk: Disk = Disk()) {
                 .sortedWith(compareBy({ it in failed }, { it.name.take(10) }, { it.name.length }, { it.name }))
             val start = System.nanoTime()
             var error: Exception? = null
-            for ((i, file) in files.withIndex()) {
-                if (i > 0 && System.nanoTime() - start >= budgetMs * 1_000_000) break
-                if (disk.free(dir) < MIN_FREE) {
-                    log("Archief: minder dan 1 GB vrij op de telefoon, ${files.size - i} bestand(en) wachten. Er wordt niets gewist")
-                    break
+            var tried = 0
+            var large = 0
+            for (file in files) {
+                if (tried > 0 && System.nanoTime() - start >= budgetMs * 1_000_000) break
+                // The packed file comes next to the original for a moment. It is almost never larger than the original.
+                if (disk.free(dir) < file.length() + MARGIN) {
+                    large++ // a smaller one can still fit, and gives space
+                    continue
                 }
+                tried++
                 try {
                     pack(file)
                     failed -= file
@@ -127,6 +131,7 @@ class Archive(val dir: File, val disk: Disk = Disk()) {
                     error = error ?: e
                 }
             }
+            if (large > 0) log("Archief: te weinig vrije ruimte om $large bestand(en) in te pakken. Ze blijven heel, er is niets gewist")
             error?.let { log("Archief: inpakken mislukt, er is niets verloren: ${it.javaClass.simpleName} ${it.message}") }
         } catch (e: Exception) {
             log("Archief: inpakken mislukt, er is niets verloren: ${e.javaClass.simpleName} ${e.message}")
@@ -203,8 +208,8 @@ class Archive(val dir: File, val disk: Disk = Disk()) {
     fun files(): Sequence<File> = sequenceOf(waiting, packed).flatMap { it.walkTopDown() }.filter { it.isFile }
 
     companion object {
-        /** With less free space, the app packs nothing, and thus deletes nothing. */
-        const val MIN_FREE = 1_000_000_000L
+        /** The free space that stays while a record is packed. */
+        const val MARGIN = 50_000_000L
         private const val BUFFER = 1 shl 16
         private const val HEAD = 1024
     }

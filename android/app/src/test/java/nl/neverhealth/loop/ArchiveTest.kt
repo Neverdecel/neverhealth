@@ -156,19 +156,51 @@ class ArchiveTest {
         }
     }
 
+    private fun space(bytes: () -> Long) = object : Faulty() { override fun free(dir: File) = bytes() }
+
+    /** Packing gives space, thus it goes on below the limit of the line on the screen. */
     @Test
-    fun withLittleFreeSpaceNothingIsDeleted() {
-        val full = object : Faulty() { override fun free(dir: File) = Archive.MIN_FREE - 1 }
-        val s = store(disk = full)
+    fun withLittleFreeSpaceARecordIsStillPacked() {
+        val s = store(disk = space { 500_000_000L })
         s.put("ble_hr247", "$old", "test", hr(old, 1))
-        full.steps.clear()
         s.prune()
-        assertEquals(listOf("rename $old.json"), full.steps)
-        assertEquals(listOf("$old.json"), waiting())
-        assertTrue(s.stored().low)
-        assertTrue(log.single(), "minder dan 1 GB" in log.single())
-        store().prune()
         assertEquals(listOf("$old.json.gz"), packed())
+        assertEquals(emptyList<String>(), waiting())
+        assertEquals(hr(old, 1), s.archive.data("ble_hr247", "$old"))
+        assertTrue(s.stored().low)
+        assertEquals(emptyList<String>(), log)
+    }
+
+    /** The oldest record does not fit: it stays whole, and it does not hold the smaller ones, also without time left. */
+    @Test
+    fun aRecordThatDoesNotFitWaitsAndASmallerOneIsPacked() {
+        var free = Archive.MARGIN + 50_000
+        val disk = space { free }
+        val s = store(disk = disk)
+        val large = hr(old, *IntArray(24) { it }).asJsonArray.apply { repeat(3000) { add(get(0).deepCopy()) } }
+        s.put("ble_ppi247", "$old", "test", large)
+        val bytes = File(s.dir, "ble_ppi247/$old.json").readBytes()
+        assertTrue("${bytes.size}", bytes.size > 50_000)
+        for (i in 1L..2L) s.put("ble_hr247", "${old.plusDays(i)}", "test", hr(old, 1))
+        disk.steps.clear()
+        for (i in 1..3) {
+            s.prune(budgetMs = 0)
+            assertEquals(minOf(i, 2), packed().size)
+            assertEquals("one line for each call", i, log.count { "te weinig vrije ruimte om 1 bestand(en)" in it })
+        }
+        assertEquals(3, log.size)
+        assertFalse(disk.steps.any { it == "delete $old.json" || it == "write $old.json.gz.tmp" })
+        assertTrue(bytes.contentEquals(File(s.archive.dir, "waiting/ble_ppi247/$old.json").readBytes()))
+        assertEquals(large, s.archive.data("ble_ppi247", "$old"))
+        for (i in 1L..2L) assertEquals(hr(old, 1), s.archive.data("ble_hr247", "${old.plusDays(i)}"))
+        // Exactly the size of the file and the margin is sufficient.
+        free = Archive.MARGIN + bytes.size - 1
+        s.prune()
+        assertEquals(listOf("$old.json"), waiting())
+        free++
+        s.prune()
+        assertEquals(emptyList<String>(), waiting())
+        assertEquals(large, s.archive.data("ble_ppi247", "$old"))
     }
 
     // ── A large backlog ─────────────────────────────────────────────────────

@@ -97,13 +97,15 @@ class LocalStore(
     fun stored(): Stored {
         val files = (dir.walkTopDown().filter { it.isFile } + archive.files()).toList()
         val days = files.filter { it.parentFile!!.name in DAY_KINDS && ".tmp" !in it.name }.map { it.name.take(10) }.distinct().size
-        return Stored(days, files.sumOf { it.length() }, dir.exists() && archive.disk.free(dir) < Archive.MIN_FREE)
+        return Stored(days, files.sumOf { it.length() }, dir.exists() && archive.disk.free(dir) < LOW_SPACE)
     }
 
     companion object {
         const val KEEP_DAYS = 30L
         /** The longest time of a [prune], apart from the last record: it is a part of the time of a read. */
         const val PACK_MS = 1_000L
+        /** With less free space, the Loop tab shows a line. It changes nothing else. */
+        const val LOW_SPACE = 1_000_000_000L
         private val DATE = Regex("""\d{4}-\d{2}-\d{2}""")
         /** A day counts when one of these is there. */
         private val DAY_KINDS = setOf("ble_sleep", "ble_hr247", "ble_daily_summary")

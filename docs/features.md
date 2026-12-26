@@ -252,7 +252,8 @@ The app shows a button only when it needs you, for example when Bluetooth is off
 - The app does not update the firmware of the band. Polar Flow does this.
 - The older days are not on a screen yet. The trends use the scores, and the app also keeps these for all time.
 - An app before this function deleted its days after 30 days. The history on the phone does not get these days back.
-- With less than 1 GB of free space on the phone, the app shows a line and packs nothing. It deletes nothing.
+- With less than 1 GB of free space on the phone, the app shows a line. It continues to pack, because this gives space.
+  When a day does not fit for the packing, it stays as it is. The app deletes nothing.
 - Without Polar Flow, the app deletes old files from the band after the upload. This part has no test with a real band
   yet. See [phone-app.md](phone-app.md), "Clean the band".
 - Polar Flow on the same phone deletes data from the band after it reads it. Then this app does not get everything.
