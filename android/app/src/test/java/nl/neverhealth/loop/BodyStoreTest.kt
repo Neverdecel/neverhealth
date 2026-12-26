@@ -180,6 +180,16 @@ class BodyStoreTest {
         assertEquals(4, s.all().size) // each one is its own record
     }
 
+    /** A second phone gave first values one day later, within the 48 hours: the oldest record still tells the first day. */
+    @Test
+    fun theOldestRecordTellsTheFirstDay() {
+        val one = BodySetting(Body.OLDEST, maxHr = 183, written = "2026-11-10T09:00:00Z")
+        val two = BodySetting(Body.OLDEST, maxHr = 190, written = "2026-11-11T10:00:00Z")
+        for (order in listOf(listOf(one, two), listOf(two, one))) {
+            assertEquals(today, Body.firstDay(order, java.time.ZoneOffset.UTC))
+        }
+    }
+
     /** Polar and the laptop never give a first base: a change on the same day applies from that day. */
     @Test
     fun onlyTheFirstValuesOfTheAppCanChangeForAllDays() {
