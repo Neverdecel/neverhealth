@@ -138,6 +138,11 @@ after the oldest such record applies from its own date (UTC). Thus the earlier s
 **Limit: time zones.** The app uses the time zone of the moment, thus after a flight the change of a day can start one
 day earlier or later.
 
+**Limit: first values with a wrong clock, or without the data of the laptop.** When the clock of the phone is far wrong at
+the first values, their `written` is also wrong, and the 48-hour rule can then use the wrong set for all days. When only the
+laptop has data of Polar and the app does not know it, the app asks for first values, and on the laptop these come above
+the values of Polar for all days: earlier scores can change.
+
 ### Estimated values
 
 A user can choose "I don't know" for three values. The app then calculates an estimate one time and stores it as the
