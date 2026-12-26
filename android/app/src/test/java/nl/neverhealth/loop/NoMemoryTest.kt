@@ -35,7 +35,7 @@ class NoMemoryTest {
     private class Stop : Error()
 
     /** The memory runs out in the middle of each file that [poor] names. */
-    private class Poor(var poor: (File) -> Boolean = { false }) : Disk() {
+    internal class Poor(var poor: (File) -> Boolean = { false }) : Disk() {
         override fun read(file: File): InputStream {
             val s = super.read(file)
             if (!poor(file)) return s

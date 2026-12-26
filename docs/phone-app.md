@@ -703,6 +703,10 @@ tests are in `NoMemoryTest.kt`.
 5. A damaged file in the outbox stays there when the copy of the phone does not fit in the memory. The next upload tries
    again, and the other files go up.
 
+The same applies to the body values that the user gave in the app (`BodyStore.kt`). When the app cannot read one of them,
+it does not mark the file as damaged and it does not calculate a score without it. The sync tries again, and the screen
+stays or tries again. Only a training starts without these values: the recording is more important than the zones.
+
 The app writes a score row in the same way as a record: a new file, `fsync`, the new name, and `fsync` of the folder. Thus
 an error or a power loss never leaves half a row.
 

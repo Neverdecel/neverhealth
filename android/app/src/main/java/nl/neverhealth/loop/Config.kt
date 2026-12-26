@@ -90,16 +90,32 @@ data class Config(
 
         private const val ASSET = "neverhealth-config.json"
 
-        fun load(ctx: Context): Config? {
+        /**
+         * The configuration with the changes of the app; null: this build has no settings. Throws [NoMemory]: that is
+         * not "no settings", and the scores must not run without a change of the user.
+         */
+        fun load(ctx: Context, disk: Disk = Disk()): Config? = stored(ctx)?.let {
+            val own = BodyStore.of(ctx, disk)
+            it.copy(app = own.all(), damaged = own.damaged(), unseen = own.unseen())
+        }
+
+        /** For a training: with too little memory for the changes of the app, the configuration without them. */
+        fun loadForTraining(ctx: Context, disk: Disk = Disk()): Config? = try {
+            load(ctx, disk)
+        } catch (e: NoMemory) {
+            Status(ctx).log("Training: te weinig geheugen voor de lichaamsgegevens uit de app")
+            stored(ctx)
+        }
+
+        private fun stored(ctx: Context): Config? {
             val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            val asset = runCatching { ctx.assets.open(ASSET).use { String(it.readBytes()) } }.getOrNull()
+            val asset = readOrDamaged { ctx.assets.open(ASSET).use { String(it.readBytes()) } }.getOrNull()
             if (asset != null && sha256Hex(asset.toByteArray()) != prefs.getString("asset_sha", null)) {
-                runCatching { parse(asset) }.onSuccess { cfg ->
+                readOrDamaged { parse(asset) }.onSuccess { cfg ->
                     prefs.edit().putString(KEY, gson.toJson(cfg)).putString("asset_sha", sha256Hex(asset.toByteArray())).apply()
                 }
             }
-            return prefs.getString(KEY, null)?.let { runCatching { gson.fromJson(it, Config::class.java) }.getOrNull() }
-                ?.let { val own = BodyStore.of(ctx); it.copy(app = own.all(), damaged = own.damaged(), unseen = own.unseen()) }
+            return prefs.getString(KEY, null)?.let { readOrDamaged { gson.fromJson(it, Config::class.java) }.getOrNull() }
         }
 
         fun parse(json: String): Config {

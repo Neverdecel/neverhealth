@@ -14,10 +14,12 @@ import java.time.temporal.ChronoUnit
 class BodyStore(private val dir: File, private val disk: Disk = Disk(), private val log: (String) -> Unit = {}) {
     private fun files() = dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty().sortedBy { it.name }
 
-    private fun read(f: File): BodySetting? = runCatching {
-        Records.gson.fromJson(f.readText(), BodySetting::class.java)!!
+    /** Null: the file is damaged. Too little memory is a [NoMemory]: that says nothing about the file. */
+    private fun read(f: File): BodySetting? = readOrDamaged {
+        Records.gson.fromJson(disk.read(f).use { String(it.readBytes()) }, BodySetting::class.java)!!
     }.onFailure { log("Lichaamsgegevens: een bestand is onleesbaar en telt niet mee. Het blijft staan") }.getOrNull()
 
+    /** Throws [NoMemory], as all functions that read the files: without one change, the scores would be wrong. */
     fun all(): List<BodySetting> = files().mapNotNull(::read)
 
     /** An unreadable file that the user did not see on the screen yet. */
@@ -57,7 +59,8 @@ class BodyStore(private val dir: File, private val disk: Disk = Disk(), private 
     fun save(cfg: Config, change: BodySetting, today: LocalDate = LocalDate.now(), now: Instant = Instant.now(), outbox: () -> Outbox) {
         val present = cfg.bodyNow(today)
         add(change, cfg.settings(), first = present.first || present.firstDay, today, now)
-        seen()
+        // The change is safe now. When this fails, the line stays on the screen until the next save.
+        runCatching { seen() }.onFailure { log("Lichaamsgegevens: controle na het opslaan mislukt: ${it.javaClass.simpleName}") }
         runCatching { queue(outbox()) }.onFailure { log("Lichaamsgegevens nog niet klaar voor de upload: ${it.javaClass.simpleName}") }
     }
 
@@ -81,6 +84,6 @@ class BodyStore(private val dir: File, private val disk: Disk = Disk(), private 
             of(ctx).queue(SharedOutbox.get(ctx, cfg))
         }
 
-        fun of(ctx: Context) = BodyStore(File(ctx.filesDir, "body"), log = Status(ctx)::log)
+        fun of(ctx: Context, disk: Disk = Disk()) = BodyStore(File(ctx.filesDir, "body"), disk, log = Status(ctx)::log)
     }
 }

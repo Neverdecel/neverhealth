@@ -152,6 +152,21 @@ class ConfigUpdateTest {
         assertTrue(!Config.load(apk(null))!!.damaged)
     }
 
+    /** Too little memory is not "no settings", and not a configuration without the change. Only a training goes on without it. */
+    @Test
+    fun tooLittleMemoryIsNotAnEmptyConfiguration() {
+        val ctx = apk(settings())
+        BodyStore.of(app).save(Config.load(ctx)!!, BodySetting("", maxHr = 181), LocalDate.of(2026, 11, 10),
+            java.time.Instant.parse("2026-11-10T09:00:00Z")) { throw java.io.IOException("full") }
+        val poor = NoMemoryTest.Poor { true }
+        assertThrows(NoMemory::class.java) { Config.load(ctx, poor) }
+        val training = Config.loadForTraining(ctx, poor)!!
+        assertEquals("00000000", training.deviceId)
+        assertNull(training.app)
+        assertEquals(181, Config.load(ctx)!!.bodyNow(LocalDate.of(2026, 11, 10)).maxHr)
+        assertEquals(Config.load(ctx), Config.loadForTraining(ctx))
+    }
+
     /**
      * A change that did not get to the outbox: the next start of the app queues it. The Polar SDK and WorkManager do not
      * start here, thus onCreate can stop after the queue started. No encryption here: CryptoTest checks it.

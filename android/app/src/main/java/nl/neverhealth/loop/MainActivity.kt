@@ -92,8 +92,12 @@ class App : Application() {
         // A training that Android stopped: save what its journal holds.
         Thread { TrainingState.recover(this) }.start()
         // Background sync only once the wizard is done; before that it would race the wizard's steps.
-        if (Config.load(this) != null && Setup(this).finished) SyncWorker.schedule(this)
-        else WorkManager.getInstance(this).cancelUniqueWork("periodic")
+        try {
+            if (Config.load(this) != null && Setup(this).finished) SyncWorker.schedule(this)
+            else WorkManager.getInstance(this).cancelUniqueWork("periodic")
+        } catch (e: NoMemory) { // not "no settings": the planned sync stays as it is
+            Logs.app("Start: ${e.message}, de geplande sync blijft staan")
+        }
     }
 }
 
@@ -243,8 +247,8 @@ class MainActivity : ComponentActivity() {
             when {
                 c.errors.isNotEmpty() -> form = form.copy(tried = true)
                 c.change == null -> {
-                    if (now.unseen) { BodyStore.of(this).seen(); bodyChanges++ }
-                    close()
+                    val done = !now.unseen || runCatching { BodyStore.of(this).seen(); bodyChanges++ }.isSuccess
+                    if (done) close() else failed = true
                 }
                 saveBody(cfg, c.change) -> close()
                 else -> failed = true
@@ -305,11 +309,19 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Root() {
-        val cfg = remember(bodyChanges) { Config.load(this) }
+        var tries by remember { mutableIntStateOf(0) }
+        val held = remember { arrayOfNulls<Config>(1) }
+        // Too little memory is not "no settings": the last configuration stays, and the app tries again.
+        val noMemory = remember(bodyChanges, tries) {
+            try { held[0] = Config.load(this); false } catch (e: NoMemory) { true }
+        }
+        if (noMemory) LaunchedEffect(bodyChanges, tries) { delay(5_000); tries++ }
+        val cfg = held[0]
         if (cfg == null) {
             Column(Modifier.padding(24.dp)) {
                 Text("neverhealth", style = MaterialTheme.typography.headlineMedium, color = Dk.ink)
-                Text("This build has no settings. Build the app on the laptop with: uv run neverhealth phone-setup", color = Dk.label)
+                if (noMemory) Text("Your phone has too little free memory at this moment. The app tries again by itself.", color = Dk.label)
+                else Text("This build has no settings. Build the app on the laptop with: uv run neverhealth phone-setup", color = Dk.label)
             }
             return
         }
@@ -503,9 +515,12 @@ class MainActivity : ComponentActivity() {
                     val scores = SharedScores.get(this@MainActivity)
                     // The first start after an update: the score rows come before the first sync. After a new
                     // method version, the rows of the local copy are calculated again.
-                    if (ScoreRows.due(scores, body)) {
-                        ScoreRows.update(local, scores, SharedOutbox.get(this@MainActivity, cfg), body, now.toLocalDate())
-                    }
+                    // An error here does not take the days off the screen: they show with the rows that are there.
+                    runCatching {
+                        if (ScoreRows.due(scores, body)) {
+                            ScoreRows.update(local, scores, SharedOutbox.get(this@MainActivity, cfg), body, now.toLocalDate())
+                        }
+                    }.onFailure { status.log("Scores bijwerken mislukt: ${it.javaClass.simpleName} ${it.message}") }
                     TodayData.load(local, scores, now.toLocalDate(), body)
                 }.onFailure { status.log("Scherm laden mislukt: ${it.javaClass.simpleName} ${it.message}") }
                     .getOrDefault(emptyList())

@@ -61,7 +61,7 @@ class BodyReader : JsonDeserializer<BodySetting?> {
         private val DATE = Regex("(19|20)[0-9]{2}-[0-9]{2}-[0-9]{2}")
         private val TIME = Regex("20[0-9]{2}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?(Z|[+-](0[0-9]|1[0-4]):[0-5][0-9])")
 
-        fun read(json: JsonElement): BodySetting? = runCatching {
+        fun read(json: JsonElement): BodySetting? = readOrDamaged {
             val o = json.asJsonObject
             fun field(name: String) = o[name]?.takeIf { !it.isJsonNull }?.asJsonPrimitive
             fun text(name: String) = field(name)?.also { require(it.isString) }?.asString

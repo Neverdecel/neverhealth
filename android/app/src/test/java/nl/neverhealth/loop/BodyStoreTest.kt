@@ -268,6 +268,43 @@ class BodyStoreTest {
         assertTrue(File(file.path + ".damaged").exists())
     }
 
+    /** Too little memory is not a damaged file: no score runs without the value, and the good file keeps its name. */
+    @Test
+    fun tooLittleMemoryIsNotADamagedChange() {
+        val disk = NoMemoryTest.Poor()
+        val s = store(disk = disk)
+        s.add(BodySetting("", maxHr = 180), emptyList(), first = false, today, at)
+        val bad = File(tmp.root, "body/2026-11-09T00-00-00Z.json").apply { writeText("{") }
+        val names = File(tmp.root, "body").list()!!.toSet()
+        log.clear()
+        disk.poor = { it.name != bad.name }
+        for (read in listOf<() -> Any>({ s.all() }, { s.seen() }, { s.queue(outbox()) })) {
+            assertThrows(NoMemory::class.java) { read() }
+            assertEquals(names, File(tmp.root, "body").list()!!.toSet())
+        }
+        // A new change is also not stored: it needs the time of the last one.
+        assertThrows(NoMemory::class.java) { s.save(polar, BodySetting("", maxHr = 190), today, at, ::outbox) }
+        assertEquals(names, File(tmp.root, "body").list()!!.toSet())
+        // Only the file that is really damaged gets the other name.
+        disk.poor = { false }
+        s.seen()
+        assertEquals(names - bad.name + "${bad.name}.damaged", File(tmp.root, "body").list()!!.toSet())
+        assertEquals(listOf(180), s.all().map { it.maxHr })
+    }
+
+    /** Without a damaged file: [BodyStore.damaged] and [BodyStore.unseen] give no answer. */
+    @Test
+    fun tooLittleMemoryGivesNoAnswerAboutTheFiles() {
+        val disk = NoMemoryTest.Poor()
+        val s = store(disk = disk)
+        s.add(BodySetting("", maxHr = 180), emptyList(), first = false, today, at)
+        disk.poor = { true }
+        assertThrows(NoMemory::class.java) { s.damaged() }
+        assertThrows(NoMemory::class.java) { s.unseen() }
+        disk.poor = { false }
+        assertFalse(s.damaged() || s.unseen())
+    }
+
     /** The log goes to the bucket and to the laptop: it says only that a value changed. */
     @Test
     fun theLogHoldsNoValue() {
