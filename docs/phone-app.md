@@ -687,21 +687,28 @@ The rules are in `BandRead.kt`. The unit tests are in `BandReadTest.kt` and `Ban
 The counts are in `files/retries.json`. The SDK log text belongs to version 9.0.0. After an SDK update,
 examine the text again (`SdkFaults`). SDK 9.1.0 has `getSleepResults`, which gives the cause.
 
-### Too little memory
+### Too little memory, or a disk error
 
 A record can be 10 to 20 MB. When the app has too little memory to read its own copy, the copy is not absent and
-not damaged. Without a special rule, a shorter new read could replace a full day. The code is in `Memory.kt`. The unit
-tests are in `NoMemoryTest.kt`.
+not damaged. The same applies when the storage of the phone gives an error. Without a special rule, a shorter new read
+could replace a full day. The code is in `Memory.kt`. The unit tests are in `NoMemoryTest.kt`.
 
-1. Too little memory is an error of that day (`NoMemory`). The file on the phone does not change. The day stays open,
-   and the next read gets it again. The other days go on.
+1. Too little memory (`NoMemory`) or a disk error (`DiskError`) is an error of that day. The file on the phone does not change.
+   The day stays open, and the next read gets it again. The other days go on.
 2. A damaged file keeps its own rule: it goes to the archive, and the new read takes its place.
-3. The merge of two reads hides each error and then keeps the larger one. Thus the app examines the result of a sample
-   series: when it does not hold all of the other read, the day is an error.
+   An error in the content of a file (no correct JSON, a file that ends too early, a bad gzip) means "damaged". Each other
+   read error is a disk error.
+3. The merge of two reads (`BandMerge.kt`) hides each error and then keeps the larger one. Thus `MergeCheck.kt` calculates
+   the correct result by itself. When the merge gave a different one, the day is an error. This applies to the sample
+   series, the sleep, the day totals, the skin temperature and the nightly recharge. A training needs no
+   check: its rule is "the larger one".
 4. A score row that cannot be calculated for this reason does not change. This also applies to a row that the app cannot
    write. The other rows go on, and the days stay open. The app log shows `Scores berekenen mislukt: ScoresOpen`.
-5. A damaged file in the outbox stays there when the copy of the phone does not fit in the memory. The next upload tries
-   again, and the other files go up.
+5. A damaged file in the outbox stays there when the copy of the phone is not readable for this reason. The next
+   upload tries again, and the other files go up.
+6. A training that does not fit in the memory (`Pb.kt`) is an error, and not a training without a heart rate.
+7. The state of the cleanup (`CleanupState`) stops the cleanup for good only when its file is damaged. When the app
+   cannot read it for this reason, the cleanup waits for the next read.
 
 The same applies to the body values that the user gave in the app (`BodyStore.kt`). When the app cannot read one of them,
 it does not mark the file as damaged and it does not calculate a score without it. The sync tries again, and the screen
@@ -709,6 +716,10 @@ stays or tries again. Only a training starts without these values: the recording
 
 The app writes a score row in the same way as a record: a new file, `fsync`, the new name, and `fsync` of the folder. Thus
 an error or a power loss never leaves half a row.
+
+A journal of a training (`Journal.kt`) is the only copy of that training. The app deletes it only after the save. When the
+app cannot read or save it, the journal stays, and the next start of the app tries again. A new training first gives an old
+journal a different name.
 
 ### A crash when the connection drops (version 0.16.0)
 

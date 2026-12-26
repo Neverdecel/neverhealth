@@ -193,7 +193,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         val status = Status(ctx)
         val cfg = try {
             Config.load(ctx) ?: return Result.failure().also { status.log("Geen configuratie") }
-        } catch (e: NoMemory) {
+        } catch (e: NotRead) {
             status.log("Taak $mode niet gestart: ${e.message}")
             return if (runAttemptCount < BAND_RETRIES) Result.retry() else Result.failure()
         }

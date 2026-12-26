@@ -344,16 +344,19 @@ class Recorder(
         const val CLIMB_STEP_M = 3.0
         const val RECENT_S = 300
 
-        /** Rebuild a recording from the journal lines, after Android stopped the app. Null without a start line. */
+        /**
+         * Rebuild a recording from the journal lines, after Android stopped the app. Null without a start line. Throws
+         * [NoMemory]: the caller must not delete the journal then.
+         */
         fun fromJournal(lines: List<String>): Recorder? {
-            val head = lines.firstOrNull()?.let { runCatching { JsonParser.parseString(it).asJsonObject }.getOrNull() } ?: return null
+            val head = lines.firstOrNull()?.let { readOrDamaged { JsonParser.parseString(it).asJsonObject }.getOrNull() } ?: return null
             val start = head.get("start")?.asString?.let(LocalDateTime::parse) ?: return null
             val r = Recorder(
                 Sport.of(head.get("sport")?.asString), start, Zones(head.get("rest").asInt, head.get("max").asInt), 0L,
                 placement = Placement.of(head.get("placement")?.takeIf { it.isJsonPrimitive }?.asString),
             )
             for (line in lines.drop(1)) {
-                val e = runCatching { JsonParser.parseString(line) }.getOrNull() ?: continue
+                val e = readOrDamaged { JsonParser.parseString(line) }.getOrNull() ?: continue
                 when {
                     e.isJsonArray -> {
                         val a = e.asJsonArray

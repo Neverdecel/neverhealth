@@ -10,7 +10,10 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.channels.FileChannel
+import java.nio.file.Files
+import java.nio.file.NoSuchFileException
 import java.nio.file.StandardOpenOption
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.Arrays
 import java.util.concurrent.locks.ReentrantLock
 import java.util.zip.GZIPInputStream
@@ -18,7 +21,22 @@ import java.util.zip.GZIPOutputStream
 
 /** The steps on the disk that can fail. The tests stop or fail each of them. */
 open class Disk {
-    open fun read(file: File): InputStream = file.inputStream()
+    /** A [FileNotFoundException] only when [file] is not there. Java also gives it when the disk cannot open the file. */
+    open fun read(file: File): InputStream = try {
+        file.inputStream()
+    } catch (e: FileNotFoundException) {
+        throw if (exists(file)) IOException(e.message, e) else e
+    }
+
+    /** As [File.exists], but an error of the disk is a [DiskError] and not "no". */
+    open fun exists(file: File): Boolean = try {
+        Files.readAttributes(file.toPath(), BasicFileAttributes::class.java)
+        true
+    } catch (e: NoSuchFileException) {
+        false
+    } catch (e: IOException) {
+        throw DiskError(e)
+    }
 
     /** Write [file] in full. When this returns, the content is on the disk, also after a power loss. */
     open fun write(file: File, content: (OutputStream) -> Unit) =
@@ -80,7 +98,7 @@ class Archive(val dir: File, val disk: Disk = Disk()) {
     private fun waiting(kind: String, key: String, n: Int) = File(File(waiting, kind), name(key, n) + ".json")
     private fun packed(kind: String, key: String, n: Int) = File(File(packed, kind), name(key, n) + ".json.gz")
     private fun count(kind: String, key: String): Int =
-        generateSequence(1) { it + 1 }.first { !waiting(kind, key, it).exists() && !packed(kind, key, it).exists() } - 1
+        generateSequence(1) { it + 1 }.first { !disk.exists(waiting(kind, key, it)) && !disk.exists(packed(kind, key, it)) } - 1
 
     /** Take over [file], the record [kind]/[key] of the local store, as the newest version. */
     @Synchronized
@@ -92,7 +110,7 @@ class Archive(val dir: File, val disk: Disk = Disk()) {
 
     /**
      * The `data` part of the newest version that is readable, or null. An unreadable one stays, with a line in the [log].
-     * Throws [NoMemory]: the version is there, thus an older one or null is not the answer.
+     * Throws [NotRead]: the version is there, thus an older one or null is not the answer.
      */
     fun data(kind: String, key: String, log: (String) -> Unit = {}): JsonElement? =
         (count(kind, key) downTo 1).firstNotNullOfOrNull { n ->

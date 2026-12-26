@@ -172,6 +172,54 @@ class TrainingModeTest {
         assertEquals(Placement.UPPER_ARM, back.placement)
     }
 
+    private fun journal(at: LocalDateTime = start): List<String> = mutableListOf<String>().also { lines ->
+        val r = Recorder(Sport.RIDE, at, Zones(60, 190), startMs = 0, journal = { lines.add(it) })
+        for (s in 0..20) { r.onHr(s * 1_000L, 120 + s, listOf(500)); r.tick(s * 1_000L) }
+    }
+
+    /** The memory runs out while the app reads a journal: at the open, or in a line. The journal is the only copy. */
+    @Test
+    fun aJournalStaysWhenTheMemoryOrTheDiskFails() {
+        val dir = tmp.newFolder()
+        val file = java.io.File(dir, Journal.ACTIVE).apply { writeText(journal().joinToString("\n")) }
+        val text = file.readText()
+        val log = mutableListOf<String>()
+        for (why in listOf<() -> Throwable>({ OutOfMemoryError("test") }, { java.io.IOException("read failed: EIO") })) {
+            val bad = object : Disk() { override fun read(file: java.io.File) = throw why() }
+            Journal.recover(dir, bad, log::add) { error("nothing to save") }
+            // The save itself can also fail.
+            Journal.recover(dir, Disk(), log::add) { throw why() }
+        }
+        assertEquals(text, file.readText())
+        assertEquals(4, log.count { "het dagboek blijft" in it })
+
+        // A new training does not replace it, and the next start saves both.
+        Journal.setAside(dir, now = 5)
+        assertFalse(file.exists())
+        file.writeText(journal(start.plusDays(1)).joinToString("\n"))
+        Journal.setAside(dir, now = 5)
+        assertEquals(2, dir.list()!!.size)
+        val saved = mutableListOf<Recorder>()
+        Journal.recover(dir, Disk(), log::add, saved::add)
+        assertEquals(listOf(start, start.plusDays(1)), saved.map { it.start })
+        assertEquals(listOf(21, 21), saved.map { it.hrs.size })
+        assertEquals(0, dir.list()!!.size)
+    }
+
+    /** Gson can hide a lack of memory in its own exception. A real one depends on the size of the memory, thus the text shows the rule. */
+    @Test
+    fun aLackOfMemoryInAJournalLineIsAnError() {
+        val hidden = com.google.gson.JsonParseException("x", OutOfMemoryError("test"))
+        org.junit.Assert.assertThrows(NoMemory::class.java) { readOrDamaged { throw hidden } }
+        val source = java.io.File("src/main/java/nl/neverhealth/loop/TrainingMode.kt").readText().substringAfter("fun fromJournal").substringBefore("private fun JsonArray")
+        assertEquals(2, Regex("readOrDamaged \\{ JsonParser").findAll(source).count())
+        assertFalse("runCatching" in source)
+        // A damaged line still does not stop the others, and a damaged first line gives nothing.
+        val lines = journal()
+        assertEquals(20, Recorder.fromJournal(lines.toMutableList().also { l -> l[l.indexOfLast { it.startsWith("[") }] = "[1," })!!.hrs.size)
+        assertNull(Recorder.fromJournal(listOf("{") + lines.drop(1)))
+    }
+
     @Test
     fun theRecordKeepsThePlacementTheSkinTemperatureAndEachPpiBeat() {
         val r = Recorder(Sport.RIDE, start, Zones(60, 190), startMs = 10_000, placement = Placement.UPPER_ARM)

@@ -1,16 +1,41 @@
 package nl.neverhealth.loop
 
-import com.google.gson.JsonElement
+import com.google.gson.stream.MalformedJsonException
+import java.io.CharConversionException
+import java.io.EOFException
+import java.io.FileNotFoundException
 import java.io.IOException
+import java.nio.charset.CharacterCodingException
+import java.util.zip.ZipException
 
 /**
- * The app had too little memory for a record. That says nothing about the file: it is not damaged and not absent. As an
- * [IOException], it is an error of one day, and the other days go on (docs/phone-app.md, "Too little memory").
+ * The app could not read a file at this moment. That says nothing about the file: it is not damaged and not absent. As an
+ * [IOException], it is an error of one day, and the other days go on (docs/phone-app.md, "Too little memory, or a disk
+ * error").
  */
-class NoMemory : IOException("te weinig geheugen")
+sealed class NotRead(why: String, cause: Throwable? = null) : IOException(why, cause)
 
-/** Gson hides an [OutOfMemoryError] as the cause of a JsonParseException. */
-internal fun isNoMemory(e: Throwable): Boolean = generateSequence(e) { it.cause }.take(10).any { it is OutOfMemoryError || it is NoMemory }
+/** The app had too little memory for a record. */
+class NoMemory : NotRead("te weinig geheugen")
+
+/** The storage of the phone gave an error. */
+class DiskError(cause: Throwable) : NotRead("leesfout van de telefoonopslag (${cause.message})", cause)
+
+/** The causes of an error, the error itself first. Gson hides an [OutOfMemoryError] or an [IOException] in its own exception. */
+private fun causes(e: Throwable): Sequence<Throwable> = generateSequence(e) { it.cause }.take(10)
+
+internal fun isNoMemory(e: Throwable): Boolean = causes(e).any { it is OutOfMemoryError || it is NoMemory }
+
+/** These [IOException]s tell about the content of a file, or that it is not there ([Disk.read]). Each other one is an error of the disk. */
+private fun aboutTheFile(e: Throwable): Boolean =
+    e is MalformedJsonException || e is EOFException || e is ZipException || e is CharacterCodingException ||
+        e is CharConversionException || e is FileNotFoundException
+
+/** The [NotRead] that [e] means, or null when [e] tells about the file. */
+internal fun notRead(e: Throwable): NotRead? = when {
+    isNoMemory(e) -> NoMemory()
+    else -> causes(e).firstOrNull { it is IOException }?.let { it as? NotRead ?: if (aboutTheFile(it)) null else DiskError(it) }
+}
 
 /** Run [block]; a lack of memory is a [NoMemory]. Each other exception goes through as it is. */
 internal inline fun <T> orNoMemory(block: () -> T): T =
@@ -20,19 +45,5 @@ internal inline fun <T> orNoMemory(block: () -> T): T =
         throw if (isNoMemory(e)) NoMemory() else e
     }
 
-/** As [runCatching], for a file that can be damaged. A lack of memory is no answer about the file: it is a [NoMemory]. */
-internal inline fun <T> readOrDamaged(block: () -> T): Result<T> = runCatching(block).onFailure { if (isNoMemory(it)) throw NoMemory() }
-
-private val SERIES = setOf("ble_hr247", "ble_ppi247", "ble_activity_samples")
-
-/**
- * [BandMerge.combine] of [old] and [fresh]. It hides each error, also a lack of memory: then it returns the larger of the
- * two, and the other one is lost. For a sample series, one of the two is correct only when it holds all of the other one.
- * Then a merge with the other one gives it back unchanged. If not, this throws a [NoMemory].
- */
-internal fun combined(kind: String, old: JsonElement?, fresh: JsonElement): JsonElement {
-    val merged = BandMerge.combine(kind, old, fresh)
-    if (kind !in SERIES || old == null || (merged !== old && merged !== fresh)) return merged
-    if (BandMerge.combine(kind, if (merged === old) fresh else old, merged) !== merged) throw NoMemory()
-    return merged
-}
+/** As [runCatching], for a file that can be damaged. A lack of memory or a disk error is no answer about the file: it is a [NotRead]. */
+internal inline fun <T> readOrDamaged(block: () -> T): Result<T> = runCatching(block).onFailure { e -> notRead(e)?.let { throw it } }

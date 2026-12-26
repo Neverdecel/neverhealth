@@ -301,7 +301,7 @@ class BandGate {
 }
 
 /** What the cleanup must remember, in [file]. Each change is on the disk before the next step. */
-class CleanupState(private val file: File) {
+class CleanupState(private val file: File, private val disk: Disk = Disk()) {
     companion object {
         fun get(ctx: Context) = CleanupState(File(ctx.applicationContext.filesDir, "cleanup.json"))
     }
@@ -330,15 +330,19 @@ class CleanupState(private val file: File) {
         val said: List<String> = emptyList(),
     )
 
-    var data: Data = if (!file.exists()) Data() else
-        runCatching { Records.gson.fromJson(file.readText(), Data::class.java)!! }.getOrElse { Data(stopped = "de stand van het opruimen is onleesbaar") }
-        private set
+    private var loaded: Data? = null
+
+    /** Throws [NotRead]: that is no damaged file, and the next look tries again. A damaged file stops the cleanup for good. */
+    val data: Data
+        get() = loaded ?: (if (!disk.exists(file)) Data() else
+            readOrDamaged { disk.read(file).bufferedReader().use { Records.gson.fromJson(it, Data::class.java)!! } }
+                .getOrElse { Data(stopped = "de stand van het opruimen is onleesbaar") }).also { loaded = it }
 
     fun save(new: Data) {
         val tmp = File(file.path + ".tmp")
         tmp.outputStream().use { it.write(Records.gson.toJson(new).toByteArray()); it.fd.sync() }
         if (!tmp.renameTo(file)) throw IOException("Kan ${file.name} niet schrijven")
-        data = new
+        loaded = new
     }
 
     /**
@@ -384,6 +388,7 @@ class BandCleaner(
             currentCoroutineContext().ensureActive()
             if (e is Stuck) runCatching { stuck("", today) }
             runCatching { say(today, if (e is Wait) "Opruimen wacht: ${e.message}" else "Opruimen onderbroken: ${e.javaClass.simpleName} ${e.message}") }
+                .onFailure { if (it is NotRead) log("Opruimen wacht: ${it.message}") } // no state, thus no list of the lines of today
         }
     }
 
