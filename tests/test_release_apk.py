@@ -2,6 +2,7 @@
 tests give the output of aapt2 and apksigner. All keys and tokens here are invented."""
 
 import importlib.util
+import re
 import zipfile
 from pathlib import Path
 
@@ -100,6 +101,15 @@ def test_the_release_texts_say_use_at_your_own_risk(text):
     before, found, after = text.read_text().partition(RISK)
     assert found
     assert "\n## " not in before and "## Install" in after  # above the steps
+
+
+def test_the_workflow_signs_with_the_release_key_and_a_secret_password():
+    """Not the debug key of Android, and no password on the command line."""
+    workflow = (ROOT / ".github/workflows/release.yml").read_text()
+    assert "androiddebugkey" not in workflow
+    assert re.findall(r"--ks-key-alias[ =](\S+)", workflow) == ["neverhealth"]
+    assert re.findall(r"--(?:ks|key)-pass[ =](\S+)", workflow) == ["env:RELEASE_KEYSTORE_PASSWORD"] * 2
+    assert re.findall(r"RELEASE_KEYSTORE_PASSWORD: (.+)", workflow) == ["${{ secrets.RELEASE_KEYSTORE_PASSWORD }}"]
 
 
 def test_the_apk_has_the_license_of_neverhealth():
