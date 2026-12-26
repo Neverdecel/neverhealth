@@ -2,6 +2,8 @@
 
 Usage: uv run python -I port.py WORK_DIR [--apply]
 
+It needs a debug build on the phone (`neverhealth phone-setup`). An APK of a GitHub release refuses run-as.
+
 - Reads the local copy of the app (debug build, adb run-as) and keeps it in WORK_DIR/phone-before.tar.
 - For each band record: combines the phone version and the laptop version (data/raw/ble_*) with the
   rules of records.py, so that no sample is lost.

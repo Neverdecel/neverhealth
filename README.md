@@ -19,7 +19,7 @@ database of your full history.
 > **Not affiliated with, or endorsed by, Polar or WHOOP.** Their names describe the band and other products
 > only.
 
-This is a personal project for technical users. You build the app yourself. Read ["Status and
+This is a personal project for technical users. To start, you build the app yourself. Read ["Status and
 limits"](#status-and-limits) first.
 
 ## What the app shows
@@ -87,6 +87,8 @@ one Android phone.
 
 - You build the phone app yourself. It needs Android 13 or later. There is no app in a store, no service and no
   iPhone app.
+- An APK on the [release page](https://github.com/Neverdecel/neverhealth/releases) is only an update for an app that is
+  already set up and has the same key. **A new user cannot start with it yet.** See [docs/release.md](docs/release.md).
 - Development and use are on Linux. The tool does not run on Windows. macOS is not tested.
 - The messages of the command line are in Dutch. The phone app and the documentation are in English.
 - The first setup needs a Polar account one time, for your body data.
@@ -145,6 +147,7 @@ To delete all data: uninstall the app on the phone, delete the bucket and its to
 |---|---|
 | [docs/features.md](docs/features.md) | Each feature of the app, with an image and its limits |
 | [docs/setup.md](docs/setup.md) | How to set up your own band, and how to update |
+| [docs/release.md](docs/release.md) | How to install an APK of the release page, and how to make a release |
 | [docs/laptop.md](docs/laptop.md) | The command line, the notes, the database and the project structure |
 | [docs/scores.md](docs/scores.md) | The method of each score |
 | [docs/phone-app.md](docs/phone-app.md) | The design of the phone app |
