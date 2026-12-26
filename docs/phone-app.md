@@ -848,9 +848,9 @@ Version 0.5.2 gives the setup steps English text and makes them work without Pol
   - Load: the Load through the day, the time in the heart rate zones, and the part of each training.
     Since version 0.11.0, the Load comes from the MET of the band (see the paragraph of version
     0.11.0).
-- **Trends**: Sleep, Readiness, Load, HRV and RHR for a week, a month (days) or 6 months (weeks). The card
-  *Unusual periods* at the end opens the periods and their notes ([scores.md](scores.md), "Unusual periods").
-  The data comes from the score rows, thus the trends go back further than 30 days.
+- **Trends**: Sleep, Readiness, Load, HRV and RHR for a week, a month (days) or 6 months (weeks).
+  The data comes from the score rows, thus the trends go back further than 30 days. The card *Unusual periods* at the
+  end opens the periods and their notes ([scores.md](scores.md), "Unusual periods").
 - **Loop**: the band, the battery, the reads of today, where the data goes, the upload queue and
   Polar Flow.
 
