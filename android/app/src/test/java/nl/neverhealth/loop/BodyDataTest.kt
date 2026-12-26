@@ -225,6 +225,13 @@ class BodyDataTest {
             update(scores, b)
             assertEquals(max.toDouble(), scores.all().getValue(day).hrMax)
         }
+        // Also the two values that an earlier app did not have.
+        for ((i, change) in listOf(BodySetting("$day", restingHr = 50), BodySetting("$day", restingHr = 55), BodySetting("$day", vo2Max = 40),
+            BodySetting("$day", vo2Max = 50)).withIndex()) {
+            steps += change.copy(written = "2026-11-10T09:1$i:00Z")
+            assertTrue("$change", ScoreRows.due(scores, BodyData(listOf(first), steps.toList())))
+            update(scores, BodyData(listOf(first), steps.toList()))
+        }
     }
 
     /** Without any body data, the first base also gives the earlier days their heart rate part. */
