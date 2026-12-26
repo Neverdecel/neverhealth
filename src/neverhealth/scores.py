@@ -382,21 +382,27 @@ def _activity(con: Any) -> list[tuple[datetime, datetime, str]]:
         "SELECT ts_start, ts_end, zone FROM activity_zones ORDER BY ts_start").fetchall()]
 
 
+def energy_inputs(con: Any, nights: Mapping[date, Night], trainings: Sequence[tuple[Training, float | None]],
+                  hr: Mapping[date, list[Sample]]) -> energy.Inputs:
+    """The inputs of Energy and Load, from the tables of the database (read-only)."""
+    # The Readiness value R of each night sets the fill factor of Energy (method version 3).
+    ready_r = {}
+    for d, n in nights.items():
+        if n.sleep_start is not None and (rr := readiness(n, window(nights, d)).r) is not None:
+            ready_r[d] = rr
+    return energy.Inputs(
+        _energy_nights(con), _activity(con),
+        day_samples((s for day in hr.values() for s in day), (t for t, _ in trainings)),
+        [(t.start, t.end) for t, _ in trainings], ready_r, _met(con))
+
+
 def compute(con: Any, settings: Sequence[Mapping[str, Any]] = ()) -> list[dict[str, Any]]:
     """One score row per date, from the tables of the database (read-only). [settings]: body.load()."""
     nights = _nights(con)
     snapshots = _snapshots(con)
     hr = _hr_by_day(con)
     trainings = _trainings(con)
-    # The Readiness value R of each night sets the fill factor of Energy (method version 3).
-    ready_r = {}
-    for d, n in nights.items():
-        if n.sleep_start is not None and (rr := readiness(n, window(nights, d)).r) is not None:
-            ready_r[d] = rr
-    e_inputs = energy.Inputs(
-        _energy_nights(con), _activity(con),
-        day_samples((s for day in hr.values() for s in day), (t for t, _ in trainings)),
-        [(t.start, t.end) for t, _ in trainings], ready_r, _met(con))
+    e_inputs = energy_inputs(con, nights, trainings, hr)
     # The still periods of each date with a row, for the calm level of the stress while still (method version 6).
     still: dict[date, list[stress.Period]] = {}
     rows: list[dict[str, Any]] = []

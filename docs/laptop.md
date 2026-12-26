@@ -10,6 +10,7 @@ uv run neverhealth status                     # amount of data, last sync and er
 uv run neverhealth sync                       # get the new data from your own storage, then build the database
 uv run neverhealth build                      # build the database again from data/raw
 uv run neverhealth scores                     # the scores of the last 14 days
+uv run neverhealth test-constants             # test the provisional constants of the scores on your data
 uv run neverhealth body --max-hr 190          # body data, from today (then run phone-setup)
 uv run neverhealth phone-pair <code>          # pair the laptop with the phone one time, for install through Wi-Fi
 uv run neverhealth phone-log                  # state and logs of the phone app, for debugging
@@ -140,6 +141,7 @@ src/neverhealth/
   build.py      normalisation to DuckDB (schemas at the top)
   timeutil.py   time conventions
   notes.py      read and write data/notes.txt; joins the notes of the phone
+  constants.py  test of the provisional constants (`test-constants`)
   flags.py      baselines, flagged days and periods (the same rules as Periods.kt)
   review.py     interactive `review`
   analysis.py   helpers for notebooks
