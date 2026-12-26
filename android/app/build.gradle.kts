@@ -15,9 +15,9 @@ android {
         applicationId = "nl.neverhealth.loop"
         minSdk = 33 // Polar BLE SDK requirement
         targetSdk = 35
-        versionCode = 25
+        versionCode = 26
         // The build time in the name: the phone's state snapshot then tells which APK is installed.
-        versionName = "0.18.1+" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd.HHmm"))
+        versionName = "0.19.0+" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd.HHmm"))
     }
 
     buildTypes {
