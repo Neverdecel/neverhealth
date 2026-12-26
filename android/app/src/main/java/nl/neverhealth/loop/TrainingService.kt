@@ -46,7 +46,7 @@ object TrainingState {
     val live = MutableStateFlow<LiveView?>(null)
 
     /** The journal of the running training: the samples so far (see [Recorder]). */
-    fun journal(ctx: Context) = File(ctx.applicationContext.filesDir, "training/active.jsonl")
+    fun journal(ctx: Context) = File(ctx.applicationContext.filesDir, "training/${Journal.ACTIVE}")
 
     /**
      * A journal without a running training: Android stopped the app during a training. Save what it holds
@@ -56,24 +56,14 @@ object TrainingState {
         if (!running.value) saveJournal(ctx)
     }
 
-    /** Save the journal as a record and delete it. */
+    /** Save each journal as a record and delete it. A journal that gives an error stays. */
     internal fun saveJournal(ctx: Context) {
-        val file = journal(ctx)
-        if (!file.exists()) return
-        val status = Status(ctx)
-        runCatching {
-            val rec = Recorder.fromJournal(file.readLines())
-            if (rec != null && rec.hrs.isNotEmpty()) {
-                save(ctx, rec)
-                status.log("Training van ${rec.start} hersteld uit het dagboek: ${rec.hrs.size} s")
-            }
-            file.delete()
-        }.onFailure { status.log("Training herstellen mislukt: ${it.javaClass.simpleName} ${it.message}") }
+        Journal.recover(journal(ctx).parentFile!!, log = Status(ctx)::log) { save(ctx, it) }
     }
 
     /** The record goes to the local copy (for the screens and the scores) and to the outbox (for R2). */
     fun save(ctx: Context, rec: Recorder) {
-        val cfg = Config.load(ctx) ?: return
+        val cfg = Config.loadForTraining(ctx) ?: return
         val data = rec.record(BuildConfig.VERSION_NAME)
         val key = PhoneTraining.key(rec.start)
         SharedLocal.get(ctx).put(PhoneTraining.KIND, key, PhoneTraining.SOURCE, data)
@@ -83,7 +73,8 @@ object TrainingState {
         // the phone scores of a recovered training of an older day can stay without it (the laptop has it). A later
         // delete is not safe here: begin() writes the next journal to the same file. To correct: rename the journal
         // before the save, and delete that file after the score update.
-        thread { runCatching { ScoreRows.update(SharedLocal.get(ctx), SharedScores.get(ctx), SharedOutbox.get(ctx, cfg), cfg.scoreBody(), rec.start.toLocalDate()) } }
+        // The scores load the configuration again: they never run without the body changes of the app.
+        thread { runCatching { ScoreRows.update(SharedLocal.get(ctx), SharedScores.get(ctx), SharedOutbox.get(ctx, cfg), Config.load(ctx)!!.scoreBody(), rec.start.toLocalDate()) } }
     }
 }
 
@@ -138,7 +129,7 @@ class TrainingService : Service() {
 
     private fun begin(sport: Sport, placement: Placement) {
         if (recorder != null) return
-        val cfg = Config.load(this)
+        val cfg = runCatching { Config.loadForTraining(this) }.onFailure { status.log("Training: ${it.message}") }.getOrNull()
         gpsAllowed = sport.gps && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         val type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
             (if (gpsAllowed) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0)
@@ -153,8 +144,14 @@ class TrainingService : Service() {
         TrainingState.saveJournal(this)
         TrainingState.running.value = true
         val body = cfg.scoreBody()
-        val zones = Zones.of(SharedScores.get(this).all(), body.on(LocalDate.now()), body.highestMax)
-        val file = TrainingState.journal(this).apply { parentFile?.mkdirs(); delete() }
+        // The training starts also without the scores: then the zones come only from the body data.
+        val rows = runCatching { SharedScores.get(this).all() }
+            .onFailure { status.log("Training: scores lezen mislukt, zones zonder eerdere trainingen: ${it.javaClass.simpleName} ${it.message}") }
+            .getOrDefault(emptyMap())
+        val zones = Zones.of(rows, body.on(LocalDate.now()), body.highestMax)
+        val file = TrainingState.journal(this).apply { parentFile?.mkdirs() }
+        runCatching { Journal.setAside(file.parentFile!!) }
+            .onFailure { status.log("Training: het vorige dagboek kon niet apart: ${it.javaClass.simpleName} ${it.message}") }
         val writer = file.bufferedWriter().also { this.writer = it }
         var lines = 0
         val start = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS)

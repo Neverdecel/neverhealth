@@ -14,8 +14,8 @@ different firmware can operate differently.
 - The app does not update the firmware of the band. Polar Flow does this. The app shows the version (see
   "The firmware version of the band").
 - The day totals can be too low after a reset of the band (see "Day totals after a reset").
-- The app gets the body data for the setup of the band from Polar (`physical_info`). Without this data,
-  the app cannot set up a band after a factory reset (see "Settings").
+- The setup of the band after a factory reset needs all body values, from Polar (`physical_info`) or from the user.
+  If a value is missing, the app first shows a button to the screen *About you* (see [scores.md](scores.md), "Body settings").
 
 ## Why, and what it costs
 
@@ -182,8 +182,8 @@ settings are:
 - the physical data for first use after a factory reset (from the last `physical_info` that has all these values),
 - the values of Polar that the scores use, each with its start date (see [scores.md](scores.md),
   "The Polar snapshots"),
-- the body settings of `neverhealth body`, each with its start date (see [scores.md](scores.md),
-  "Body settings").
+- the body settings of `neverhealth body` and the changes of the app that are in the bucket, each with its start
+  date (see [scores.md](scores.md), "Body settings").
 
 Because the APK holds the phone token, the APK is a secret. Send it only to yourself.
 
@@ -192,7 +192,8 @@ Because the APK holds the phone token, the APK is a secret. Send it only to your
 The app sends its state and its logs with each sync, also when the sync fails. They go through the
 same outbox and encryption as the band data. The kinds are `_phone_state`, `_phone_log` and
 `_phone_sdklog`, with the date as key. `neverhealth phone-log` shows them on the laptop. The score
-rows go the same route, as `_phone_scores` (see [scores.md](scores.md)). Details:
+rows go the same route, as `_phone_scores` (see [scores.md](scores.md)). Each change of the body values also goes
+this route, as `_phone_body`. The logs never hold a body value. Details:
 [android/README.md](../android/README.md), "Diagnostics".
 
 - `Logs.kt` writes one file for each day: the app log and the Polar SDK log. It keeps 14 days. It
@@ -686,6 +687,40 @@ The rules are in `BandRead.kt`. The unit tests are in `BandReadTest.kt` and `Ban
 The counts are in `files/retries.json`. The SDK log text belongs to version 9.0.0. After an SDK update,
 examine the text again (`SdkFaults`). SDK 9.1.0 has `getSleepResults`, which gives the cause.
 
+### Too little memory, or a disk error
+
+A record can be 10 to 20 MB. When the app has too little memory to read its own copy, the copy is not absent and
+not damaged. The same applies when the storage of the phone gives an error. Without a special rule, a shorter new read
+could replace a full day. The code is in `Memory.kt`. The unit tests are in `NoMemoryTest.kt`.
+
+1. Too little memory (`NoMemory`) or a disk error (`DiskError`) is an error of that day. The file on the phone does not change.
+   The day stays open, and the next read gets it again. The other days go on.
+2. A damaged file keeps its own rule: it goes to the archive, and the new read takes its place.
+   An error in the content of a file (no correct JSON, a file that ends too early, a bad gzip) means "damaged". Each other
+   read error is a disk error.
+3. The merge of two reads (`BandMerge.kt`) hides each error and then keeps the larger one. Thus `MergeCheck.kt` calculates
+   the correct result by itself. When the merge gave a different one, the day is an error. This applies to the sample
+   series, the sleep, the day totals, the skin temperature and the nightly recharge. A training needs no
+   check: its rule is "the larger one".
+4. A score row that cannot be calculated for this reason does not change. This also applies to a row that the app cannot
+   write. The other rows go on, and the days stay open. The app log shows `Scores berekenen mislukt: ScoresOpen`.
+5. A damaged file in the outbox stays there when the copy of the phone is not readable for this reason. The next
+   upload tries again, and the other files go up.
+6. A training that does not fit in the memory (`Pb.kt`) is an error, and not a training without a heart rate.
+7. The state of the cleanup (`CleanupState`) stops the cleanup for good only when its file is damaged. When the app
+   cannot read it for this reason, the cleanup waits for the next read.
+
+The same applies to the body values that the user gave in the app (`BodyStore.kt`). When the app cannot read one of them,
+it does not mark the file as damaged and it does not calculate a score without it. The sync tries again, and the screen
+stays or tries again. Only a training starts without these values: the recording is more important than the zones.
+
+The app writes a score row in the same way as a record: a new file, `fsync`, the new name, and `fsync` of the folder. Thus
+an error or a power loss never leaves half a row.
+
+A journal of a training (`Journal.kt`) is the only copy of that training. The app deletes it only after the save. When the
+app cannot read or save it, the journal stays, and the next start of the app tries again. A new training first gives an old
+journal a different name.
+
 ### A crash when the connection drops (version 0.16.0)
 
 Version 0.13.1 could stop with an uncaught `BleDisconnected`. The cause is in the SDK. After each
@@ -1044,6 +1079,7 @@ Code, in `android/app/src/main/java/nl/neverhealth/loop/`:
 |---|---|
 | `Local.kt` | The local copy: the last 30 days, and older days through `Archive.kt` |
 | `Archive.kt` | The packed history of the older days |
+| `Memory.kt` | Too little memory for a record is an error of that day |
 | `Pb.kt` | A small protobuf decoder for the training files. The app does not use the Polar SDK classes for this, so the unit tests can run on the laptop. |
 | `Days.kt` | Makes the night and the day from the local copy. Calculates the normal range. |
 | `Scores.kt` | The formulas of the scores. A copy of `scores.py` on the laptop. See [scores.md](scores.md). |

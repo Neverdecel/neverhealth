@@ -103,7 +103,7 @@ no write access.
    - `.env` has `NEVERHEALTH_S3_*`.
    - `.env` has the phone token `NEVERHEALTH_PHONE_S3_*`.
    - `.secrets/storage.key` exists.
-   - `data/raw/physical_info/` has your body data.
+   - Optional: `data/raw/physical_info/` has your body data of Polar. Without it, you give your values in the app.
 3. Run `uv run neverhealth phone-setup`. The command builds the app with your settings in it. If the
    phone is on the same Wi-Fi network with wireless debugging on, or has a USB connection, the
    command also installs the app and opens it. If not, send the APK to yourself. Then install it on
@@ -119,7 +119,7 @@ no write access.
       to pair it. Tap *Pair*. If the connection fails, the app tries again every 15 seconds, for
       approximately 5 minutes.
    4. *Set up the Loop*: this step shows only when the Loop has no setup, for example after a
-      factory reset. The app writes the body data from the laptop and the clock to the Loop
+      factory reset. The app writes your body data and the clock to the Loop
       automatically.
    5. *Read in the background*: tap *Allow*. Select the Loop in the Android window. If Android asks
       about the battery, allow it. Without this permission, the app reads the Loop only every 2 hours.

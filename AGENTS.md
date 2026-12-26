@@ -83,12 +83,10 @@ Open work:
 3. Firmware updates of the band. The app shows the version, but it does not update the band. The update function
    of the Polar SDK 9.0.0 has risks (docs/phone-app.md, "Why the app does not update the band").
 4. Day totals after a reset of the band (docs/phone-app.md, "Day totals after a reset").
-5. Body data without a Polar account. Now the base comes only from `physical_info`
-   (docs/scores.md, "Body settings").
-6. Tests of the provisional constants with sufficient data: D, k and the fill factor 0.5 of Energy, the
+5. Tests of the provisional constants with sufficient data: D, k and the fill factor 0.5 of Energy, the
    margin of the settle time, the limits of the stress while still, and the 60 seconds of a short wake
    period (docs/scores.md).
-7. A limit for reads that fail on the same day each time. A read with an error does not move the start
+6. A limit for reads that fail on the same day each time. A read with an error does not move the start
    of the next read (`lastCompleteRead`). Thus each read can go back up to 60 days. Only the errors that
    the SDK hides have a limit (docs/phone-app.md, "Hidden read errors").
 
@@ -151,8 +149,12 @@ Open work:
   joins it to an overlapping band training file. Keep this rule the same as `Days.trainingsOf` on
   the phone. The record holds the GPS speed and distance, never a position. Do not add a position
   without a new decision of the user.
-- The body settings are records `body_settings` with a start date (`body.py`, `Body.kt`). Keep the two
-  rules the same. A new value must not change a score of an earlier date.
+- The body values are records with a start date: `_phone_body` from the app (`BodyStore.kt`, one record for each
+  change) and `body_settings` from the laptop (`body.py`). `body.py` and `Body.kt` join them. Keep the two rules the
+  same. Both run `tests/fixtures/body/cases.json`. A new value must not change a score of an earlier date. Only the
+  first values of a person without any value, and a correction on that same day, apply to all dates (`Body.firstDay`).
+- The app marks an estimated body value with the word "estimated" (docs/scores.md, "Estimated values"). Never write a
+  body value to a log.
 - A Polar snapshot (`physical_info`) applies from its own date. Only the very first one also applies to the days
   before it (`body.base_on`, `Body.baseOn` on the phone, docs/scores.md, "The Polar snapshots"). Keep the two rules
   the same.
@@ -161,6 +163,8 @@ Open work:
   band. `records.py` (laptop) and `BandMerge.kt` (phone) combine the two versions of a `ble_*`
   record. No read replaces a record. Keep the two copies the same. Both run the test cases in
   `tests/fixtures/merge/`. The order in which the versions come must not change the result.
+  On the phone, always merge through `MergeCheck.combine`: `BandMerge` hides a lack of memory. After a change to a merge
+  rule, change `MergeCheck.kt` too.
 - The phone never deletes a band record. After 30 days, `LocalStore.prune` moves it to the archive (`Archive.kt`).
   An unpacked file goes away only after the app read the packed file back and compared all bytes. The screens, the
   scores and the band cleanup do not see the archive. `LocalStore.put` merges a later read with it. Each step has a

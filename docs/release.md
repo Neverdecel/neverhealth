@@ -6,19 +6,22 @@ The [release page](https://github.com/Neverdecel/neverhealth/releases) has an AP
 pre-release. An APK is the install file of an Android app. This document tells how to install it, and how the maintainer
 makes it.
 
-> **You cannot start with this APK yet.** It is an update for a phone that already has the app from
-> `neverhealth phone-setup`. The APK has no settings. On a phone without the app, it shows only "This build has no
-> settings". It then reads nothing and deletes nothing. For a new phone, follow [setup.md](setup.md).
+> **You cannot start with this APK yet.** The APK has no settings. When you install it as a new app, it shows only "This
+> build has no settings". It then reads nothing and deletes nothing. For a new phone, follow [setup.md](setup.md).
 
-> **It works only over an app with the same key.** Android permits an update only when the same key signed the two apps.
-> The releases have the key of the maintainer. When you built the app on your own laptop, Android refuses this APK. Update
-> with `neverhealth phone-setup`, as [setup.md](setup.md) tells.
+> **It cannot update the app from `neverhealth phone-setup`.** Android permits an update only when the same key signed the
+> two apps. The releases have their own key, and the app of `phone-setup` has another key. Android refuses the release APK
+> over that app, and it refuses the app of `phone-setup` over a release APK. Update the app of `phone-setup` with
+> `neverhealth phone-setup`, as [setup.md](setup.md) tells.
 
 > **Warning: never uninstall the app to update it.** This deletes all data of the app on the phone: the settings, the full
 > history of the band data, the scores, and data that waits for the upload. When Android refuses an update, stop. A refused
 > update changes nothing.
 
 ## Install or update on the phone
+
+The first APK with the key of the releases is a new install. The steps below update an app that came from an earlier
+release.
 
 1. Open the app. Look at the tab *Loop*. Wait until no data waits for the upload.
 2. In the browser of the phone, open the [release page](https://github.com/Neverdecel/neverhealth/releases).
@@ -56,11 +59,10 @@ update.
 | Debug build | Yes | No. A computer cannot read the files of the app through `adb` (`run-as`) |
 | `neverhealth phone-log` | Yes | Yes: the logs come through your bucket |
 
-You can go back to `phone-setup` at all times, from the same laptop with the same key. The `versionCode` of the code on the
-laptop must be the same as or higher than that of the app on the phone. If the new APK has other settings, they replace the
-old ones.
+The two apps have different keys. Thus you cannot change from one to the other and keep the data of the app.
 
-You also need `phone-setup` for a change of the settings: a new token, another bucket, another Loop or new body data.
+You need `phone-setup` for a change of the settings: a new token, another bucket, another Loop or new body data. It can
+change only an app that it installed.
 
 ## Make a release (maintainer)
 
@@ -75,7 +77,8 @@ environment `release`, which needs the approval of the maintainer for each run.
 5. The jobs *Python tests* and *Android tests and unsigned APK* run without the key. When the two are green, open the run,
    look at the commit, and tap *Review deployments* → *release* → *Approve and deploy*.
 6. The last job signs the APK, checks it and makes a **draft**. No one else sees a draft.
-7. Open the draft. Download the APK, and install it on your phone.
+7. Open the draft. Download the APK, and install it on a phone that does not have the app from `phone-setup`. Do not
+   uninstall that app for this test.
 8. Tap *Publish release*. GitHub then makes the tag `v<version>`. Keep *Set as a pre-release* on.
 
 If a run stops after it made a draft, delete the draft before you start again.
@@ -96,16 +99,25 @@ The first release has no earlier release to compare with.
 
 ### The key
 
-The releases use the debug key of the laptop that built the present app. Only this key can update that app. Know this:
+The releases have their own key: PKCS12, RSA 4096, alias `neverhealth`. Only this key can make an update of a release APK.
+The app of `phone-setup` has another key. The environment `release` holds two secrets:
 
-- The password of a debug key is public. Thus the **file** is the secret. A person with the file can make an update that
-  your phone accepts.
-- **Keep a copy of the file outside the laptop.** Without the file, no update is possible.
-- The Android tools can make a new debug key when the file is gone. Never delete `~/.android/debug.keystore`.
-- A later change to a new key is possible with the key rotation of Android (signature scheme v3). It needs this file
-  one more time, to make the proof that the new key follows the old key. Test this on a spare phone first.
+- `RELEASE_KEYSTORE_B64`: the key file, in base64,
+- `RELEASE_KEYSTORE_PASSWORD`: the password of the file and of the key.
+
+The repository variable `RELEASE_CERT_SHA256` holds the SHA-256 of the certificate. This number is public.
+
+Know this:
+
+- The file and the password are secrets. A person with the two can make an update that your phone accepts.
+- **Keep two safe copies of the file and the password outside GitHub.** GitHub never shows a secret again. Without the file
+  or the password, no update is possible. A user must then uninstall the app, and this deletes its data.
+- Never commit the file or the password.
+- A later change to a new key is possible with the key rotation of Android (signature scheme v3). It needs the present file
+  and password, to make the proof that the new key follows the old key. Test this on a spare phone first.
 
 ### When the key leaks
 
-1. Delete the secret `RELEASE_KEYSTORE_B64` in the environment `release`.
+1. Delete the secrets `RELEASE_KEYSTORE_B64` and `RELEASE_KEYSTORE_PASSWORD` in the environment `release`. This stops the
+   workflow. It does not stop a person who has a copy of the key.
 2. Tell the users to install no update. Publish nothing with this key, except an update that moves to a new key.

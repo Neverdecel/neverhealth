@@ -191,7 +191,12 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
 
     private suspend fun work(ctx: Context, mode: String): Result {
         val status = Status(ctx)
-        val cfg = Config.load(ctx) ?: return Result.failure().also { status.log("Geen configuratie") }
+        val cfg = try {
+            Config.load(ctx) ?: return Result.failure().also { status.log("Geen configuratie") }
+        } catch (e: NotRead) {
+            status.log("Taak $mode niet gestart: ${e.message}")
+            return if (runAttemptCount < BAND_RETRIES) Result.retry() else Result.failure()
+        }
         val setup = Setup(ctx)
         val uploadOnly = mode == MODE_UPLOAD
         val skip = if (uploadOnly) null else skipReason(status, mode)
@@ -224,6 +229,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                 val from = status.readFrom(started, local.isEmpty())
                 val clock = SystemClock.elapsedRealtime()
                 var stored = false
+                var scoreError: Throwable? = null
                 /**
                  * One time for each read, when its data is in: the scores and the plan for a missing night. Also after a
                  * failed read: part of the days can be new. Method: docs/scores.md.
@@ -234,7 +240,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                     val begin = SystemClock.elapsedRealtime()
                     runCatching { ScoreRows.update(local, SharedScores.get(ctx), outbox, cfg.scoreBody(), from) }
                         .onSuccess { status.log("Scores bijgewerkt: $it dag(en), ${SystemClock.elapsedRealtime() - begin} ms") }
-                        .onFailure { status.log("Scores berekenen mislukt: ${it.javaClass.simpleName} ${it.message}") }
+                        .onFailure { scoreError = it; status.log("Scores berekenen mislukt: ${it.javaClass.simpleName} ${it.message}") }
                     nightPlanned = runCatching { planNightRead(status, local) }
                         .onFailure { status.log("Nachtcontrole mislukt: ${it.javaClass.simpleName} ${it.message}") }
                         .getOrDefault(false)
@@ -269,6 +275,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                         failure = "geen gegevens gelezen, ${summary.errors} fouten"
                         retryBand = true
                     }
+                    summary.scores(scoreError)
                     status.readDone(summary, started, from)
                 } catch (e: LoopUnreachable) {
                     // No retry: the band is not near. Its return starts the next read (PresenceService).

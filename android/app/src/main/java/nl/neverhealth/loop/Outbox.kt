@@ -252,7 +252,12 @@ private fun restored(outbox: Outbox, name: String, file: File, phone: PhoneCopy?
     val part = name.startsWith(PARTS)
     val (kind, key) = name.removePrefix(if (part) PARTS else "raw/").removeSuffix(".json.nh").split(if (part) "." else "/", limit = 2)
     // A part is an older version: its key has a hash at the end, thus the phone has no copy of it.
-    val queued = outbox.again(file, if (kind.startsWith("ble_")) Loop.SDK else PhoneTraining.SOURCE, phone?.data?.invoke(kind, key))
+    val queued = try {
+        orNoMemory { outbox.again(file, if (kind.startsWith("ble_")) Loop.SDK else PhoneTraining.SOURCE, phone?.data?.invoke(kind, key)) }
+    } catch (e: NotRead) {
+        log("$name was beschadigd op de telefoon en is niet geüpload: ${e.message} voor de kopie op de telefoon, de volgende upload probeert het opnieuw")
+        return null
+    }
     if (!queued && isHealth(kind)) runCatching { LocalDate.parse(key.take(10)) }.getOrNull()?.let { phone?.readAgain?.invoke(it) }
     log("$name was beschadigd op de telefoon en is niet geüpload: ${if (queued) "opnieuw gemaakt uit de kopie op de telefoon" else "de app haalt het opnieuw op"}")
     return if (queued) outbox.sealed(file) else null

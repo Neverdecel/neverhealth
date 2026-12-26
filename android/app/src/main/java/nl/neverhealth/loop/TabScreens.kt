@@ -236,6 +236,8 @@ data class LoopState(
     val firmware: BandFirmware? = null,
     /** All that the phone holds; null: not counted yet. */
     val history: Stored? = null,
+    /** The line of the card "About you" ([aboutLine]). */
+    val about: String = "",
 ) {
     companion object {
         private val SYNC = Regex("""^(\d{2}:\d{2}):\d{2} (Sync vanaf .*: \d+ nieuw.*?(\d+) fouten|Uitlezen mislukt)""")
@@ -253,7 +255,7 @@ data class LoopState(
 }
 
 @Composable
-fun LoopScreen(state: LoopState, onFix: () -> Unit) {
+fun LoopScreen(state: LoopState, onAbout: () -> Unit = {}, onFix: () -> Unit) {
     GrownText { Column(Modifier.fillMaxSize().background(Dk.bg).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
         Title("Loop")
         Card(top = 8) {
@@ -351,6 +353,7 @@ fun LoopScreen(state: LoopState, onFix: () -> Unit) {
                 }
             }
         }
+        AboutCard(state.about, onAbout)
         // The card below says more, when the band is almost full.
         state.cleanup?.takeIf { !BandCleanup.almostFull(state.storage) }?.let {
             Card { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = Dk.amber) }

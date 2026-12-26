@@ -219,7 +219,7 @@ class BandRead(
             steps.done("nacht opnieuw")
             if (now) log("De nacht was pas aan het einde van de uitlezing compleet")
         }
-        for (day in days) checkDay(day, today)
+        for (day in days) step("controle $day") { checkDay(day, today) }
     }
 
     /**
@@ -250,17 +250,22 @@ class BandRead(
         return read.days
     }
 
-    /** One kind of one day. A partial result is stored too: [BandMerge] keeps what earlier reads gave. */
-    suspend fun take(kind: String, key: String, fetch: suspend () -> Any?) {
+    /** An error in [block], also too little memory, is an error of the read: the days stay open, and the read goes on. */
+    private suspend inline fun step(what: String, block: () -> Unit) {
         try {
-            val (data, faults) = SdkFaults.watch(fetch)
-            if (data != null && !(data is Collection<*> && data.isEmpty())) store(kind, key, Records.gson.toJsonTree(data))
-            if (faults.isEmpty()) retries.clear("$kind/$key") else hidden("$kind/$key", "$kind $key", faults.first())
+            orNoMemory(block)
         } catch (e: Exception) {
             rethrowIfStopped(e)
             s.errors++
-            log("$kind $key: ${e.javaClass.simpleName} ${e.message}")
+            log("$what: ${e.javaClass.simpleName} ${e.message}")
         }
+    }
+
+    /** One kind of one day. A partial result is stored too: [BandMerge] keeps what earlier reads gave. */
+    suspend fun take(kind: String, key: String, fetch: suspend () -> Any?) = step("$kind $key") {
+        val (data, faults) = SdkFaults.watch(fetch)
+        if (data != null && !(data is Collection<*> && data.isEmpty())) store(kind, key, Records.gson.toJsonTree(data))
+        if (faults.isEmpty()) retries.clear("$kind/$key") else hidden("$kind/$key", "$kind $key", faults.first())
     }
 
     /** One call for some days (the list of trainings). Null after an error; what came when the SDK hid an error. */
@@ -287,12 +292,12 @@ class BandRead(
      */
     suspend fun training(key: String, size: Long, fetch: suspend () -> Any) {
         val id = "ble_training/$key@$size"
-        val stored = local?.data("ble_training", key)
-        if (retries.stopped(id) || (TrainingFiles.size(stored) == size && complete(stored))) {
-            s.unchanged++
-            return
-        }
-        try {
+        step("ble_training $key") {
+            val stored = local?.data("ble_training", key)
+            if (retries.stopped(id) || (TrainingFiles.size(stored) == size && complete(stored))) {
+                s.unchanged++
+                return
+            }
             val (session, faults) = SdkFaults.watch(fetch)
             val tree = Records.gson.toJsonTree(session)
             val missing = TrainingFiles.missing(tree)
@@ -304,10 +309,6 @@ class BandRead(
                 if (!TrainingFiles.hasSamples(tree)) log("ble_training $key: geen hartslagmetingen op de Loop voor deze training")
             }
             store("ble_training", key, tree)
-        } catch (e: Exception) {
-            rethrowIfStopped(e)
-            s.errors++
-            log("ble_training $key: ${e.javaClass.simpleName} ${e.message}")
         }
     }
 
@@ -319,7 +320,7 @@ class BandRead(
         val old = local?.data(kind, key)
         val recharge = kind == "ble_nightly_recharge"
         // [days] reads the night first, thus the local copy holds the night that won.
-        val merged = if (recharge) BandMerge.recharge(local?.data("ble_sleep", key), old, fresh) else BandMerge.combine(kind, old, fresh)
+        val merged = if (recharge) MergeCheck.recharge(local?.data("ble_sleep", key), old, fresh) else MergeCheck.combine(kind, old, fresh)
         local?.put(kind, key, SOURCE, merged)
         // A changed recharge does not hold the one before it: the bucket gets both, and the laptop selects.
         if (outbox.record(kind, key, SOURCE, merged, based = old != null && !recharge)) s.queued++ else s.unchanged++
