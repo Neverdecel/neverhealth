@@ -469,7 +469,7 @@ def cmd_note(settings: Settings, args: argparse.Namespace) -> None:
 
 # The order and the Dutch names of the body fields.
 BODY_NAMES = {"sex": "Geslacht", "birthDate": "Geboortedatum", "heightCm": "Lengte (cm)", "weightKg": "Gewicht (kg)",
-              "maxHr": "Maximale hartslag"}
+              "maxHr": "Maximale hartslag", "restingHr": "Rusthartslag", "vo2Max": "VO2max"}
 
 
 def _polar_body(store: RawStore, day: date) -> dict[str, Any]:
@@ -482,8 +482,9 @@ def _polar_body(store: RawStore, day: date) -> dict[str, Any]:
         return {}
     base = body.base_on(body.polar(store), day)
     last = infos[-1]
-    if base["maxHr"] is not None:
-        base["maxHr"] = int(base["maxHr"])
+    for key in ("maxHr", "restingHr", "vo2Max"):
+        if base[key] is not None and base[key] == int(base[key]):
+            base[key] = int(base[key])
     return {**base, "birthDate": last.get("birthday"), "heightCm": _f(last.get("height")), "weightKg": _f(last.get("weight"))}
 
 
@@ -491,20 +492,21 @@ def cmd_body(settings: Settings, args: argparse.Namespace) -> None:
     from . import body
 
     store = RawStore(settings.raw_dir)
-    stored = body.load(store)  # before a write: a damaged record stops the command
+    stored = body.load(store)
     today = date.today()
     base = _polar_body(store, today)
     try:
         fields = body.parse(sex=args.sex, birth_date=args.birth_date, height=args.height, weight=args.weight,
-                            max_hr=args.max_hr, today=today, resting_hr=base.get("restingHr"))
+                            max_hr=args.max_hr, today=today, resting_hr=body.on(base, stored, today).get("restingHr"))
     except body.BodyError as exc:
         raise SystemExit(str(exc)) from None
     if not fields:
         now = body.on(base, stored, today)
+        guessed = body.estimated_on(stored, today)
         for key, name in BODY_NAMES.items():
             value = now.get(key)
             text = "onbekend" if value is None else {"MALE": "man", "FEMALE": "vrouw"}.get(value, value)
-            print(f"{name}: {text}")
+            print(f"{name}: {text}" + (" (geschat door de app)" if key in guessed else ""))
         return
     with _lock(settings.data_dir, wait_s=LOCK_WAIT_S, required=False) as locked:
         body.save(store, fields, today)
@@ -525,11 +527,10 @@ def cmd_body(settings: Settings, args: argparse.Namespace) -> None:
         print(f"Tot die tijd kunnen de scores op de telefoon vanaf {today} verschillen van de laptop.")
         print(f"Doe dat binnen {body.PHONE_REDO_DAYS} dagen: de app rekent de dagen vanaf {today} dan opnieuw uit. Later "
               "houden de oudste dagen op de telefoon de oude waarde.")
-    if not base:
-        print("Let op: er zijn geen lichaamsgegevens van Polar. Deze waarden hebben dan geen effect.")
-    elif scored and base["restingHr"] is None:
-        print("Let op: Polar gaf nog geen rusthartslag en maximale hartslag samen. Geslacht en maximale hartslag hebben")
-        print("dan geen effect op de scores.")
+    now = body.on(base, body.load(store, quiet=True), today)
+    if scored and (now.get("restingHr") is None or now.get("maxHr") is None):
+        print("Let op: de rusthartslag en de maximale hartslag zijn nog niet allebei bekend. Geslacht en maximale hartslag")
+        print("hebben dan geen effect op de scores. Vul ze aan in de app: tabblad Loop, About you.")
     if not locked:
         print(BUILD_LATER, file=sys.stderr)
 

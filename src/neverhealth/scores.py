@@ -421,19 +421,19 @@ def compute(con: Any, settings: Sequence[Mapping[str, Any]] = ()) -> list[dict[s
             for inp in r.inputs:
                 row[f"{inp.name}_z"] = inp.z
         # The Polar values of the date: a later snapshot does not change an earlier date.
-        base = body.base_on(snapshots, d)
-        if base["restingHr"] is not None and d in hr:
+        # The same for the body settings of the date (body.py). Without Polar, they are the only source.
+        now = body.on(body.base_on(snapshots, d), settings, d)
+        rest, top = now["restingHr"], now["maxHr"]
+        if rest is not None and top is not None and top > rest > 0 and d in hr:
             # The max rises when a training up to this day showed a higher heart rate.
             day_end = datetime.combine(d + timedelta(days=1), time())
             seen = [m for t, m in trainings if t.start < day_end and m]
-            # The body settings of the date: a new value does not change an earlier date.
-            now = body.on(base, settings, d)
-            hr_max = max([float(now["maxHr"]), *seen])
-            p = Physical(float(base["restingHr"]), hr_max, now["sex"] == "FEMALE")
+            hr_max = max([float(top), *seen])
+            p = Physical(float(rest), hr_max, now["sex"] == "FEMALE")
             day_tr = [t for t, _ in trainings if t.start.date() <= d <= t.end.date()]
             t_val = trimp(day_samples(hr[d], day_tr), d, p)
             row.update(trimp=t_val, hr_rest=p.rest, hr_max=p.max)
-        e = energy.energy_day(d, e_inputs, row["hr_max"], vo2max=base["vo2Max"])
+        e = energy.energy_day(d, e_inputs, row["hr_max"], vo2max=now["vo2Max"])
         row.update(energy=e.energy, energy_low=e.energy_low, physical_load=e.physical_load,
                    raised_hr_min=e.raised_hr_min, rest_day_hr=e.rest_day_hr, hr_raised_limit=e.hr_raised_limit,
                    load=e.load, active_met_h=e.active_met_h, hr_met_h=e.hr_met_h)

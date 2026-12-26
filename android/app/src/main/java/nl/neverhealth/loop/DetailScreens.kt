@@ -141,6 +141,8 @@ data class Detail(
     val vo2max: Double? = null,
     /** The run of nights of [energy] starts with the night of [date]: the battery then starts full. */
     val firstNight: Boolean = false,
+    /** The body values of the date that the app estimated. Not the maximum heart rate when a training showed a higher one. */
+    val estimated: Set<String> = emptySet(),
 ) {
     companion object {
         /** Reads the local copy and the score rows; call off the main thread. */
@@ -197,7 +199,8 @@ data class Detail(
             }
             val days = (29 downTo 0).map { date.minusDays(it.toLong()) }.map { it to rows[it] }
             return Detail(date, row, days, night, sleepParts, inputs, band, curve, zones, trainings, dayData?.steps, dayData?.activeS, energy,
-                vo2max, runCatching { Energy.firstNight(date, energyIn)?.date == date }.getOrDefault(false))
+                vo2max, runCatching { Energy.firstNight(date, energyIn)?.date == date }.getOrDefault(false),
+                body.estimatedOn(date).filter { it != "maxHr" || (row?.hrMax ?: 0.0) <= (values.maxHr ?: 0.0) }.toSet())
         }
 
         private fun sleepParts(n: Scores.NightIn, hist: List<Scores.NightIn>, row: ScoreRow?): List<SleepPart> {
@@ -324,6 +327,12 @@ private fun Top(score: Score, row: ScoreRow?, figures: List<Pair<String, String>
             }
         }
     }
+}
+
+/** A quiet line when the score uses an estimated body value. Load and Energy measure the resting heart rate, thus they do not name it. */
+@Composable
+private fun Estimated(names: Set<String>) {
+    estimateLine(names)?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, color = Dk.ink2, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 6.dp)) }
 }
 
 /** The word of the score and one sentence with the reason (docs/scores.md, "Words on the screen"). */
@@ -624,6 +633,7 @@ private fun LoadDetail(d: Detail, today: Boolean) {
             String.format(EN, "%.1f MET-hours above rest", a) +
                 (row.hrMetH?.let { String.format(EN, ", %.1f from a raised heart rate.", it) } ?: "."))
     }
+    Estimated(d.estimated - "restingHr")
     if (d.loadCurve.size < 2) {
         Note("No activity data from the Loop for this day.")
         return
@@ -655,6 +665,7 @@ private fun LoadDetail(d: Detail, today: Boolean) {
                 Text("${z.minutes.roundToInt()} min", fontSize = 11.sp, color = Dk.ink, textAlign = TextAlign.End, modifier = Modifier.width(minW))
             }
         }
+        zoneEstimate(d.estimated)?.let { Formula(it) }
     }
     for (t in d.trainings) {
         Card {
@@ -736,6 +747,7 @@ private fun EnergyDetail(d: Detail, now: LocalDateTime?, methodOpen: Boolean, us
     val word = Reading.energy(s.value)
     Verdict(word, "Calculated from your sleep, movement and heart rate. It does not know how you feel." +
         if (word?.warn == true) " 1 bar or none: consider going to bed." else "")
+    Estimated(d.estimated - "restingHr")
     val split = EnergySplit.of(s.e, s.point, d.row?.hrMax, d.vo2max)
     if (split != null) UsedCard(split, s, usual)
     Card {

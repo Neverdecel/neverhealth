@@ -11,10 +11,11 @@ You need:
 - a laptop with uv, JDK 17 and the Android SDK (platform 35 and platform-tools). Set `JAVA_HOME` and
   `ANDROID_HOME`.
 
-## 1. Get your body data from Polar
+## 1. Optional: get your body data from Polar
 
-The app needs your sex, birth date, height, weight, heart rate limits and VO2max. Now, they come only from
-Polar.
+The app needs your sex, birth date, height, weight, heart rate limits and VO2max. You can skip this step and give
+them in the app after the setup: open the Loop tab, then *About you*. For the heart rates and the VO2max, the app can
+make an estimate. If you skip this step, you must give the device ID of the band at step 3.
 
 AccessLink gives only the data that Polar gets after you connect your account. Thus do these steps in this
 order, and connect the account before the first night.
@@ -30,9 +31,8 @@ order, and connect the account before the first night.
 `phone-setup` gets the device ID of the band from this night. Without a night in the data, give the ID
 yourself with `--device-id` at step 3.
 
-You can skip this step. Then the app operates without body data. Load does not count a raised heart rate,
-Energy has no physical load, the training zones use default values, and the app cannot set up a band after a
-factory reset. You must also give the device ID of the band at step 3.
+Without body data, Load does not count a raised heart rate, Energy has no physical load, the training zones use default
+values, and the app asks for the values before it sets up a band after a factory reset.
 
 ## 2. Encrypted storage in R2
 

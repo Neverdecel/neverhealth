@@ -25,8 +25,13 @@ object LiveBand {
     @Synchronized
     fun start(ctx: Context) {
         if (job?.isActive == true) return
-        val cfg = Config.load(ctx) ?: return
         val status = Status(ctx)
+        val cfg = try {
+            Config.load(ctx) ?: return
+        } catch (e: NoMemory) { // the next return to the app tries again
+            status.log("Live hartslag niet gestart: ${e.message}")
+            return
+        }
         Loop.init(ctx)
         raw.value = LiveRaw(LivePhase.CONNECTING)
         job = scope.launch {

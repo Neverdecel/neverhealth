@@ -88,6 +88,8 @@ data class TrainingStart(
     val saving: Boolean = false,
     /** Where the Loop sits at the next training: the last choice. */
     val placement: Placement = Placement.WRIST,
+    /** The heart rates of [zones] that the app estimated: "maxHr" and "restingHr". */
+    val estimated: Set<String> = emptySet(),
 )
 
 @Composable
@@ -98,7 +100,7 @@ fun TrainingScreen(s: TrainingStart, onStart: (Sport) -> Unit, onFix: () -> Unit
     ) {
         Column {
             Text("Training", style = figure, fontSize = 22.sp, color = Dk.ink, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp))
-            ZoneLadder(s.zones, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
+            ZoneLadder(s.zones, s.estimated, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
         }
         Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -154,7 +156,7 @@ private fun PlacementSwitch(placement: Placement, enabled: Boolean, onPick: (Pla
 }
 
 @Composable
-private fun ZoneLadder(z: Zones, modifier: Modifier) {
+private fun ZoneLadder(z: Zones, estimated: Set<String>, modifier: Modifier) {
     val ranges = (1..5).map { i -> if (i == 5) "${z.from[4]}+" else "${z.from[i - 1]}–${z.from[i] - 1}" }
     val nameStyle = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
     // The texts set the width of their columns, thus they fit at each text size.
@@ -179,6 +181,7 @@ private fun ZoneLadder(z: Zones, modifier: Modifier) {
             Text("Rest ${z.rest}", fontSize = 11.sp, color = Dk.ink2)
             Text("Max ${z.max}", fontSize = 11.sp, color = Dk.ink2)
         }
+        zoneEstimate(estimated)?.let { Text(it, fontSize = 11.sp, lineHeight = 16.sp, color = Dk.ink2) }
     }
 }
 

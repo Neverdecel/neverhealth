@@ -54,7 +54,8 @@ class LookScreenshotTest {
         val reads = listOf("07:20", "09:24", "11:26", "13:31", "15:33", "17:10", "17:41").map { SyncMark(LocalTime.parse(it), ok = true) }
         val loop = LoopState("DEMO", sync, 72, reads, 412, 0, storage = 11_600_000L to 15_000_000L, flowInstalled = false,
             footer = "Loop DEMO. The app reads the Loop by itself when the Loop is near, and every 2 hours.\n" +
-                "Uses the Polar BLE SDK, © Polar Electro Oy, under the Polar SDK license.", firmware = BandFirmware("1.2.3", now), history = Stored(412, 214_000_000))
+                "Uses the Polar BLE SDK, © Polar Electro Oy, under the Polar SDK license.", firmware = BandFirmware("1.2.3", now), history = Stored(412, 214_000_000),
+            about = aboutLine(DemoBody.known))
         val ride = demo.live(31 * 60 + 48)
         val blocked = SyncLine("needs help", blocked = true)
         val stale = SyncLine("9 Nov 22:10", stale = true)
@@ -66,11 +67,24 @@ class LookScreenshotTest {
             Page("load", 1080, 1700) { DetailScreen(Score.LOAD, detail, now) {} },
             Page("energy", 1720, 3250) { DetailScreen(Score.ENERGY, detail, now, usual = usual) {} },
             Page("trends", 740, 900) { WithTabs(Tab.TRENDS) { TrendsScreen(TrendsState(day, scores.all())) } },
+            Page("about", 1180, 2300) { DemoBody.Screen(DemoBody.known) },
+            Page("about-estimated", 1180, 2300) { DemoBody.Screen(DemoBody.estimated) },
+            Page("about-first", 1180, 2300) { DemoBody.Screen(DemoBody.none) },
+            Page("about-first-day", 1180, 2300) { DemoBody.Screen(DemoBody.estimated.copy(firstDay = true)) },
+            Page("about-damaged", 1180, 2300) { DemoBody.Screen(DemoBody.known.copy(unseen = true)) },
+            Page("about-wrong", 1300, 2700) { DemoBody.Screen(DemoBody.known, DemoBody.wrong) },
+            Page("load-estimated", 1080, 1700) { DetailScreen(Score.LOAD, detail.copy(estimated = DemoBody.estimated.estimated), now) {} },
+            Page("energy-estimated", 1720, 3250) { DetailScreen(Score.ENERGY, detail.copy(estimated = DemoBody.estimated.estimated), now, usual = usual) {} },
+            Page("training-estimated", 740, 740) { WithTabs(Tab.TRAINING) {
+                TrainingScreen(TrainingStart(Zones(60, 183), sync, demo.lastTraining(), estimated = DemoBody.estimated.estimated), onStart = {}, onFix = {})
+            } },
+            Page("loop-first", 860, 1500) { WithTabs(Tab.LOOP) { LoopScreen(loop.copy(about = aboutLine(DemoBody.none))) {} } },
+            Page("setup-no-body", 1000, 2000) { SetupScreen(wizard(Step.FTU).copy(ftu = null, ftuFailure = null), WizardActions()) },
             Page("training", 740, 740) { WithTabs(Tab.TRAINING) { TrainingScreen(TrainingStart(Demo.ZONES, sync, demo.lastTraining()), onStart = {}, onFix = {}) } },
             Page("ride", 740, 740) { TrainingLiveScreen(ride) {} },
             Page("ride-waiting", 740, 740) { TrainingLiveScreen(ride.copy(hr = null, zone = 0, kmh = null, band = "Connecting to the Loop again…")) {} },
             Page("workout", 740, 740) { TrainingLiveScreen(ride.copy(sport = Sport.WORKOUT)) {} },
-            Page("loop", 740, 1400) { WithTabs(Tab.LOOP) { LoopScreen(loop) {} } },
+            Page("loop", 860, 1500) { WithTabs(Tab.LOOP) { LoopScreen(loop) {} } },
             // The smallest height of a phone.
             Page("ride-short", 640, 640) { TrainingLiveScreen(ride) {} },
             Page("ride-waiting-short", 640, 640) { TrainingLiveScreen(ride.copy(hr = null, zone = 0, kmh = null, band = "Connecting to the Loop again…")) {} },
