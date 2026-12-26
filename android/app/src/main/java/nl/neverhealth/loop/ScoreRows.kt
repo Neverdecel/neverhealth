@@ -101,7 +101,7 @@ class ScoreStore(private val dir: File) {
 
     fun isEmpty() = dir.listFiles { f -> f.name.endsWith(".json") }.isNullOrEmpty()
 
-    /** [Body.scoreKey] of the settings that the rows use. */
+    /** [BodyData.scoreKey] of the body data that the rows use. Without the line of a base: from an app before the bases. */
     var bodyKey: List<String>
         get() = File(dir, "body").takeIf { it.exists() }?.readLines()?.filter { it.isNotBlank() }.orEmpty()
         set(v) {
@@ -134,12 +134,14 @@ object ScoreRows {
     /** Energy uses the 7 nights and the day before a date. */
     private const val REDO_HISTORY_DAYS = 8L
 
-    /** The VO2max of the settings, for MET_hr and the physical load (method version 4). */
-    fun vo2max(ftu: Ftu?): Double? = ftu?.vo2Max?.takeIf { it > 3 }?.toDouble()
+    /** The VO2max of a date, for MET_hr and the physical load (method version 4). */
+    fun vo2max(body: BodyValues): Double? = body.vo2Max?.takeIf { it > 3 }
 
-    fun physical(ftu: Ftu?): Scores.Physical? =
-        ftu?.takeIf { it.maxHr > it.restingHr && it.restingHr > 0 }
-            ?.let { Scores.Physical(it.restingHr.toDouble(), it.maxHr.toDouble(), it.sex == "FEMALE") }
+    fun physical(body: BodyValues): Scores.Physical? {
+        val rest = body.restingHr ?: return null
+        val max = body.maxHr ?: return null
+        return if (max > rest && rest > 0) Scores.Physical(rest, max, body.sex == "FEMALE") else null
+    }
 
     /** The trainings that touch [date], also one that started the evening before. */
     fun trainings(store: LocalStore, date: LocalDate): List<Training> {
@@ -156,48 +158,46 @@ object ScoreRows {
         Days.trainingsOf(store, listOf("")).mapNotNull { t -> t.hrMax?.let { t.start.toLocalDate() to it.toDouble() } }
 
     /**
-     * The resting and maximum heart rate and the sex of [date], and the highest measured peak up to it (0 without
-     * one), or null without body data. The max rises when a training up to this date showed a higher heart rate.
-     * [ftu]: the values of Polar.
+     * The resting and maximum heart rate and the sex of [date], or null without them, and the highest measured peak up
+     * to it (0 without one). The max rises when a training up to this date showed a higher heart rate. A date without
+     * body data also keeps the peak, for the later dates.
      */
     private fun physicalOn(
-        ftu: Ftu?,
-        settings: List<BodySetting>,
+        body: BodyData,
         date: LocalDate,
         prior: Map<LocalDate, ScoreRow>,
         peaks: List<Pair<LocalDate, Double>>,
-    ): Pair<Scores.Physical, Double>? {
-        if (ftu == null) return null
-        val now = physical(Body.on(ftu, settings, date)) ?: return null
-        // A row from before peak_hr used only [ftu]: a higher max in it came from a training.
+    ): Pair<Scores.Physical?, Double> {
+        // A row from before peak_hr used only the values of Polar: a max above each of them came from a training.
         val earlier = prior.filterKeys { it.isBefore(date) }.values
-            .mapNotNull { it.peakHr ?: it.hrMax?.takeIf { m -> m > ftu.maxHr } }
+            .mapNotNull { it.peakHr ?: it.hrMax?.takeIf { m -> body.highestMax != null && m > body.highestMax } }
         val peak = (earlier + peaks.filter { !it.first.isAfter(date) }.map { it.second }).maxOrNull() ?: 0.0
-        return now.copy(max = maxOf(now.max, peak)) to peak
+        return physical(body.on(date))?.let { it.copy(max = maxOf(it.max, peak)) } to peak
     }
 
     /**
-     * [row] with the columns that a body setting changes: TRIMP, Load and Energy. It uses the resting heart rate
-     * and the raised limit of the row. [energy] takes the Readiness values from the rows. Thus the shorter history
-     * of the local copy changes no other value.
+     * [row] with the columns that the body data changes: the heart rate limits, TRIMP, Load and Energy. A date without
+     * the values of Polar loses the TRIMP, the limits and the heart rate part of Load, as on the laptop. It uses the
+     * daytime resting heart rate and the raised limit of the row. [energy] takes the Readiness values from the rows.
+     * Thus the shorter history of the local copy changes no other value.
      */
     private fun redoBody(
         store: LocalStore,
         date: LocalDate,
         row: ScoreRow,
-        ftu: Ftu,
-        settings: List<BodySetting>,
+        body: BodyData,
         prior: Map<LocalDate, ScoreRow>,
         energy: Energy.Inputs,
-        vo2max: Double?,
         peaks: List<Pair<LocalDate, Double>>,
     ): ScoreRow {
         val hr = Days.hr247(store, date)
-        if (row.hrMax == null || hr.isEmpty()) return row
-        val (p, peak) = physicalOn(ftu, settings, date, prior, peaks) ?: return row
-        val e = Energy.day(date, energy, p.max, restHr = row.restDayHr, raisedLimit = row.hrRaisedLimit, vo2max = vo2max)
+        // The local copy does not have the data of the row: nothing to calculate from.
+        if (hr.isEmpty() && (row.hrMax != null || energy.met(date).isEmpty())) return row
+        val (p, peak) = if (hr.isEmpty()) null to row.peakHr else physicalOn(body, date, prior, peaks)
+        val e = Energy.day(date, energy, p?.max, restHr = row.restDayHr, raisedLimit = row.hrRaisedLimit, vo2max = vo2max(body.on(date)))
         return row.copy(
-            trimp = Scores.trimp(Scores.daySamples(hr, trainings(store, date)), date, p), hrMax = p.max, peakHr = peak,
+            trimp = p?.let { Scores.trimp(Scores.daySamples(hr, trainings(store, date)), date, it) },
+            hrRest = p?.rest, hrMax = p?.max, peakHr = peak,
             load = e.load?.load, activeMetH = e.load?.activeMetH, hrMetH = e.load?.hrMetH,
             physicalLoad = e.physicalLoad, energy = e.energy, energyLow = e.energyLow,
         )
@@ -210,11 +210,9 @@ object ScoreRows {
     fun row(
         store: LocalStore,
         date: LocalDate,
-        ftu: Ftu?,
+        body: BodyData,
         prior: Map<LocalDate, ScoreRow>,
         energy: Energy.Inputs = Energy.inputs(store),
-        vo2max: Double? = null,
-        settings: List<BodySetting> = emptyList(),
         peaks: List<Pair<LocalDate, Double>> = peaks(store),
     ): ScoreRow? {
         val nights = (0..Scores.WINDOW_DAYS).mapNotNull { Days.night(store, date.minusDays(it), withHr = false) }
@@ -239,13 +237,12 @@ object ScoreRows {
                 skinTempC = night.skinTempC, asleepS = night.asleepS,
             )
         }
-        val body = if (hr.isNotEmpty()) physicalOn(ftu, settings, date, prior, peaks) else null
-        if (body != null) {
-            val (p, peak) = body
-            val t = Scores.trimp(Scores.daySamples(hr, trainings(store, date)), date, p)
-            row = row.copy(trimp = t, hrRest = p.rest, hrMax = p.max, peakHr = peak)
+        if (hr.isNotEmpty()) {
+            val (p, peak) = physicalOn(body, date, prior, peaks)
+            val t = p?.let { Scores.trimp(Scores.daySamples(hr, trainings(store, date)), date, it) }
+            row = row.copy(trimp = t, hrRest = p?.rest, hrMax = p?.max, peakHr = peak)
         }
-        val e = Energy.day(date, energy, row.hrMax, vo2max = vo2max)
+        val e = Energy.day(date, energy, row.hrMax, vo2max = vo2max(body.on(date)))
         row = row.copy(
             energy = e.energy, energyLow = e.energyLow, physicalLoad = e.physicalLoad,
             raisedHrMin = e.raisedHrMin, restDayHr = e.restDayHr, hrRaisedLimit = e.hrRaisedLimit,
@@ -266,13 +263,25 @@ object ScoreRows {
     }
 
     /**
+     * True when the screen must call [update] before it shows the rows: the first run, a new method version or new body
+     * data. The first start with the bases of Polar and only one base: store the key, and calculate nothing.
+     */
+    fun due(scores: ScoreStore, body: BodyData): Boolean = synchronized(scores) {
+        if (scores.isEmpty() || scores.method < Scores.METHOD_VERSION) return true
+        val old = scores.bodyKey
+        if (Body.changedFrom(old, body.scoreKey) != null) return true
+        if (old != body.scoreKey) scores.bodyKey = body.scoreKey
+        false
+    }
+
+    /**
      * Calculate the rows from [from] to [today] again, store them and queue the changed ones for upload.
      * Without stored rows (the first run), or after a new method version, start at the oldest date of the local
      * copy. Rows older than the local copy keep their method. Returns the number of changed rows.
      *
-     * [settings]: the body settings. When they changed, the rows from their start date get TRIMP, Load and Energy
-     * again, also before [from]. Without this, the days between the command on the laptop and the install of the
-     * new app keep the old values. Only dates with their full history in the local copy: 22 days back.
+     * [body]: the values of Polar and the body settings. When they changed, the rows from the start date of the change
+     * get TRIMP, Load and Energy again, also before [from]. Without this, the days between the command on the laptop
+     * and the install of the new app keep the old values. Only dates with their full history in the local copy: 22 days back.
      *
      * One update at a time: it reads all rows and writes them later, and the screen and the sync worker can call it
      * at the same time. It waits, thus do not call it on the main thread.
@@ -281,18 +290,15 @@ object ScoreRows {
         store: LocalStore,
         scores: ScoreStore,
         outbox: Outbox?,
-        ftu: Ftu?,
+        body: BodyData,
         from: LocalDate,
         today: LocalDate = LocalDate.now(),
-        settings: List<BodySetting> = emptyList(),
     ): Int = synchronized(scores) {
         val rows = scores.all().toMutableMap()
         val all = rows.isEmpty() || scores.method < Scores.METHOD_VERSION
         val start = if (all) minOf(oldest(store) ?: from, from) else from
-        val vo2 = vo2max(ftu)
         val energy = Energy.inputs(store)
         val peaks = peaks(store)
-        val bodyKey = Body.scoreKey(settings)
         var changed = 0
         fun save(d: LocalDate, row: ScoreRow?) {
             if (row == null || row == rows[d]) return
@@ -301,13 +307,13 @@ object ScoreRows {
             outbox?.record(KIND, row.date, SOURCE, scores.tree(row))
             changed++
         }
-        val redo = Body.changedFrom(scores.bodyKey, bodyKey)
-        if (!all && redo != null && ftu != null) {
+        val redo = Body.changedFrom(scores.bodyKey, body.scoreKey)
+        if (!all && redo != null) {
             val stored = Energy.inputs(store) { rows[it]?.readinessR }
             var d = maxOf(redo, today.minusDays(LocalStore.KEEP_DAYS - REDO_HISTORY_DAYS))
             while (d.isBefore(start) && !d.isAfter(today)) {
                 rows[d]?.let { old ->
-                    var row = redoBody(store, d, old, ftu, settings, rows, stored, vo2, peaks)
+                    var row = redoBody(store, d, old, body, rows, stored, peaks)
                     Scores.scoreRange(Scores.window(rows, d).map { it.load })
                         ?.let { row = row.copy(loadLow = it.first, loadHigh = it.second) }
                     save(d, row)
@@ -317,10 +323,10 @@ object ScoreRows {
         }
         var d = start
         while (!d.isAfter(today)) {
-            save(d, row(store, d, ftu, rows, energy, vo2, settings, peaks))
+            save(d, row(store, d, body, rows, energy, peaks))
             d = d.plusDays(1)
         }
-        scores.bodyKey = bodyKey
+        scores.bodyKey = body.scoreKey
         if (all) scores.method = Scores.METHOD_VERSION
         changed
     }

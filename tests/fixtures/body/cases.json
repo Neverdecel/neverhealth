@@ -1,5 +1,6 @@
 {
   "about": "The body values of a date: the base (Polar), then each setting with from <= date, in the order of from. A missing field keeps the earlier value. Synthetic values.",
+  "aboutPolar": "polar: the base of a date from the Polar snapshots, each with its own date in from. Only the very first snapshot also fills the days before it. sex, restingHr and maxHr come together from the newest snapshot with both heart rates, vo2Max from the newest one that has it. null: no value. With settings, expect holds the values after the settings.",
   "base": {"sex": "MALE", "birthDate": "1990-01-01", "heightCm": 180.0, "weightKg": 75.0, "maxHr": 190},
   "settings": [
     {"from": "2026-11-20", "maxHr": 178},
@@ -12,5 +13,86 @@
     "2026-11-19": {"sex": "MALE", "birthDate": "1990-01-01", "heightCm": 180.0, "weightKg": 78.5, "maxHr": 192},
     "2026-11-20": {"sex": "MALE", "birthDate": "1990-01-01", "heightCm": 180.0, "weightKg": 78.5, "maxHr": 178},
     "2026-12-31": {"sex": "FEMALE", "birthDate": "1991-02-03", "heightCm": 181.0, "weightKg": 78.5, "maxHr": 178}
-  }
+  },
+  "polar": [
+    {
+      "name": "no snapshot",
+      "snapshots": [],
+      "expect": {"2026-11-10": {"sex": null, "restingHr": null, "maxHr": null, "vo2Max": null}}
+    },
+    {
+      "name": "one snapshot applies to all dates",
+      "snapshots": [{"from": "2026-11-10", "sex": "FEMALE", "restingHr": 58, "maxHr": 186, "vo2Max": 41}],
+      "expect": {
+        "2026-01-01": {"sex": "FEMALE", "restingHr": 58, "maxHr": 186, "vo2Max": 41},
+        "2026-11-10": {"sex": "FEMALE", "restingHr": 58, "maxHr": 186, "vo2Max": 41},
+        "2026-12-31": {"sex": "FEMALE", "restingHr": 58, "maxHr": 186, "vo2Max": 41}
+      }
+    },
+    {
+      "name": "each snapshot from its own date, in any order",
+      "snapshots": [
+        {"from": "2026-11-20", "sex": "FEMALE", "restingHr": 50, "maxHr": 200, "vo2Max": 52},
+        {"from": "2026-11-10", "sex": "MALE", "restingHr": 60, "maxHr": 190, "vo2Max": 45},
+        {"from": "2026-11-15", "sex": "MALE", "restingHr": 56, "maxHr": 194, "vo2Max": 47}
+      ],
+      "expect": {
+        "2026-11-01": {"sex": "MALE", "restingHr": 60, "maxHr": 190, "vo2Max": 45},
+        "2026-11-14": {"sex": "MALE", "restingHr": 60, "maxHr": 190, "vo2Max": 45},
+        "2026-11-15": {"sex": "MALE", "restingHr": 56, "maxHr": 194, "vo2Max": 47},
+        "2026-11-19": {"sex": "MALE", "restingHr": 56, "maxHr": 194, "vo2Max": 47},
+        "2026-11-20": {"sex": "FEMALE", "restingHr": 50, "maxHr": 200, "vo2Max": 52}
+      }
+    },
+    {
+      "name": "the first snapshot misses the VO2max",
+      "snapshots": [
+        {"from": "2026-11-10", "sex": "MALE", "restingHr": 60, "maxHr": 190, "vo2Max": null},
+        {"from": "2026-11-20", "sex": "MALE", "restingHr": 60, "maxHr": 190, "vo2Max": 45}
+      ],
+      "expect": {
+        "2026-11-01": {"sex": "MALE", "restingHr": 60, "maxHr": 190, "vo2Max": null},
+        "2026-11-19": {"sex": "MALE", "restingHr": 60, "maxHr": 190, "vo2Max": null},
+        "2026-11-20": {"sex": "MALE", "restingHr": 60, "maxHr": 190, "vo2Max": 45}
+      }
+    },
+    {
+      "name": "the first snapshot misses a heart rate",
+      "snapshots": [
+        {"from": "2026-11-10", "sex": "MALE", "restingHr": null, "maxHr": 190, "vo2Max": 45},
+        {"from": "2026-11-20", "sex": "FEMALE", "restingHr": 58, "maxHr": 186, "vo2Max": 45}
+      ],
+      "expect": {
+        "2026-11-01": {"sex": null, "restingHr": null, "maxHr": null, "vo2Max": 45},
+        "2026-11-19": {"sex": null, "restingHr": null, "maxHr": null, "vo2Max": 45},
+        "2026-11-20": {"sex": "FEMALE", "restingHr": 58, "maxHr": 186, "vo2Max": 45}
+      }
+    },
+    {
+      "name": "a later snapshot misses a value",
+      "snapshots": [
+        {"from": "2026-11-10", "sex": "MALE", "restingHr": 60, "maxHr": 190, "vo2Max": 45},
+        {"from": "2026-11-15", "sex": "MALE", "restingHr": 56, "maxHr": 194, "vo2Max": null},
+        {"from": "2026-11-20", "sex": "FEMALE", "restingHr": 50, "maxHr": null, "vo2Max": 52}
+      ],
+      "expect": {
+        "2026-11-14": {"sex": "MALE", "restingHr": 60, "maxHr": 190, "vo2Max": 45},
+        "2026-11-15": {"sex": "MALE", "restingHr": 56, "maxHr": 194, "vo2Max": 45},
+        "2026-11-20": {"sex": "MALE", "restingHr": 56, "maxHr": 194, "vo2Max": 52}
+      }
+    },
+    {
+      "name": "a setting stays above a later snapshot",
+      "snapshots": [
+        {"from": "2026-11-10", "sex": "MALE", "restingHr": 60, "maxHr": 190, "vo2Max": 45},
+        {"from": "2026-11-20", "sex": "MALE", "restingHr": 56, "maxHr": 194, "vo2Max": 47}
+      ],
+      "settings": [{"from": "2026-11-15", "maxHr": 180}],
+      "expect": {
+        "2026-11-14": {"sex": "MALE", "restingHr": 60, "maxHr": 190, "vo2Max": 45},
+        "2026-11-15": {"sex": "MALE", "restingHr": 60, "maxHr": 180, "vo2Max": 45},
+        "2026-11-20": {"sex": "MALE", "restingHr": 56, "maxHr": 180, "vo2Max": 47}
+      }
+    }
+  ]
 }

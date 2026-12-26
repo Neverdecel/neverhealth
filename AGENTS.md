@@ -153,6 +153,9 @@ Open work:
   without a new decision of the user.
 - The body settings are records `body_settings` with a start date (`body.py`, `Body.kt`). Keep the two
   rules the same. A new value must not change a score of an earlier date.
+- A Polar snapshot (`physical_info`) applies from its own date. Only the very first one also applies to the days
+  before it (`body.base_on`, `Body.baseOn` on the phone, docs/scores.md, "The Polar snapshots"). Keep the two rules
+  the same.
 - `merge_sources` in `build.py` merges the two sources. Keep its rules in the comment above it.
 - A later read of the band can hold less than an earlier read, for example after a reset of the
   band. `records.py` (laptop) and `BandMerge.kt` (phone) combine the two versions of a `ble_*`

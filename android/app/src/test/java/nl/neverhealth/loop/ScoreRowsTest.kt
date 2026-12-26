@@ -97,11 +97,12 @@ class ScoreRowsTest {
         val store = local()
         val scores = ScoreStore(tmp.newFolder())
         ScoreRows.update(store, scores, null, ftu, from = day, today = day)
-        ScoreRows.update(store, scores, null, ftu.copy(maxHr = 150), from = day, today = day)
+        val polar = listOf(PolarBase(Body.OLDEST, "MALE", 60.0, 190.0, 45.0), PolarBase("$day", "MALE", 60.0, 150.0, 45.0))
+        ScoreRows.update(store, scores, null, BodyData(polar), from = day, today = day)
         val rows = scores.all()
         val peak = ScoreRows.trainings(store, day).maxOf { it.hrMax!! }.toDouble()
         assertTrue("peak $peak", peak > 150 && peak < 190)
-        assertEquals(190.0, rows.getValue(day.minusDays(1)).hrMax) // the past day is not calculated again
+        assertEquals(190.0, rows.getValue(day.minusDays(1)).hrMax) // the past day keeps its base
         assertEquals(peak, rows.getValue(day).hrMax)
     }
 
@@ -274,7 +275,8 @@ class ScoreRowsTest {
         val dir = tmp.newFolder()
         val settings = listOf(BodySetting("$day", maxHr = 200))
         ScoreRows.update(local(), ScoreStore(dir), null, ftu, from = day, today = day, settings = settings)
-        assertEquals(Body.scoreKey(settings), ScoreStore(dir).bodyKey)
+        assertEquals(bodyOf(ftu, settings).scoreKey, ScoreStore(dir).bodyKey)
+        assertTrue(ScoreStore(dir).bodyKey.containsAll(Body.scoreKey(settings)))
     }
 
     @Test

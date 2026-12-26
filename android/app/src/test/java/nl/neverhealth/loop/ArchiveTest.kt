@@ -568,7 +568,7 @@ class ArchiveTest {
         assertEquals(b.all(), a.all())
         assertTrue(a.all().size > 25)
         // As JSON: not each class has a text with its values.
-        fun today(s: LocalStore, scores: ScoreStore) = Records.gson.toJson(TodayData.load(s, scores, day))
+        fun today(s: LocalStore, scores: ScoreStore) = Records.gson.toJson(TodayData.load(s, scores, day, bodyOf(Demo.FTU)))
         assertTrue(today(with, a).length > 10_000)
         assertEquals(today(without, b), today(with, a))
         assertNull(with.data("ble_sleep", "$old"))
@@ -583,6 +583,48 @@ class ArchiveTest {
         assertEquals(sent[1], sent[0])
         val index = listOf("with", "without").map { json(File(tmp.root, "$it/outbox/index.json").readText()).asJsonObject["ble_hr247/$old"].asJsonObject["sha256"] }
         assertEquals(index[1], index[0])
+    }
+
+    /** Each day uses the body values of its own date, also when its records are in the archive (docs/scores.md, "The Polar snapshots"). */
+    @Test
+    fun anArchivedDayKeepsTheBodyValuesOfItsDate() {
+        val s = store()
+        val change = today.minusDays(35)
+        val first = PolarBase("2026-01-01", "MALE", 60.0, 210.0, 45.0)
+        val later = PolarBase("$change", "MALE", 50.0, 220.0, 55.0)
+        Demo(s, today, today.atTime(17, 41), days = 45).write()
+        val scores = ScoreStore(tmp.newFolder())
+        ScoreRows.update(s, scores, null, BodyData(listOf(first)), today.minusDays(44), today)
+        val before = scores.all()
+        val reads = listOf(change.minusDays(3) to 60.0, change.plusDays(2) to 50.0)
+        val full = reads.associate { (d, _) -> d to Days.hr247(s, d) }
+        s.prune(budgetMs = 60_000)
+        assertNull(s.data("ble_hr247", "${change.plusDays(2)}"))
+
+        // New body data from a day in the archive: only the days with their full history change.
+        val body = BodyData(listOf(first, later))
+        ScoreRows.update(s, scores, null, body, today, today)
+        val after = scores.all()
+        assertEquals(before.keys, after.keys)
+        assertTrue(before.keys.count { it.isBefore(today.minusDays(30)) } > 10)
+        for (d in before.keys.filter { it.isBefore(today.minusDays(22)) }) assertEquals("$d", before[d], after[d])
+        assertEquals(60.0, before.getValue(today.minusDays(10)).hrRest!!, 0.0)
+        assertEquals(50.0, after.getValue(today.minusDays(10)).hrRest!!, 0.0)
+
+        // A late read gives a part of an archived day: all of its heart rate counts, with the values of its date.
+        for ((d, rest) in reads) {
+            val part = s.archive.data("ble_hr247", "$d")!!.deepCopy()
+            part.asJsonArray[0].asJsonObject.getAsJsonArray("samples").let { while (it.size() > 1) it.remove(1) }
+            s.put("ble_hr247", "$d", "test", part)
+            assertTrue(full.getValue(d).size > 100)
+            assertEquals(full[d], Days.hr247(s, d))
+            ScoreRows.update(s, scores, null, body, d, today)
+            val row = scores.all().getValue(d)
+            assertEquals("$d", rest, row.hrRest!!, 0.0)
+            assertEquals("$d", if (rest == 60.0) 210.0 else 220.0, row.hrMax!!, 0.0)
+        }
+        // The days next to them, without a new read, still have their rows.
+        for (d in listOf(change, change.minusDays(1))) assertEquals(before[d], scores.all()[d])
     }
 
     @Test

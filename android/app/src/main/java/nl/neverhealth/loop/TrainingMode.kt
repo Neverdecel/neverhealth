@@ -59,20 +59,19 @@ data class Zones(val rest: Int, val max: Int) {
         val DEFAULT = Zones(60, 190)
 
         /**
-         * The rest of the newest score row, and the larger of the maximum of [ftu] and the measured peak of that
-         * row. Thus a new setting applies before the first row of its day. [ftu]: the body data of today.
-         * [baseMax]: the maximum of Polar, for a row from before peak_hr. Without [ftu], the values of the row.
+         * The heart rates of [body], and at least the measured peak of the newest score row. Thus new body data applies
+         * before the first row of its day. [body]: the body data of today. [baseMax]: the highest maximum of Polar,
+         * for a row from before peak_hr. Without heart rates in [body], the values of the row.
          */
-        fun of(rows: Map<LocalDate, ScoreRow>, ftu: Ftu?, baseMax: Int? = ftu?.maxHr): Zones {
+        fun of(rows: Map<LocalDate, ScoreRow>, body: BodyValues?, baseMax: Double? = body?.maxHr): Zones {
             val row = rows.entries.filter { it.value.hrRest != null && it.value.hrMax != null }.maxByOrNull { it.key }?.value
             if (row != null) {
-                val rest = row.hrRest!!.roundToInt()
-                val set = ftu?.maxHr?.takeIf { it > rest } ?: return Zones(rest, row.hrMax!!.roundToInt())
+                val rest = (body?.restingHr ?: row.hrRest!!).roundToInt()
+                val set = body?.maxHr?.roundToInt()?.takeIf { it > rest } ?: return Zones(row.hrRest!!.roundToInt(), row.hrMax!!.roundToInt())
                 val peak = row.peakHr ?: row.hrMax!!.takeIf { baseMax != null && it > baseMax } ?: 0.0
                 return Zones(rest, maxOf(set, peak.roundToInt()))
             }
-            if (ftu != null && ftu.maxHr > ftu.restingHr && ftu.restingHr > 0) return Zones(ftu.restingHr, ftu.maxHr)
-            return DEFAULT
+            return body?.let(ScoreRows::physical)?.let { Zones(it.rest.roundToInt(), it.max.roundToInt()) } ?: DEFAULT
         }
     }
 }

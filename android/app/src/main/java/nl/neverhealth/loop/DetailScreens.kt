@@ -144,7 +144,7 @@ data class Detail(
 ) {
     companion object {
         /** Reads the local copy and the score rows; call off the main thread. */
-        fun load(store: LocalStore, scores: ScoreStore, date: LocalDate, ftu: Ftu?, today: LocalDate = LocalDate.now()): Detail {
+        fun load(store: LocalStore, scores: ScoreStore, date: LocalDate, body: BodyData, today: LocalDate = LocalDate.now()): Detail {
             val rows = scores.all()
             val row = rows[date]
             val nights = (0..Scores.WINDOW_DAYS).mapNotNull { Days.night(store, date.minusDays(it), withHr = it == 0L) }.associateBy { it.date }
@@ -159,7 +159,8 @@ data class Detail(
             // As the Today screen: the rest heart rate and raised limit of the score row, thus no second read of 28 days
             // of heart rate. The result also holds the effort of each MET sample for the Load curve.
             val energyIn = Energy.inputs(store)
-            val vo2max = ScoreRows.vo2max(ftu)
+            val values = body.on(date)
+            val vo2max = ScoreRows.vo2max(values)
             val energy = runCatching {
                 Energy.day(date, energyIn, row?.hrMax, until = if (date == today) date.atTime(23, 59) else null,
                     restHr = row?.restDayHr, raisedLimit = row?.hrRaisedLimit, vo2max = vo2max)
@@ -186,7 +187,7 @@ data class Detail(
             val rest = row?.hrRest
             val max = row?.hrMax
             if (rest != null && max != null && dayData != null) {
-                val phys = Scores.Physical(rest, max, ftu?.sex == "FEMALE")
+                val phys = Scores.Physical(rest, max, values.sex == "FEMALE")
                 val steps = Scores.trimpSteps(Scores.daySamples(Days.hr247(store, date), dayData.trainings), date, phys)
                 zones = (0 until 5).map { z ->
                     val lo = 0.5 + z * 0.1

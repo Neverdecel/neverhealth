@@ -98,7 +98,11 @@ to `ble.py`. Each run takes approximately 2 minutes.
 
 3. After a change to the body settings, also give one synthetic setting:
    `--body '{"from": "2026-11-09", "maxHr": 150}'`.
-4. The script must show `Parity: OK`. Each other line names a date, a column and the two values.
+4. After a change to the rule of the Polar snapshots, also give two different snapshots:
+   `--polar '[{"from": "2026-10-20"}, {"from": "2026-11-04", "resting_heart_rate": 50, "maximum_heart_rate": 200, "vo2_max": 55}]'`.
+   Do a second run with `--polar-before '[{"from": "2026-10-20"}]'`. The phone then gets the second snapshot
+   in an update.
+5. The script must show `Parity: OK`. Each other line names a date, a column and the two values.
 
 ## Check on the phone
 
