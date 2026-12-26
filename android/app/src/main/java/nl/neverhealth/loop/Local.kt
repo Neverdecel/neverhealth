@@ -3,6 +3,8 @@ package nl.neverhealth.loop
 import android.content.Context
 import com.google.gson.JsonElement
 import com.google.gson.JsonParser
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonToken
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
@@ -37,17 +39,37 @@ class LocalStore(
         val target = file(kind, key)
         val safe = Records.safeKey(key)
         val fresh = Records.gson.toJsonTree(data)
-        val old = archive.data(kind, safe)
+        val old = archive.data(kind, safe, log)
         val all = when {
             old == null -> fresh
             kind == "ble_nightly_recharge" -> BandMerge.recharge(data("ble_sleep", key) ?: archive.data("ble_sleep", safe), old, fresh)
             else -> BandMerge.combine(kind, old, fresh)
+        }
+        if (target.exists() && !readable(target)) {
+            // The caller could not merge with it. Perhaps a part of it is still of use.
+            archive.take(target, kind, safe)
+            log("$kind $safe: het bestand op de telefoon was onleesbaar. Het staat nu in het archief")
         }
         target.parentFile?.mkdirs()
         archive.disk.replace(target) { it.write(Records.envelope(kind, safe, source, now, now, all)) }
         // The content is safe without this. Only the new name can get lost in a power loss: then the version before it is back.
         runCatching { archive.disk.syncDir(target.parentFile!!) }
     }
+
+    /** [data] can read [f]. As a stream, because a record can be large. */
+    private fun readable(f: File): Boolean = runCatching {
+        JsonReader(f.bufferedReader()).use { r ->
+            r.isLenient = true // as JsonParser
+            var data = false
+            r.beginObject()
+            while (r.hasNext()) {
+                if (r.nextName() == "data") data = true
+                r.skipValue()
+            }
+            r.endObject()
+            data && r.peek() == JsonToken.END_DOCUMENT
+        }
+    }.getOrDefault(false)
 
     /** The `data` part of a record, or null. */
     fun data(kind: String, key: String): JsonElement? {
@@ -80,6 +102,8 @@ class LocalStore(
 
     @Synchronized
     private fun setAside(cutoff: String) {
+        // Half files of a stop: each [put] holds the same lock, thus none is in progress.
+        dir.walkTopDown().filter { it.name.endsWith(".json.tmp") }.forEach { it.delete() }
         var error: Exception? = null
         for (kind in dir.listFiles().orEmpty()) for (key in keys(kind.name)) {
             val date = key.take(10)
@@ -95,8 +119,8 @@ class LocalStore(
 
     /** All that the phone holds, with the archive. It looks at each file, thus not on the main thread. */
     fun stored(): Stored {
-        val files = (dir.walkTopDown().filter { it.isFile } + archive.files()).toList()
-        val days = files.filter { it.parentFile!!.name in DAY_KINDS && ".tmp" !in it.name }.map { it.name.take(10) }.distinct().size
+        val files = (dir.walkTopDown().filter { it.isFile && !it.name.endsWith(".tmp") } + archive.files()).toList()
+        val days = files.filter { it.parentFile!!.name in DAY_KINDS }.map { it.name.take(10) }.distinct().size
         return Stored(days, files.sumOf { it.length() }, dir.exists() && archive.disk.free(dir) < LOW_SPACE)
     }
 

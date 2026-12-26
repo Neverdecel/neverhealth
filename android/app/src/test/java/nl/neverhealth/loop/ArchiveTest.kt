@@ -13,6 +13,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.FileOutputStream
 import java.io.FilterOutputStream
 import java.io.IOException
 import java.io.OutputStream
@@ -49,6 +50,7 @@ class ArchiveTest {
                 })
             }
         }
+        override fun sync(out: FileOutputStream) { if (step("sync content")) throw why(); super.sync(out) }
         override fun rename(from: File, to: File) { if (step("rename ${to.name}")) throw why(); super.rename(from, to) }
         override fun syncDir(dir: File) { if (step("sync ${dir.name}")) throw why(); super.syncDir(dir) }
         override fun delete(file: File) { if (step("delete ${file.name}")) throw why(); super.delete(file) }
@@ -84,7 +86,8 @@ class ArchiveTest {
         assertEquals(hr(old, 1, 2), s.archive.data("ble_hr247", "$old"))
         assertEquals(emptyList<String>(), waiting())
         // The deletion is the last step.
-        assertEquals(listOf("rename $old.json", "write $old.json.gz.tmp", "rename $old.json.gz", "sync ble_hr247", "sync packed", "sync archive",
+        assertEquals(listOf("rename $old.json", "write $old.json.gz.tmp", "sync content", "rename $old.json.gz", "sync ble_hr247", "sync packed",
+            "sync archive", "sync a", // the folder above it, one time
             "delete $old.json"), disk.steps)
         assertEquals(emptyList<String>(), log)
     }
@@ -201,6 +204,55 @@ class ArchiveTest {
         s.prune()
         assertEquals(emptyList<String>(), waiting())
         assertEquals(large, s.archive.data("ble_ppi247", "$old"))
+    }
+
+    /** One record that cannot move stays readable for the next call, and the others move. */
+    @Test
+    fun oneFailedMoveDoesNotHoldTheOthers() {
+        var broken = true
+        val s = store(disk = object : Faulty() {
+            override fun rename(from: File, to: File) = if (broken && to.path.endsWith("waiting/ble_hr247/$old.json")) throw IOException("bad") else super.rename(from, to)
+        })
+        for (i in 0L..2L) s.put("ble_hr247", "${old.plusDays(i)}", "test", hr(old, 1))
+        s.put("ble_sleep", "$old", "test", hr(old, 1))
+        s.prune()
+        assertEquals(listOf("$old"), s.keys("ble_hr247"))
+        assertEquals(3, packed().size)
+        assertTrue(log.single(), "verplaatsen mislukt" in log.single())
+        broken = false
+        s.prune()
+        assertEquals(4, packed().size)
+    }
+
+    /** What a stop left goes away, but not the file of a write that is in progress. */
+    @Test
+    fun halfFilesOfAStopGoAway() {
+        val s = store()
+        s.put("ble_hr247", "$old", "test", hr(old, 1))
+        s.put("ble_hr247", "$today", "test", hr(today, 1))
+        val half = listOf(File(s.dir, "ble_hr247/$today.json.tmp"), File(s.archive.dir, "packed/ble_hr247/${old.plusDays(1)}.json.gz.tmp"))
+        val size = s.stored()
+        for (f in half) { f.parentFile!!.mkdirs(); f.writeText("half") }
+        assertEquals("the count has no half files", size, s.stored())
+        s.prune()
+        assertTrue(half.none { it.exists() })
+        assertEquals(listOf("$today"), s.keys("ble_hr247"))
+        assertEquals(listOf("$old.json.gz"), packed())
+
+        val writing = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        val slow = store(disk = object : Faulty() {
+            override fun sync(out: FileOutputStream) { writing.countDown(); go.await(30, TimeUnit.SECONDS); super.sync(out) }
+        })
+        val writer = thread { slow.put("ble_hr247", "$today", "test", hr(today, 1, 2)) }
+        assertTrue(writing.await(10, TimeUnit.SECONDS))
+        val cleaner = thread { slow.prune() }
+        cleaner.join(300)
+        assertTrue("the file of the write", half[0].exists())
+        go.countDown()
+        writer.join()
+        cleaner.join()
+        assertEquals(hr(today, 1, 2), slow.data("ble_hr247", "$today"))
     }
 
     // ── A large backlog ─────────────────────────────────────────────────────
@@ -343,6 +395,98 @@ class ArchiveTest {
         assertEquals(recharge("06:30:00", 45), s.data("ble_nightly_recharge", "$old"))
     }
 
+    /** Versions that are equal for more than one buffer of the comparison. */
+    @Test
+    fun aDifferenceAtTheEndOfALargeRecordCounts() {
+        val s = store()
+        val key = "${old}T10-00-00"
+        fun ride(end: Int) = json("""{"hr":[${List(100_000) { 60 }.joinToString(",")}],"end":$end}""")
+        for (end in 1..2) {
+            s.put("phone_training", key, "test", ride(end))
+            s.prune()
+        }
+        assertEquals(listOf("$key.json.gz", "$key~2.json.gz"), packed())
+        for ((i, name) in packed().withIndex()) {
+            val text = GZIPInputStream(File(s.archive.dir, "packed/phone_training/$name").inputStream()).reader().readText()
+            assertTrue(text.length > 200_000)
+            assertEquals(ride(i + 1), json(text).asJsonObject["data"])
+        }
+    }
+
+    /** The third version came in before the second one, which is equal to the first, was packed. */
+    @Test
+    fun anEqualVersionStaysWhenANewerOneIsThere() {
+        var free = Long.MAX_VALUE
+        val s = store(disk = space { free })
+        s.put("ble_hr247", "$old", "test", hr(old, 1))
+        s.prune()
+        free = 0
+        for (read in listOf(hr(old, 1), hr(old, 1, 2))) {
+            s.put("ble_hr247", "$old", "test", read)
+            s.prune()
+        }
+        assertEquals(listOf("$old~2.json", "$old~3.json"), waiting())
+        free = Long.MAX_VALUE
+        s.prune()
+        assertEquals(hr(old, 1, 2), s.archive.data("ble_hr247", "$old"))
+        assertEquals(3, packed().size)
+        assertEquals(emptyList<String>(), waiting())
+    }
+
+    @Test
+    fun anEqualVersionGoesAfterTheFoldersAreOnTheDisk() {
+        val disk = Faulty()
+        val s = store(disk = disk)
+        for (i in 1..2) {
+            s.put("ble_hr247", "$old", "test", hr(old, 1))
+            disk.steps.clear()
+            s.prune()
+        }
+        assertEquals(listOf("rename $old~2.json", "sync ble_hr247", "sync packed", "sync archive", "delete $old~2.json"), disk.steps)
+        assertEquals(listOf("$old.json.gz"), packed())
+    }
+
+    @Test
+    fun withADamagedNewestVersionTheMergeUsesTheOneBeforeIt() {
+        val s = store()
+        for (read in listOf(hr(old, 1, 2), hr(old, 1, 2, 3))) {
+            s.put("ble_hr247", "$old", "test", read)
+            s.prune()
+        }
+        val newest = File(s.archive.dir, "packed/ble_hr247/$old~2.json.gz")
+        val damaged = newest.readBytes().dropLast(20).toByteArray().also(newest::writeBytes)
+        for (i in 1..2) s.put("ble_hr247", "$old", "test", hr(old, 9))
+        assertEquals(listOf(1, 2, 9), hours(s.data("ble_hr247", "$old")))
+        assertEquals("Archief: ble_hr247 $old~2 is onleesbaar en doet niet mee bij het samenvoegen. Alle versies blijven", log.single())
+        s.prune()
+        assertEquals(listOf("$old.json.gz", "$old~2.json.gz", "$old~3.json.gz"), packed())
+        assertTrue(damaged.contentEquals(newest.readBytes()))
+    }
+
+    /** A damaged file of the last days: the new read takes its place, and the old bytes stay. */
+    @Test
+    fun anUnreadableFileGoesToTheArchive() {
+        for ((i, text) in listOf("", """{"kind":"ble_hr247","data":[{"date":""", """{"kind":"ble_hr247"}""").withIndex()) {
+            log.clear()
+            val name = "bad$i"
+            val s = store(name)
+            val file = File(s.dir, "ble_hr247/$today.json").apply { parentFile!!.mkdirs() }
+            file.writeText(text)
+            s.put("ble_hr247", "$today", "test", hr(today, 1))
+            assertEquals(hr(today, 1), s.data("ble_hr247", "$today"))
+            assertEquals(text, File(s.archive.dir, "waiting/ble_hr247/$today.json").readText())
+            assertEquals("ble_hr247 $today: het bestand op de telefoon was onleesbaar. Het staat nu in het archief", log.single())
+            // A readable file does not go there.
+            s.put("ble_hr247", "$today", "test", hr(today, 1, 2))
+            assertEquals(listOf("$today.json"), waiting(name))
+        }
+        // When the move fails, nothing changes.
+        val s = store("fails", Faulty(0) { IOException("bad") })
+        val file = File(s.dir, "ble_hr247/$today.json").apply { parentFile!!.mkdirs(); writeText("{") }
+        assertThrows(IOException::class.java) { s.put("ble_hr247", "$today", "test", hr(today, 1)) }
+        assertEquals("{", file.readText())
+    }
+
     @Test
     fun aDamagedVersionStaysAndTheNewReadComesNextToIt() {
         val s = store()
@@ -360,7 +504,7 @@ class ArchiveTest {
 
     @Test
     fun aStopOrAnErrorInPutKeepsTheRecordBeforeIt() {
-        for ((i, why) in listOf<() -> Throwable>({ Stop() }, { IOException("No space left on device") }).withIndex()) for (step in 0..1) {
+        for ((i, why) in listOf<() -> Throwable>({ Stop() }, { IOException("No space left on device") }).withIndex()) for (step in 0..2) {
             val name = "put$i$step"
             store(name).put("ble_hr247", "$today", "test", hr(today, 1))
             val s = store(name, Faulty(step, why))
@@ -375,16 +519,16 @@ class ArchiveTest {
     /** A rename of Android gives only false. A folder with this name lets it fail for real. */
     @Test
     fun aFailedRenameIsAnError() {
-        val s = store()
-        File(s.dir, "ble_hr247/$today.json/x").mkdirs()
-        assertThrows(IOException::class.java) { s.put("ble_hr247", "$today", "test", hr(today, 1)) }
-        assertEquals(listOf("$today.json"), File(s.dir, "ble_hr247").list()!!.toList()) // no half file
+        val target = File(tmp.root, "real/record.json")
+        File(target, "x").mkdirs()
+        assertThrows(IOException::class.java) { Disk().replace(target) { it.write(1) } }
+        assertEquals(listOf("record.json"), target.parentFile!!.list()!!.toList()) // no half file
     }
 
     /** The caller of [LocalStore.put] in a read: the day stays open, the read goes on, and the next one gets it. */
     @Test
     fun aRecordThatDoesNotFitKeepsTheDayOpen() {
-        for (step in 0..1) {
+        for (step in 0..2) {
             val s = store("full$step", Faulty(step) { IOException("No space left on device") })
             val first = read(s, "full$step") {
                 take("ble_hr247", "$today") { hr(today, 1) }

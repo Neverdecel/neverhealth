@@ -4,6 +4,7 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonParser
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.FileOutputStream
 import java.io.FilterOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -19,7 +20,9 @@ import java.util.zip.GZIPOutputStream
 open class Disk {
     /** Write [file] in full. When this returns, the content is on the disk, also after a power loss. */
     open fun write(file: File, content: (OutputStream) -> Unit) =
-        file.outputStream().use { out -> content(out); out.fd.sync() }
+        file.outputStream().use { out -> content(out); sync(out) }
+
+    open fun sync(out: FileOutputStream) = out.fd.sync()
 
     open fun rename(from: File, to: File) {
         if (!from.renameTo(to)) throw IOException("Kan ${to.name} niet schrijven")
@@ -64,6 +67,12 @@ class Archive(val dir: File, val disk: Disk = Disk()) {
     private val packing = ReentrantLock()
     /** Files that gave an error: they go last, so that one bad file does not hold the others. */
     private val failed = mutableSetOf<File>()
+    /** What [data] could not read, so that each file gives one line in the log. */
+    private val unreadable = mutableSetOf<String>()
+    /** This process removed the files that a stop left. */
+    private var cleaned = false
+    /** The name of [dir] itself is on the disk. */
+    private var known = false
 
     private fun name(key: String, n: Int) = if (n == 1) key else "$key~$n"
     private fun waiting(kind: String, key: String, n: Int) = File(File(waiting, kind), name(key, n) + ".json")
@@ -79,10 +88,15 @@ class Archive(val dir: File, val disk: Disk = Disk()) {
         disk.rename(file, target)
     }
 
-    /** The `data` part of the newest version that is readable, or null. */
-    fun data(kind: String, key: String): JsonElement? =
+    /** The `data` part of the newest version that is readable, or null. An unreadable one stays, with a line in the [log]. */
+    fun data(kind: String, key: String, log: (String) -> Unit = {}): JsonElement? =
         (count(kind, key) downTo 1).firstNotNullOfOrNull { n ->
-            runCatching { open(kind, key, n).bufferedReader().use { JsonParser.parseReader(it).asJsonObject.get("data") } }.getOrNull()
+            runCatching { open(kind, key, n).bufferedReader().use { JsonParser.parseReader(it).asJsonObject.get("data")!! } }
+                .onFailure {
+                    if (synchronized(unreadable) { unreadable.add("$kind/${name(key, n)}") }) {
+                        log("Archief: $kind ${name(key, n)} is onleesbaar en doet niet mee bij het samenvoegen. Alle versies blijven")
+                    }
+                }.getOrNull()
         }
 
     private fun open(kind: String, key: String, n: Int): InputStream =
@@ -109,6 +123,11 @@ class Archive(val dir: File, val disk: Disk = Disk()) {
     fun pack(budgetMs: Long, log: (String) -> Unit) {
         if (!packing.tryLock()) return
         try {
+            if (!cleaned) {
+                // Half files of a stop. Only this function writes here, and it runs one time at a time.
+                packed.walkTopDown().filter { it.name.endsWith(".tmp") }.forEach { it.delete() }
+                cleaned = true
+            }
             val files = waiting.listFiles().orEmpty().flatMap { it.listFiles { f -> f.name.endsWith(".json") }.orEmpty().toList() }
                 .sortedWith(compareBy({ it in failed }, { it.name.take(10) }, { it.name.length }, { it.name }))
             val start = System.nanoTime()
@@ -172,7 +191,11 @@ class Archive(val dir: File, val disk: Disk = Disk()) {
     }
 
     /** The name of [file], and the names of the folders above it, are on the disk. */
-    private fun syncDirs(file: File) = listOf(file.parentFile!!, packed, dir).forEach(disk::syncDir)
+    private fun syncDirs(file: File) {
+        listOf(file.parentFile!!, packed, dir).forEach(disk::syncDir)
+        if (!known) disk.syncDir(dir.absoluteFile.parentFile!!)
+        known = true
+    }
 
     /**
      * [archived] opens and holds each byte of [file]; [onlyData]: each byte of its data. The start of a record holds
@@ -200,12 +223,12 @@ class Archive(val dir: File, val disk: Disk = Disk()) {
         val at = String(s.readNBytes(HEAD), Charsets.ISO_8859_1).indexOf("\"data\":")
         if (at < 0) return false
         s.reset()
-        s.skipNBytes(at.toLong())
+        s.readNBytes(at) // skipNBytes needs Android 14
         return true
     }
 
-    /** All files, for the days and the size on the screen. */
-    fun files(): Sequence<File> = sequenceOf(waiting, packed).flatMap { it.walkTopDown() }.filter { it.isFile }
+    /** All records, for the days and the size on the screen. */
+    fun files(): Sequence<File> = sequenceOf(waiting, packed).flatMap { it.walkTopDown() }.filter { it.isFile && !it.name.endsWith(".tmp") }
 
     companion object {
         /** The free space that stays while a record is packed. */
