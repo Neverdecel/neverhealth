@@ -300,15 +300,18 @@ class NoMemoryTest {
         val scores = ScoreStore(tmp.newFolder())
         ScoreRows.update(s, scores, null, body, day.minusDays(10), day)
         val good = scores.all()
-        for (kind in listOf("ble_hr247", "ble_ppi247", "ble_sleep")) {
+        // The first day that fails. The Energy of yesterday uses the night to today,
+        // thus also the sleep and the heart rate of today.
+        val yesterday = day.minusDays(1)
+        for ((kind, first) in listOf("ble_hr247" to yesterday, "ble_sleep" to yesterday, "ble_ppi247" to day)) {
             assertNotNull(kind, s.reader(kind, "$day")?.close())
             disk.poor = { it.path.endsWith("$kind/$day.json") }
             val e = assertThrows(kind, ScoresOpen::class.java) { ScoreRows.update(s, scores, null, body, day.minusDays(1), day) }
-            assertEquals("$day: NoMemory te weinig geheugen", e.message)
+            assertEquals(kind, "$first: NoMemory te weinig geheugen", e.message)
             assertEquals(kind, good, scores.all())
         }
-        // The other days go on: the row of yesterday comes back.
-        scores.put(good.getValue(day.minusDays(1)).copy(sleep = 1))
+        // The other days go on: only today needs its beat-to-beat data, and the row of yesterday comes back.
+        scores.put(good.getValue(yesterday).copy(sleep = 1))
         assertThrows(ScoresOpen::class.java) { ScoreRows.update(s, scores, null, body, day.minusDays(1), day) }
         assertEquals(good, scores.all())
         // The inputs of all days: no day changes.
