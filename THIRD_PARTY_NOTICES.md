@@ -21,7 +21,9 @@ them.
 | [libsodium](https://github.com/jedisct1/libsodium) (in Lazysodium) | ISC |
 | [JNA](https://github.com/java-native-access/jna) | Apache License 2.0 or LGPL 2.1 or later |
 | [Protocol Buffers](https://github.com/protocolbuffers/protobuf) (javalite) | BSD 3-Clause |
-| [Gson](https://github.com/google/gson), [OkHttp](https://github.com/square/okhttp), Kotlin, kotlinx.coroutines, AndroidX and Jetpack Compose | Apache License 2.0 |
+| [Gson](https://github.com/google/gson), Guava ListenableFuture, Error Prone annotations, FlatBuffers, [OkHttp](https://github.com/square/okhttp), Okio, Retrofit, RxJava, Apache Commons IO, Kotlin, kotlinx.coroutines, JetBrains annotations, AndroidX and Jetpack Compose | Apache License 2.0 |
+| [Public Suffix List](https://publicsuffix.org/) (in OkHttp) | Mozilla Public License 2.0 |
+| [Reactive Streams](https://github.com/reactive-streams/reactive-streams-jvm) | CC0 1.0 |
 
 **The Polar BLE SDK is not open source.** The MIT license of this repository does not cover it. The Polar SDK
 license applies to each APK that contains the SDK. Among other things, it does not permit the use of the names or
@@ -29,6 +31,9 @@ logos of Polar as the name of an app, or in a way that shows a relation with Pol
 
 **Never share an APK from `neverhealth phone-setup`.** It holds the secret token of your bucket and your body
 data. A person who wants the app builds it from the source code with their own settings.
+
+An APK of the [release page](https://github.com/Neverdecel/neverhealth/releases) has no settings and no token. It holds the
+texts of all licenses in `assets/licenses.txt`, and each release has the same file.
 
 ## Python packages
 

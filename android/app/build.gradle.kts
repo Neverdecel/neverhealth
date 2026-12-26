@@ -77,6 +77,13 @@ android {
     }
 }
 
+// A release has a fixed version name, the same as its tag. Only the debug build keeps the build time in the name.
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.outputs.forEach { it.versionName.set(it.versionName.get().substringBefore("+")) }
+    }
+}
+
 dependencies {
     implementation("com.github.polarofficial:polar-ble-sdk:9.0.0")
     // The SDK declares these as runtime-only; we use them directly.
