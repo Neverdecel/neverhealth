@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from neverhealth import constants, energy, scores
+from neverhealth import constants, energy, scores, stress
 from neverhealth.build import build_database
 from neverhealth.demo import generate
 from neverhealth.store import RawStore
@@ -124,3 +124,21 @@ def test_an_old_database_stops(con, monkeypatch):
     monkeypatch.setattr(scores, "METHOD_VERSION", 99)
     with pytest.raises(SystemExit):
         constants.report(con)
+
+
+def test_the_weight_of_the_stress_limits(con, monkeypatch):
+    """The demo has no beat data. Three still periods: calm, stress with each limit, and stress only with 5 bpm."""
+    rows, nights, inp, vo2, _ = constants.load(con, ())
+    d = max(rows)
+    start = datetime(d.year, d.month, d.day, 12)
+    made = [stress.Period(start, 60.0, 50.0), stress.Period(start, 80.0, 20.0), stress.Period(start, 68.0, 38.0)]
+    monkeypatch.setattr(scores, "_beats", lambda _con, _d: [])
+    monkeypatch.setattr(stress, "periods", lambda _beats: made)
+    monkeypatch.setattr(inp, "is_rest", lambda _t: True)
+    rows[d].update(calm_hr=60.0, calm_rmssd=50.0, energy_low=None)
+    for x in rows:
+        rows[x]["energy_low"] = None  # only the stress part
+    found = {w.label: w for w in constants.weights(con, rows, nights, inp, vo2)}
+    assert found["stress 3 bpm en 0,9"].typical == 0
+    assert found["stress 10 bpm en 0,7"].typical == pytest.approx(100 / 3)
+    assert found["D 5"].days == 0
