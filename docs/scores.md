@@ -107,7 +107,12 @@ uv run neverhealth body --sex man --birth-date 1990-05-01 --height 182
 
 When there is no value of Polar, of the laptop or of the app, the first values of the app apply to all days: `from`
 is `0001-01-01`. The app then asks for all seven values. The app calculates the last 22 days again. The laptop
-calculates all days. Each later change applies from its own day, also a correction on the same day.
+calculates all days. A correction on the same day replaces
+the first values for all days: it is a new record, also with `from` `0001-01-01`. From the next day on, a change applies
+from its own day.
+
+The day of the first values is the local date of the oldest `written`. When the laptop set a value after the first
+values, a correction applies from its own day. A snapshot of Polar and a value of the laptop are never first values.
 
 These values stay above a later snapshot of Polar.
 

@@ -71,7 +71,7 @@ data class Config(
         return BodyNow(
             sex = v.sex ?: ftu?.sex, birthDate = set?.birthDate ?: ftu?.birthDate, heightCm = set?.heightCm ?: ftu?.heightCm,
             weightKg = set?.weightKg ?: ftu?.weightKg, maxHr = v.maxHr?.roundToInt(), restingHr = v.restingHr?.roundToInt(),
-            vo2Max = v.vo2Max?.roundToInt(), estimated = scores.estimatedOn(date), first = !hasBody(), peak = peak,
+            vo2Max = v.vo2Max?.roundToInt(), estimated = scores.estimatedOn(date), first = !hasBody(), firstDay = Body.firstDay(settings()) == date, peak = peak,
         )
     }
 

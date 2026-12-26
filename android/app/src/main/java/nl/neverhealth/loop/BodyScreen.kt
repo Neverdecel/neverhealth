@@ -60,6 +60,8 @@ data class BodyNow(
     val vo2Max: Int?,
     val estimated: Set<String> = emptySet(),
     val first: Boolean = false,
+    /** The first values are of today: a correction replaces them for all days. */
+    val firstDay: Boolean = false,
     /** The highest heart rate that a training showed. */
     val peak: Int? = null,
 )
@@ -210,7 +212,8 @@ fun BodyScreen(now: BodyNow, form: BodyForm, today: LocalDate, failed: Boolean =
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             Header(onBack)
             Text(
-                if (now.first) "The app needs these values for Load, Energy and your heart rate zones. They apply to all days. A later change applies from the day on which you make it."
+                if (now.first) "The app needs these values for Load, Energy and your heart rate zones. They apply to all days. You can correct them today. From tomorrow, a change applies from the day on which you make it."
+                else if (now.firstDay) "You gave these values today. A correction applies to all days."
                 else "A change applies from today. Your earlier scores stay the same.",
                 fontSize = 13.sp, lineHeight = 18.sp, color = Dk.ink2, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp),
             )

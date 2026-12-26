@@ -21,7 +21,8 @@ class BodyStore(private val dir: File, private val disk: Disk = Disk(), private 
     fun all(): List<BodySetting> = files().mapNotNull(::read)
 
     /**
-     * Store [change] with effect from [today]. [first]: there is no body value yet, thus this one applies to all days.
+     * Store [change] with effect from [today]. [first]: there is no body value yet, or the first ones are of
+     * today ([Body.firstDay]). Then this one applies to all days.
      * [known]: all present changes, also of the laptop. The new one is always the last written one, also when a clock
      * was wrong. An error is an exception, and then nothing changed.
      */
@@ -45,7 +46,8 @@ class BodyStore(private val dir: File, private val disk: Disk = Disk(), private 
      * change is safe, and the next start of the app queues it.
      */
     fun save(cfg: Config, change: BodySetting, today: LocalDate = LocalDate.now(), now: Instant = Instant.now(), outbox: () -> Outbox) {
-        add(change, cfg.settings(), first = cfg.bodyNow(today).first, today, now)
+        val present = cfg.bodyNow(today)
+        add(change, cfg.settings(), first = present.first || present.firstDay, today, now)
         runCatching { queue(outbox()) }.onFailure { log("Lichaamsgegevens nog niet klaar voor de upload: ${it.javaClass.simpleName}") }
     }
 

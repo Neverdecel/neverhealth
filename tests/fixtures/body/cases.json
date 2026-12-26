@@ -95,7 +95,7 @@
       }
     }
   ],
-  "aboutChanges": "changes: the changes of the app and of the laptop together, in any order. The later from wins. For an equal from, the last written one wins, for each field; written is a time with any offset and any number of decimals, and a change without written is the oldest one of its date. from 0001-01-01: the first base of the app, for all days. snapshots: Polar, as above. estimated: the names of the values of the date that the app estimated.",
+  "aboutChanges": "changes: the changes of the app and of the laptop together, in any order. The later from wins. For an equal from, the last written one wins, for each field; written is a time with any offset and any number of decimals, and a change without written is the oldest one of its date. from 0001-01-01: the first base of the app, for all days, and a correction of it on the same day. snapshots: Polar, as above. estimated: the names of the values of the date that the app estimated.",
   "changes": [
     {
       "name": "the first base of the app applies to all days",
@@ -110,6 +110,21 @@
         "2026-11-20": {"sex": "FEMALE", "restingHr": 60, "maxHr": 190, "vo2Max": 34}
       },
       "estimated": {"2026-11-19": ["maxHr", "restingHr", "vo2Max"], "2026-11-20": ["restingHr", "vo2Max"]}
+    },
+    {
+      "name": "a correction on the day of the first base applies to all days",
+      "snapshots": [],
+      "settings": [
+        {"from": "0001-01-01", "written": "2026-11-10T08:00:00Z", "sex": "FEMALE", "birthDate": "1990-01-01", "heightCm": 172, "weightKg": 66, "maxHr": 183, "restingHr": 60, "vo2Max": 34, "estimated": ["maxHr", "restingHr", "vo2Max"]},
+        {"from": "0001-01-01", "written": "2026-11-10T09:00:00Z", "sex": "MALE", "maxHr": 195},
+        {"from": "2026-11-11", "written": "2026-11-11T09:00:00Z", "maxHr": 188}
+      ],
+      "expect": {
+        "2020-01-01": {"sex": "MALE", "restingHr": 60, "maxHr": 195, "vo2Max": 34},
+        "2026-11-10": {"sex": "MALE", "restingHr": 60, "maxHr": 195, "vo2Max": 34},
+        "2026-11-11": {"sex": "MALE", "restingHr": 60, "maxHr": 188, "vo2Max": 34}
+      },
+      "estimated": {"2020-01-01": ["restingHr", "vo2Max"], "2026-11-11": ["restingHr", "vo2Max"]}
     },
     {
       "name": "equal date: the last written one wins for each field",

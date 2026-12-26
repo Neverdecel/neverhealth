@@ -3,6 +3,7 @@ package nl.neverhealth.loop
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
+import java.time.ZoneId
 import kotlin.math.roundToInt
 
 /**
@@ -118,6 +119,14 @@ object Body {
             vo2Max = s.vo2Max ?: base.vo2Max,
         )
     } ?: base
+
+    /**
+     * The day on which the user gave the first values in the app, or null. Only when nothing else gave a value from a
+     * later date: a setting of the laptop always has its own date. Then a correction for all days has no effect.
+     */
+    fun firstDay(settings: List<BodySetting>, zone: ZoneId = ZoneId.systemDefault()): LocalDate? =
+        settings.takeIf { l -> l.isNotEmpty() && l.all { it.from == OLDEST && it.writtenAt() != Instant.MIN } }
+            ?.minOf { it.writtenAt() }?.atZone(zone)?.toLocalDate()
 
     /**
      * The part of the settings that changes a score: one line for each start date. The changes of one date are one

@@ -303,6 +303,13 @@ class LargeTextTest {
             show(font) { DemoBody.Screen(DemoBody.estimated) }
             for (t in listOf("183 bpm", "60 bpm", "34 ml/kg/min")) assertWhole(t)
             assertAllWhole()
+            for ((now, t) in listOf(DemoBody.known to "A change applies from today. Your earlier scores stay the same.",
+                DemoBody.known.copy(firstDay = true) to "You gave these values today. A correction applies to all days.",
+                DemoBody.none to "The app needs these values for Load, Energy and your heart rate zones. They apply to all days. You can correct them today. From tomorrow, a change applies from the day on which you make it.")) {
+                show(font) { DemoBody.Screen(now) }
+                text(t).assertIsDisplayed()
+                assertAllWhole()
+            }
             show(font) { DemoBody.Screen(DemoBody.known, DemoBody.wrong) }
             text("This date does not exist.").performScrollTo().assertIsDisplayed()
             text("Save").assertIsDisplayed() // outside the part that scrolls

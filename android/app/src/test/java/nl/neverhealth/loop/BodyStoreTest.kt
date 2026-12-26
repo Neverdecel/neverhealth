@@ -113,20 +113,61 @@ class BodyStoreTest {
     // ── The stored changes ──────────────────────────────────────────────────
 
     @Test
-    fun theFirstBaseAppliesToAllDaysAndALaterChangeFromToday() {
+    fun theFirstBaseAppliesToAllDaysAndAChangeOfTheNextDayFromThatDay() {
         val s = store()
         s.save(empty, filled.check(empty.bodyNow(today), today).change!!, today, at, ::outbox)
         val cfg = empty.with(s)
         assertEquals(BodyValues("FEMALE", 60.0, 183.0, 34.0), cfg.scoreBody().on(today.minusYears(3)))
         assertFalse(cfg.bodyNow(today).first)
-        // A second change on the same day: only from that day, also when the first base is of the same day.
-        s.save(cfg, BodySetting("", maxHr = 190), today, at.plusSeconds(60), ::outbox)
+        val next = today.plusDays(1)
+        assertFalse(cfg.bodyNow(next).firstDay)
+        s.save(cfg, BodySetting("", maxHr = 190), next, at.plusSeconds(86_400), ::outbox)
         val body = empty.with(s).scoreBody()
-        assertEquals(183.0, body.on(today.minusDays(1)).maxHr!!, 0.0)
-        assertEquals(190.0, body.on(today).maxHr!!, 0.0)
-        assertEquals(setOf("maxHr", "restingHr", "vo2Max"), body.estimatedOn(today.minusDays(1)))
-        assertEquals(setOf("restingHr", "vo2Max"), body.estimatedOn(today))
-        assertEquals(listOf(Body.OLDEST, "$today"), s.all().map { it.from })
+        assertEquals(183.0, body.on(today).maxHr!!, 0.0)
+        assertEquals(190.0, body.on(next).maxHr!!, 0.0)
+        assertEquals(setOf("maxHr", "restingHr", "vo2Max"), body.estimatedOn(today))
+        assertEquals(setOf("restingHr", "vo2Max"), body.estimatedOn(next))
+        assertEquals(listOf(Body.OLDEST, "$next"), s.all().map { it.from })
+    }
+
+    /** A mistake in the very first values: each correction on the same day replaces them for all days. */
+    @Test
+    fun aCorrectionOnTheFirstDayAppliesToAllDays() {
+        val s = store()
+        s.save(empty, filled.check(empty.bodyNow(today), today).change!!, today, at, ::outbox)
+        for ((i, max) in listOf(190, 195).withIndex()) {
+            assertTrue(empty.with(s).bodyNow(today).firstDay)
+            s.save(empty.with(s), BodySetting("", maxHr = max), today, at.plusSeconds(60L * (i + 1)), ::outbox)
+        }
+        // The next day: the day of the first values counts, not the day of the last correction.
+        s.save(empty.with(s), BodySetting("", maxHr = 170), today.plusDays(1), at.plusSeconds(86_400), ::outbox)
+        val body = empty.with(s).scoreBody()
+        assertEquals(195.0, body.on(today.minusYears(3)).maxHr!!, 0.0)
+        assertEquals(195.0, body.on(today).maxHr!!, 0.0)
+        assertEquals(170.0, body.on(today.plusDays(1)).maxHr!!, 0.0)
+        assertFalse(empty.with(s).bodyNow(today).firstDay)
+        assertEquals(4, s.all().size) // each one is its own record
+    }
+
+    /** Polar and the laptop never give a first base: a change on the same day applies from that day. */
+    @Test
+    fun onlyTheFirstValuesOfTheAppCanChangeForAllDays() {
+        val laptop = empty.copy(changes = listOf(BodySetting("$today", maxHr = 170, written = "2026-11-10T08:00:00Z")))
+        val snapshot = empty.copy(polar = listOf(PolarBase("$today", "MALE", 60.0, 170.0, 45.0)))
+        for ((i, cfg) in listOf(polar, laptop, snapshot).withIndex()) {
+            val s = store(File(tmp.root, "body$i"))
+            repeat(2) {
+                assertFalse(cfg.with(s).bodyNow(today).firstDay)
+                s.save(cfg.with(s), BodySetting("", maxHr = 180 + it), today, at.plusSeconds(60L * it), ::outbox)
+            }
+            assertEquals(listOf("$today", "$today"), s.all().map { it.from })
+        }
+        // The laptop set a value after the first base: the correction then applies from today, above that value.
+        val s = store()
+        s.save(empty, filled.check(empty.bodyNow(today), today).change!!, today, at.minusSeconds(7200), ::outbox)
+        s.save(laptop.with(s), BodySetting("", maxHr = 181), today, at, ::outbox)
+        assertEquals(181, laptop.with(s).bodyNow(today).maxHr)
+        assertEquals(183.0, laptop.with(s).scoreBody().on(today.minusDays(1)).maxHr!!, 0.0)
     }
 
     /** Each kind of present value stops a base for all days. */
@@ -224,7 +265,7 @@ class BodyStoreTest {
         assertEquals("_phone_body", first["kind"].asString)
         assertEquals(JsonParser.parseString("""{"from":"0001-01-01","sex":"FEMALE","birthDate":"1990-01-01","heightCm":172.0,"weightKg":66.0,"maxHr":183,
             "restingHr":60,"vo2Max":34,"estimated":["maxHr","restingHr","vo2Max"],"written":"2026-11-10T09:15:30.123Z"}"""), first["data"])
-        assertEquals(JsonParser.parseString("""{"from":"2026-11-10","maxHr":186,"written":"2026-11-10T09:15:30.125Z"}"""), b.open(b.puts[2])["data"])
+        assertEquals(JsonParser.parseString("""{"from":"0001-01-01","maxHr":186,"written":"2026-11-10T09:15:30.125Z"}"""), b.open(b.puts[2])["data"])
     }
 
     /** The upload removes a damaged waiting file of this kind. The next start of the app queues it again. */

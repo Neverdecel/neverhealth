@@ -271,7 +271,8 @@ The app shows a button only when it needs you, for example when Bluetooth is off
 **What you see:** your sex, birth date, height, weight, maximum heart rate, resting heart rate and VO2max. Open the
 screen with the card *About you* on the Loop tab.
 
-- A change applies from today. Your earlier scores stay the same. Only your very first values apply to all days.
+- A change applies from today. Your earlier scores stay the same. Only your very first values apply to all
+  days, also when you correct them on the same day.
 - For the last three values, you can choose "I don't know". The app then makes an estimate, and shows the word
   "estimated" here and with Load, Energy and your heart rate zones.
 - The values stay after an update of the app. An encrypted copy of each change goes to your bucket.

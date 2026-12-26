@@ -46,6 +46,11 @@ def test_the_values_of_the_app_without_polar(tmp_path):
     first = _rows(store, db)
     assert all(first[d]["hr_rest"] == 60 and first[d]["hr_max"] >= 183 for d in first if first[d]["raised_hr_min"] is not None)
     assert any(r["trimp"] for r in first.values()) and any(r["physical_load"] for r in first.values())
+    # A correction on the day of the first values: also the earlier days follow it.
+    _app(store, body.OLDEST, "2026-12-07T08:30:00Z", restingHr=50)
+    fixed = _rows(store, db)
+    assert all(r["hr_rest"] == 50 for r in fixed.values() if r["raised_hr_min"] is not None)
+    first = fixed
     start = END - timedelta(days=4)
     _app(store, start.isoformat(), "2026-12-07T09:00:00Z", maxHr=215, vo2Max=60, restingHr=45)
     after = _rows(store, db)

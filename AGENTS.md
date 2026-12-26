@@ -152,7 +152,7 @@ Open work:
 - The body values are records with a start date: `_phone_body` from the app (`BodyStore.kt`, one record for each
   change) and `body_settings` from the laptop (`body.py`). `body.py` and `Body.kt` join them. Keep the two rules the
   same. Both run `tests/fixtures/body/cases.json`. A new value must not change a score of an earlier date. Only the
-  first values of a person without any value apply to all dates.
+  first values of a person without any value, and a correction on that same day, apply to all dates (`Body.firstDay`).
 - The app marks an estimated body value with the word "estimated" (docs/scores.md, "Estimated values"). Never write a
   body value to a log.
 - A Polar snapshot (`physical_info`) applies from its own date. Only the very first one also applies to the days
