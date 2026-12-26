@@ -304,27 +304,83 @@ def test_a_change_of_sex_only(tmp_path):
     assert all(after[d]["hr_max"] == before[d]["hr_max"] for d in before)
 
 
-@pytest.mark.parametrize("content", ['{"data": {"from": "2026-12-01", "written": "x"}}', '{"data": {"from": "2026-12-01", "estimated": ["x"]}}'])
-def test_a_damaged_record_of_the_phone(tmp_path, content):
-    (tmp_path / "raw" / body.PHONE_KIND).mkdir(parents=True)
-    (tmp_path / "raw" / body.PHONE_KIND / "a.json").write_text(content)
-    with pytest.raises(body.BodyError, match="a.json"):
-        body.load(RawStore(tmp_path / "raw"))
+def _hostile(root: Path, kind: str, name: str, data: str) -> Path:
+    path = root / kind / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('{"fetched_at": "2026-12-05T10:00:00+00:00", "data": %s}' % data)
+    return path
 
 
-@pytest.mark.parametrize("content", [
-    "{", '{"data": []}', '{"data": {"maxHr": 180}}', '{"data": {"from": "gisteren"}}',
-    '{"data": {"from": "2026-12-01", "maxHr": "180"}}', '{"data": {"from": "2026-12-01", "sex": "M"}}',
-    '{"data": {"from": "2026-12-01", "vo2Max": "40"}}', '{"data": {"from": "2026-12-01", "maxHr": 180, "written": {"maxHr": "x"}}}',
-])
-def test_a_damaged_record_stops_with_its_file_name(tmp_path, content):
+@pytest.mark.parametrize("data", CASES["hostile"], ids=lambda t: t[:60])
+def test_a_bad_record_does_not_count_and_is_named(tmp_path, capsys, data):
+    """BodyDataTest.hostileRecords on the phone reads the same records."""
+    store = RawStore(tmp_path / "raw")
+    _app(store, "2026-12-01", "2026-12-01T08:00:00Z", maxHr=185)
+    paths = [_hostile(store.root, body.PHONE_KIND, "bad.json", data)]
+    # The laptop writes `written` as a list of times, thus only the records without it.
+    if '"written"' not in data:
+        paths.append(_hostile(store.root, body.KIND, "2026-12-05.json", data))
+    before = [p.read_text() for p in paths]
+    assert body.load(store) == [{"from": "2026-12-01", "written": "2026-12-01T08:00:00Z", "maxHr": 185}]
+    err = capsys.readouterr().err
+    assert all(f"Beschadigde lichaamsinstelling: {p}." in err for p in paths) and err.count("\n") == len(paths)
+    assert [p.read_text() for p in paths] == before
+
+
+def test_correct_records_at_the_limits(tmp_path, capsys):
+    store = RawStore(tmp_path / "raw")
+    for i, data in enumerate(CASES["correct"]):
+        _hostile(store.root, body.PHONE_KIND, f"{i}.json", data)
+    assert len(body.load(store)) == len(CASES["correct"]) and capsys.readouterr().err == ""
+    assert all("other" not in s for s in body.load(store))  # only known fields go to the phone
+
+
+def test_bad_records_do_not_stop_the_scores(tmp_path, capsys):
+    """The scores are those without the bad records, and phone-setup does not pass them on."""
+    store, db = RawStore(tmp_path / "raw"), tmp_path / "db.duckdb"
+    _person(store)
+    _app(store, body.OLDEST, "2026-12-01T08:00:00Z", **FIRST)
+    want = _rows(store, db)
+    for i, data in enumerate(CASES["hostile"]):
+        _hostile(store.root, body.PHONE_KIND, f"bad{i}.json", data)
+    _hostile(store.root, body.PHONE_KIND, "deep.json", "[" * 100_000)
+    assert _rows(store, db) == want
+    assert "deep.json" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("content", ["{", '{"data": []}', '{"data": {"from": "2026-12-01", "maxHr": 180, "written": {"maxHr": "x"}}}'])
+def test_a_command_never_replaces_a_damaged_record(tmp_path, capsys, content):
     data = tmp_path / "data"
-    (data / "raw" / body.KIND).mkdir(parents=True)
-    (data / "raw" / body.KIND / "2026-12-01.json").write_text(content)
-    for command in (["build"], ["body"], ["body", "--weight", "80"]):
-        with pytest.raises(SystemExit, match="Beschadigde lichaamsinstelling: .*2026-12-01.json"):
-            main(["--data-dir", str(data), *command])
-    assert (data / "raw" / body.KIND / "2026-12-01.json").read_text() == content
+    path = data / "raw" / body.KIND / f"{date.today()}.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(content)
+    main(["--data-dir", str(data), "body"])
+    assert path.name in capsys.readouterr().err
+    with pytest.raises(SystemExit, match=f"Beschadigde lichaamsinstelling: .*{path.name}"):
+        main(["--data-dir", str(data), "body", "--weight", "80"])
+    assert path.read_text() == content
+
+
+def test_a_second_set_of_first_values_changes_no_earlier_score(tmp_path):
+    """A new phone does not know the first values, and asks for them again."""
+    store, db = RawStore(tmp_path / "raw"), tmp_path / "db.duckdb"
+    _person(store)
+    _app(store, body.OLDEST, "2026-11-20T08:00:00Z", **FIRST)
+    middle, start = END - timedelta(days=8), END - timedelta(days=3)
+    _app(store, middle.isoformat(), f"{middle}T08:00:00Z", maxHr=190)
+    before = _rows(store, db)
+    _app(store, body.OLDEST, f"{start}T08:00:00Z", **{**FIRST, "maxHr": 215, "vo2Max": 60, "estimated": []})
+    after = _rows(store, db)
+    assert [d for d in before if d < start and after[d] != before[d]] == []
+    assert after[END]["hr_max"] == 215 and after[END]["physical_load"] != before[END]["physical_load"]
+
+
+def test_the_laptop_wins_from_a_phone_with_its_clock_ahead(tmp_path):
+    store, today = RawStore(tmp_path / "raw"), date.today()
+    ahead = (body.datetime.now(body.timezone.utc) + timedelta(hours=3)).isoformat()
+    _app(store, today.isoformat(), ahead, maxHr=185)
+    body.save(store, {"maxHr": 181}, today)
+    assert body.on({}, body.load(store), today)["maxHr"] == 181
 
 
 @pytest.mark.parametrize("case", CASES["polar"], ids=lambda c: c["name"])

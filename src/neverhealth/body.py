@@ -15,8 +15,11 @@ tests/fixtures/body/cases.json.
 from __future__ import annotations
 
 import json
+import re
+import sys
 from collections.abc import Iterable, Mapping
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 from .store import RawStore
@@ -33,24 +36,60 @@ BASE_FIELDS = ("sex", "restingHr", "maxHr", "vo2Max")
 PHONE_REDO_DAYS = 21
 # The start date of the first base on the phone: it also applies to all earlier days (Body.kt, OLDEST).
 OLDEST = "0001-01-01"
+# A second set of first values, from a new phone, does not know the first one. Later than this, it is a normal change.
+FIRST_VALUES = timedelta(hours=48)
+# The limits of the app (BodyScreen.kt). The last three values are whole numbers.
+LIMITS = {"heightCm": (100, 240), "weightKg": (30, 300), "maxHr": (100, 230), "restingHr": (30, 120), "vo2Max": (10, 95)}
+WHOLE = ("maxHr", "restingHr", "vo2Max")
+AGES = (10, 110)
+# The same formats as BodyReader on the phone: narrow, so that Python and Java read the same dates and times.
+_DATE = re.compile(r"(19|20)\d\d-\d\d-\d\d", re.ASCII)
+_TIME = re.compile(r"20\d\d-\d\d-\d\dT([01]\d|2[0-3]):[0-5]\d:[0-5]\d(\.\d{1,9})?(Z|[+-](0\d|1[0-4]):[0-5]\d)", re.ASCII)
 
 
 class BodyError(ValueError):
     pass
 
 
-def _check(data: Mapping[str, Any]) -> None:
-    """Raise when a stored record does not have the shape that `save` writes."""
-    date.fromisoformat(data["from"])
-    if data.get("sex") not in (None, "MALE", "FEMALE"):
+def _day(text: Any) -> date:
+    if not isinstance(text, str) or not _DATE.fullmatch(text):
+        raise ValueError("date")
+    return date.fromisoformat(text)
+
+
+def _setting(data: Mapping[str, Any]) -> dict[str, Any]:
+    """The known fields of one change. Raise when a value is not one that the app or `save` can write. BodyReader on the
+    phone has the same rules, and both read the records of `hostile` in the shared cases."""
+    out: dict[str, Any] = {"from": data["from"]}
+    if data["from"] != OLDEST:
+        _day(data["from"])
+    written = data.get("written")
+    if written is not None:
+        if not isinstance(written, str) or not _TIME.fullmatch(written):
+            raise ValueError("written")
+        datetime.fromisoformat(written)
+        out["written"] = written
+    elif data["from"] == OLDEST:
+        raise ValueError("written")
+    if data.get("sex") is not None and data["sex"] not in ("MALE", "FEMALE"):
         raise ValueError("sex")
     if data.get("birthDate") is not None:
-        date.fromisoformat(data["birthDate"])
-    for key in ("heightCm", "weightKg", "maxHr", "restingHr", "vo2Max"):
-        if data.get(key) is not None and type(data[key]) not in (int, float):
+        age = int((written or data["from"])[:4]) - _day(data["birthDate"]).year
+        if not AGES[0] <= age <= AGES[1] + 1:
+            raise ValueError("birthDate")
+    for key, (lo, hi) in LIMITS.items():
+        value = data.get(key)
+        if value is None:
+            continue
+        if type(value) is not int and (key in WHOLE or type(value) is not float) or not lo <= value <= hi:
             raise ValueError(key)
-    if not set(data.get("estimated") or ()) <= set(FIELDS):
-        raise ValueError("estimated")
+    out.update({k: data[k] for k in FIELDS if data.get(k) is not None})
+    names = data.get("estimated")
+    if names is not None:
+        if not isinstance(names, list) or not all(isinstance(n, str) and n in WHOLE for n in names):
+            raise ValueError("estimated")
+        out["estimated"] = names
+    return out
 
 
 def _written(setting: Mapping[str, Any]) -> datetime:
@@ -62,9 +101,17 @@ def _written(setting: Mapping[str, Any]) -> datetime:
     return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
 
 
-def _in_order(settings: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
-    """The order in which the settings apply: a later start date wins, then the last written one."""
-    return sorted(settings, key=lambda s: (s["from"], _written(s)))
+def in_order(settings: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """The settings with the date from which they apply, in that order: a later date wins, then the last written one.
+
+    Only one set of first values applies to all days: that of the oldest record from OLDEST. A record from OLDEST that
+    was written more than FIRST_VALUES later comes from a new phone or an erased app. It applies from its own date (UTC).
+    """
+    timed = [(s, _written(s)) for s in settings]
+    first = min((at for s, at in timed if s["from"] == OLDEST), default=None)
+    timed = [({**s, "from": at.astimezone(timezone.utc).date().isoformat()}
+              if first is not None and s["from"] == OLDEST and at - first > FIRST_VALUES else s, at) for s, at in timed]
+    return [s for s, at in sorted(timed, key=lambda x: (x[0]["from"], x[1]))]
 
 
 def _times(record: Mapping[str, Any]) -> dict[str, str | None]:
@@ -83,22 +130,34 @@ def _changes(record: Mapping[str, Any]) -> list[dict[str, Any]]:
     return list(out.values())
 
 
-def load(store: RawStore) -> list[dict[str, Any]]:
-    """All settings of the laptop and of the phone, in the order in which they apply. A damaged record stops the
-    command: without it, the scores would silently change."""
+def _read(path: Path) -> list[dict[str, Any]]:
+    """The changes of one record. BodyError: the record is not correct."""
+    try:
+        record = json.loads(path.read_text())
+        if path.parent.name == PHONE_KIND:
+            return [_setting(record["data"])]
+        _day(record["data"]["from"])  # the laptop never writes first values
+        _setting({**record["data"], "written": record.get("fetched_at")})
+        return [_setting(s) for s in _changes(record)]
+    except (ArithmeticError, AttributeError, KeyError, RecursionError, TypeError, ValueError) as exc:
+        raise BodyError(f"Beschadigde lichaamsinstelling: {path}") from exc
+
+
+def load(store: RawStore, *, quiet: bool = False) -> list[dict[str, Any]]:
+    """All correct settings of the laptop and of the phone, by start date and time.
+
+    A bad record does not count, and each command names it (not with [quiet]). The file stays. It does not stop the
+    command: a bad object in the bucket would come back with each sync and stop the scores for ever.
+    """
     out: list[dict[str, Any]] = []
     for kind in (KIND, PHONE_KIND):
         for path in sorted((store.root / kind).glob("*.json")):
             try:
-                record = json.loads(path.read_text())
-                _check(record["data"])
-                new = _changes(record) if kind == KIND else [record["data"]]
-                for setting in new:
-                    _written(setting)
-            except (AttributeError, KeyError, TypeError, ValueError) as exc:
-                raise BodyError(f"Beschadigde lichaamsinstelling: {path}. Herstel dit bestand.") from exc
-            out += new
-    return [dict(s) for s in _in_order(out)]
+                out += _read(path)
+            except BodyError as exc:
+                if not quiet:
+                    print(f"{exc}. Deze telt niet mee in de scores. Het bestand blijft staan.", file=sys.stderr)
+    return sorted(out, key=lambda s: (s["from"], _written(s)))
 
 
 def snapshot(day: str, *, sex: str | None, resting_hr: float | None, max_hr: float | None,
@@ -151,7 +210,7 @@ def bases(snapshots: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
 def on(base: Mapping[str, Any], settings: Iterable[Mapping[str, Any]], day: date) -> dict[str, Any]:
     """The values of the date [day]. [settings]: in any order."""
     out = dict(base)
-    for s in _in_order(settings):
+    for s in in_order(settings):
         if s["from"] <= day.isoformat():
             out.update({k: s[k] for k in FIELDS if s.get(k) is not None})
     return out
@@ -160,7 +219,7 @@ def on(base: Mapping[str, Any], settings: Iterable[Mapping[str, Any]], day: date
 def estimated_on(settings: Iterable[Mapping[str, Any]], day: date) -> set[str]:
     """The names of the values of the date [day] that the phone app estimated."""
     out: set[str] = set()
-    for s in _in_order(settings):
+    for s in in_order(settings):
         if s["from"] <= day.isoformat():
             out = (out - {k for k in FIELDS if s.get(k) is not None}) | set(s.get("estimated") or ())
     return out
@@ -210,10 +269,15 @@ def parse(*, sex: str | None, birth_date: str | None, height: str | None, weight
 
 def save(store: RawStore, fields: Mapping[str, Any], today: date) -> None:
     """Store [fields] with effect from [today]. A second command on the same date keeps the fields of the first, each
-    with its own time: the app can change a value in between."""
+    with its own time: the app can change a value in between. BodyError: the present record of this date is damaged, and
+    this would replace it."""
     key = today.isoformat()
+    if store.exists(KIND, key):
+        _read(store.path(KIND, key))
     old = store.read(KIND, key)
-    now = datetime.now(timezone.utc).isoformat()
+    # The clock of the phone can be ahead. The last change of the user still wins, as in BodyStore.kt.
+    last = max(map(_written, load(store, quiet=True)), default=_written({}))
+    now = max(datetime.now(timezone.utc), last + timedelta(microseconds=1)).astimezone(timezone.utc).isoformat()
     times = {**(_times(old) if old else {}), **dict.fromkeys(fields, now)}
     data = {**(old["data"] if old else {}), **fields, "from": key, "written": {k: v for k, v in times.items() if v}}
     store.put(KIND, key, data, source=SOURCE)

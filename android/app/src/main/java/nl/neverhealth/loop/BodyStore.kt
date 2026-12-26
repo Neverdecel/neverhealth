@@ -15,10 +15,19 @@ class BodyStore(private val dir: File, private val disk: Disk = Disk(), private 
     private fun files() = dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty().sortedBy { it.name }
 
     private fun read(f: File): BodySetting? = runCatching {
-        Records.gson.fromJson(f.readText(), BodySetting::class.java).also { LocalDate.parse(it.from) }
+        Records.gson.fromJson(f.readText(), BodySetting::class.java)!!
     }.onFailure { log("Lichaamsgegevens: een bestand is onleesbaar en telt niet mee. Het blijft staan") }.getOrNull()
 
     fun all(): List<BodySetting> = files().mapNotNull(::read)
+
+    /** An unreadable file that the user did not see on the screen yet. */
+    fun unseen(): Boolean = files().any { read(it) == null }
+
+    /** Any unreadable file. While it is there, the app never asks for first values again: they would change all days. */
+    fun damaged(): Boolean = unseen() || dir.listFiles { f -> f.name.endsWith(SEEN) }.orEmpty().isNotEmpty()
+
+    /** The user saw the line on the screen and checked the values. The file stays, with a different name. */
+    fun seen() = files().filter { read(it) == null }.forEach { it.renameTo(File(dir, it.name + SEEN)) }
 
     /**
      * Store [change] with effect from [today]. [first]: there is no body value yet, or the first ones are of
@@ -48,6 +57,7 @@ class BodyStore(private val dir: File, private val disk: Disk = Disk(), private 
     fun save(cfg: Config, change: BodySetting, today: LocalDate = LocalDate.now(), now: Instant = Instant.now(), outbox: () -> Outbox) {
         val present = cfg.bodyNow(today)
         add(change, cfg.settings(), first = present.first || present.firstDay, today, now)
+        seen()
         runCatching { queue(outbox()) }.onFailure { log("Lichaamsgegevens nog niet klaar voor de upload: ${it.javaClass.simpleName}") }
     }
 
@@ -61,6 +71,7 @@ class BodyStore(private val dir: File, private val disk: Disk = Disk(), private 
     private fun key(s: BodySetting) = Records.safeKey(s.written!!)
 
     companion object {
+        private const val SEEN = ".damaged"
         const val KIND = "_phone_body"
         const val SOURCE = "neverhealth-app"
 

@@ -71,6 +71,7 @@ class LookScreenshotTest {
             Page("about-estimated", 1180, 2300) { DemoBody.Screen(DemoBody.estimated) },
             Page("about-first", 1180, 2300) { DemoBody.Screen(DemoBody.none) },
             Page("about-first-day", 1180, 2300) { DemoBody.Screen(DemoBody.estimated.copy(firstDay = true)) },
+            Page("about-damaged", 1180, 2300) { DemoBody.Screen(DemoBody.known.copy(unseen = true)) },
             Page("about-wrong", 1300, 2700) { DemoBody.Screen(DemoBody.known, DemoBody.wrong) },
             Page("load-estimated", 1080, 1700) { DetailScreen(Score.LOAD, detail.copy(estimated = DemoBody.estimated.estimated), now) {} },
             Page("energy-estimated", 1720, 3250) { DetailScreen(Score.ENERGY, detail.copy(estimated = DemoBody.estimated.estimated), now, usual = usual) {} },

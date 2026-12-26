@@ -95,7 +95,7 @@
       }
     }
   ],
-  "aboutChanges": "changes: the changes of the app and of the laptop together, in any order. The later from wins. For an equal from, the last written one wins, for each field; written is a time with any offset and any number of decimals, and a change without written is the oldest one of its date. from 0001-01-01: the first base of the app, for all days, and a correction of it on the same day. snapshots: Polar, as above. estimated: the names of the values of the date that the app estimated.",
+  "aboutChanges": "changes: the changes of the app and of the laptop together, in any order. The later from wins. For an equal from, the last written one wins, for each field; written is a time with any offset and any number of decimals, and a change without written is the oldest one of its date. from 0001-01-01: the first base of the app, for all days, and a correction of it on the same day. A record from 0001-01-01 that was written more than 48 hours after the oldest such record applies from its own date (UTC). snapshots: Polar, as above. estimated: the names of the values of the date that the app estimated.",
   "changes": [
     {
       "name": "the first base of the app applies to all days",
@@ -125,6 +125,39 @@
         "2026-11-11": {"sex": "MALE", "restingHr": 60, "maxHr": 188, "vo2Max": 34}
       },
       "estimated": {"2020-01-01": ["restingHr", "vo2Max"], "2026-11-11": ["restingHr", "vo2Max"]}
+    },
+    {
+      "name": "a second set of first values, from a new phone, applies from its own day",
+      "snapshots": [],
+      "settings": [
+        {"from": "0001-01-01", "written": "2026-11-10T08:00:00Z", "sex": "FEMALE", "birthDate": "1990-01-01", "heightCm": 172, "weightKg": 66, "maxHr": 183, "restingHr": 60, "vo2Max": 34, "estimated": ["maxHr", "restingHr", "vo2Max"]},
+        {"from": "2026-11-15", "written": "2026-11-15T08:00:00Z", "maxHr": 190, "vo2Max": 40},
+        {"from": "0001-01-01", "written": "2026-11-20T23:30:00-02:00", "sex": "FEMALE", "birthDate": "1990-01-01", "heightCm": 172, "weightKg": 70, "maxHr": 200, "restingHr": 55, "vo2Max": 33, "estimated": ["vo2Max"]},
+        {"from": "2026-11-25", "written": "2026-11-25T08:00:00Z", "restingHr": 52}
+      ],
+      "expect": {
+        "2020-01-01": {"sex": "FEMALE", "restingHr": 60, "maxHr": 183, "vo2Max": 34},
+        "2026-11-14": {"sex": "FEMALE", "restingHr": 60, "maxHr": 183, "vo2Max": 34},
+        "2026-11-15": {"sex": "FEMALE", "restingHr": 60, "maxHr": 190, "vo2Max": 40},
+        "2026-11-20": {"sex": "FEMALE", "restingHr": 60, "maxHr": 190, "vo2Max": 40},
+        "2026-11-21": {"sex": "FEMALE", "restingHr": 55, "maxHr": 200, "vo2Max": 33},
+        "2026-11-25": {"sex": "FEMALE", "restingHr": 52, "maxHr": 200, "vo2Max": 33}
+      },
+      "estimated": {"2026-11-14": ["maxHr", "restingHr", "vo2Max"], "2026-11-20": ["restingHr"], "2026-11-21": ["vo2Max"]}
+    },
+    {
+      "name": "exactly 48 hours after the first values is still a correction of them, one second later is not",
+      "snapshots": [],
+      "settings": [
+        {"from": "0001-01-01", "written": "2026-11-10T08:00:00Z", "sex": "FEMALE", "birthDate": "1990-01-01", "heightCm": 172, "weightKg": 66, "maxHr": 183, "restingHr": 60, "vo2Max": 34, "estimated": ["maxHr", "restingHr", "vo2Max"]},
+        {"from": "0001-01-01", "written": "2026-11-12T08:00:00Z", "maxHr": 185},
+        {"from": "0001-01-01", "written": "2026-11-12T08:00:01Z", "restingHr": 50}
+      ],
+      "expect": {
+        "2026-11-11": {"sex": "FEMALE", "restingHr": 60, "maxHr": 185, "vo2Max": 34},
+        "2026-11-12": {"sex": "FEMALE", "restingHr": 50, "maxHr": 185, "vo2Max": 34}
+      },
+      "estimated": {"2026-11-12": ["vo2Max"]}
     },
     {
       "name": "equal date: the last written one wins for each field",
@@ -181,6 +214,71 @@
       "expect": {"2026-11-12": {"sex": null, "restingHr": 60, "maxHr": 183, "vo2Max": null}},
       "estimated": {"2026-11-09": [], "2026-11-10": ["restingHr"], "2026-11-12": ["restingHr"], "2026-11-14": ["maxHr", "restingHr"]}
     }
+  ],
+  "aboutHostile": "The data of a record as JSON text. hostile: does not count, for the laptop and for the phone. correct: at the limits, and it counts.",
+  "hostile": [
+    "{",
+    "[]",
+    "null",
+    "\"x\"",
+    "{}",
+    "{\"maxHr\":180}",
+    "{\"from\":null,\"maxHr\":180}",
+    "{\"from\":20261205,\"maxHr\":180}",
+    "{\"from\":\"gisteren\",\"maxHr\":180}",
+    "{\"from\":\"20261205\",\"maxHr\":180}",
+    "{\"from\":\"2026-W49-6\",\"maxHr\":180}",
+    "{\"from\":\"2026-02-30\",\"maxHr\":180}",
+    "{\"from\":\"+2026-12-05\",\"maxHr\":180}",
+    "{\"from\":\"2026-12-05 \",\"maxHr\":180}",
+    "{\"from\":\"1500-01-01\",\"maxHr\":180}",
+    "{\"from\":\"0001-01-01\",\"maxHr\":180}",
+    "{\"from\":\"0001-01-01\",\"maxHr\":180,\"written\":null}",
+    "{\"from\":\"2026-12-05\",\"maxHr\":180,\"written\":\"x\"}",
+    "{\"from\":\"2026-12-05\",\"maxHr\":180,\"written\":\"2026-12-05\"}",
+    "{\"from\":\"2026-12-05\",\"maxHr\":180,\"written\":\"2026-12-05T10:00:00\"}",
+    "{\"from\":\"2026-12-05\",\"maxHr\":180,\"written\":\"2026-12-05T24:00:00Z\"}",
+    "{\"from\":\"2026-12-05\",\"maxHr\":180,\"written\":\"2026-02-30T10:00:00Z\"}",
+    "{\"from\":\"2026-12-05\",\"maxHr\":180,\"written\":\"2026-12-05T10:00:00+20:00\"}",
+    "{\"from\":\"2026-12-05\",\"maxHr\":180,\"written\":\"9999-12-31T23:59:59Z\"}",
+    "{\"from\":\"2026-12-05\",\"maxHr\":180,\"written\":5}",
+    "{\"from\":\"2026-12-05\",\"sex\":\"M\"}",
+    "{\"from\":\"2026-12-05\",\"sex\":[\"MALE\"]}",
+    "{\"from\":\"2026-12-05\",\"birthDate\":\"19900101\"}",
+    "{\"from\":\"2026-12-05\",\"birthDate\":\"1990-13-01\"}",
+    "{\"from\":\"2026-12-05\",\"birthDate\":\"2020-01-01\"}",
+    "{\"from\":\"2026-12-05\",\"birthDate\":\"1905-01-01\"}",
+    "{\"from\":\"2026-12-05\",\"maxHr\":\"180\"}",
+    "{\"from\":\"2026-12-05\",\"maxHr\":true}",
+    "{\"from\":\"2026-12-05\",\"maxHr\":185.5}",
+    "{\"from\":\"2026-12-05\",\"maxHr\":185.0}",
+    "{\"from\":\"2026-12-05\",\"maxHr\":1e9}",
+    "{\"from\":\"2026-12-05\",\"maxHr\":1.8e2}",
+    "{\"from\":\"2026-12-05\",\"maxHr\":99}",
+    "{\"from\":\"2026-12-05\",\"maxHr\":231}",
+    "{\"from\":\"2026-12-05\",\"maxHr\":-180}",
+    "{\"from\":\"2026-12-05\",\"maxHr\":NaN}",
+    "{\"from\":\"2026-12-05\",\"maxHr\":Infinity}",
+    "{\"from\":\"2026-12-05\",\"maxHr\":[180]}",
+    "{\"from\":\"2026-12-05\",\"maxHr\":1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000}",
+    "{\"from\":\"2026-12-05\",\"restingHr\":29}",
+    "{\"from\":\"2026-12-05\",\"restingHr\":121}",
+    "{\"from\":\"2026-12-05\",\"vo2Max\":1000000}",
+    "{\"from\":\"2026-12-05\",\"vo2Max\":9}",
+    "{\"from\":\"2026-12-05\",\"vo2Max\":44.5}",
+    "{\"from\":\"2026-12-05\",\"heightCm\":1e999}",
+    "{\"from\":\"2026-12-05\",\"heightCm\":99.9}",
+    "{\"from\":\"2026-12-05\",\"weightKg\":301}",
+    "{\"from\":\"2026-12-05\",\"weightKg\":NaN}",
+    "{\"from\":\"2026-12-05\",\"weightKg\":\"70\"}",
+    "{\"from\":\"2026-12-05\",\"maxHr\":180,\"estimated\":\"maxHr\"}",
+    "{\"from\":\"2026-12-05\",\"maxHr\":180,\"estimated\":[\"x\"]}",
+    "{\"from\":\"2026-12-05\",\"maxHr\":180,\"estimated\":[1]}"
+  ],
+  "correct": [
+    "{\"from\":\"2026-12-05\",\"maxHr\":100,\"restingHr\":30,\"vo2Max\":10,\"heightCm\":240,\"weightKg\":30}",
+    "{\"from\":\"2026-12-05\",\"maxHr\":230,\"restingHr\":120,\"vo2Max\":95,\"heightCm\":100.5,\"weightKg\":299.9,\"sex\":null,\"estimated\":null}",
+    "{\"from\":\"0001-01-01\",\"written\":\"2026-12-05T10:00:00.123456789+05:30\",\"sex\":\"MALE\",\"birthDate\":\"1990-02-28\",\"estimated\":[],\"other\":{\"a\":1}}"
   ],
   "aboutEstimates": "The values of the app for \"I don't know\" (Body.kt). null: the app asks for a value. The laptop calculates no estimates.",
   "estimates": [

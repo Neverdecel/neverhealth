@@ -64,9 +64,12 @@ data class BodyNow(
     val firstDay: Boolean = false,
     /** The highest heart rate that a training showed. */
     val peak: Int? = null,
+    /** A stored change is unreadable ([BodyStore.unseen]). */
+    val unseen: Boolean = false,
 )
 
-/** What the user typed. [unknown]: the fields with "I don't know". [tried]: after a tap on Save, the screen shows the errors. */
+/** What the user typed. [unknown]: the fields with "I don't know". [again]: the user
+ * chose "I don't know" on this screen, thus the app makes a new estimate. [tried]: after a tap on Save, the screen shows the errors. */
 data class BodyForm(
     val sex: String? = null,
     val day: String = "",
@@ -79,9 +82,10 @@ data class BodyForm(
     val vo2Max: String = "",
     val unknown: Set<String> = emptySet(),
     val tried: Boolean = false,
+    val again: Set<String> = emptySet(),
 ) {
     /** For the saved state of the activity. */
-    fun toList() = listOf(sex.orEmpty(), day, month, year, height, weight, maxHr, restingHr, vo2Max, unknown.joinToString(","), "$tried")
+    fun toList() = listOf(sex.orEmpty(), day, month, year, height, weight, maxHr, restingHr, vo2Max, unknown.joinToString(","), "$tried", again.joinToString(","))
 
     /** [change]: what to store, only the values that are different; null when nothing changed or when there is an error. */
     class Checked(val errors: Map<String, String>, val estimates: Map<String, Int>, val change: BodySetting?)
@@ -116,10 +120,14 @@ data class BodyForm(
 
         val estimates = mutableMapOf<String, Int>()
         val age = born?.let { Body.age(it, today) }
-        /** The stored estimate stays: the app calculates it one time. */
+        // A corrected birth date or sex, and on the first day a corrected weight: the estimate was from a wrong value.
+        val newAge = born?.toString() != now.birthDate
+        val stale = again + (if (newAge) setOf("maxHr") else emptySet()) +
+            (if (newAge || sex != now.sex || now.firstDay && w != now.weightKg) setOf("vo2Max") else emptySet())
+        /** Without such a correction, the stored estimate stays: a birthday or a later weight does not change it. */
         fun whole(name: String, text: String, old: Int?, range: IntRange, what: String, guess: () -> Int?): Int? {
             if (name in unknown) {
-                val v = old?.takeIf { name in now.estimated } ?: guess()
+                val v = old?.takeIf { name in now.estimated && name !in stale } ?: guess()
                 if (v == null) errors[name] = when {
                     name == "vo2Max" && (born == null || sex == null || w == null) -> "The app needs your sex, birth date and weight for this."
                     born == null -> "The app needs your birth date for this."
@@ -174,7 +182,9 @@ data class BodyForm(
         }
 
         fun of(l: List<String>) = BodyForm(l[0].ifEmpty { null }, l[1], l[2], l[3], l[4], l[5], l[6], l[7], l[8],
-            l[9].split(",").filter { it.isNotEmpty() }.toSet(), l[10].toBoolean())
+            names(l[9]), l[10].toBoolean(), names(l[11]))
+
+        private fun names(text: String) = text.split(",").filter { it.isNotEmpty() }.toSet()
     }
 }
 
@@ -217,6 +227,8 @@ fun BodyScreen(now: BodyNow, form: BodyForm, today: LocalDate, failed: Boolean =
                 else "A change applies from today. Your earlier scores stay the same.",
                 fontSize = 13.sp, lineHeight = 18.sp, color = Dk.ink2, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp),
             )
+            if (now.unseen) Text("The app cannot read one of your saved changes, thus it does not count. Check your values, then tap Save.",
+                fontSize = 13.sp, lineHeight = 18.sp, color = Dk.amber, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp))
             Card {
                 Name("Sex")
                 Row(Modifier.padding(top = 8.dp).clip(RoundedCornerShape(14.dp)).background(Dk.track).padding(3.dp)) {
@@ -260,7 +272,7 @@ fun BodyScreen(now: BodyNow, form: BodyForm, today: LocalDate, failed: Boolean =
                 Known("vo2Max", "VO2max", "ml/kg/min", form.vo2Max, "From your sex, age and weight.", form, checked, errors, onForm) { onForm(form.copy(vo2Max = it)) }
                 Hint("How much oxygen your body can use. For Load and Energy.")
             }
-            Note("An estimate can be far from your real value. It does not change by itself, also not after a change of your weight.")
+            Note("An estimate can be far from your real value. When you correct your birth date or sex, the app calculates it again. A later change of your weight does not change it.")
         }
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)) {
             val text = if (failed) "The app could not save this. Try again." else if (errors.isNotEmpty()) "Not saved. Look at the values in amber." else null
@@ -301,7 +313,7 @@ private fun Known(
     }
     Error(errors[name])
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(unknown, role = Role.Checkbox) { on ->
-        onForm(form.copy(unknown = if (on) form.unknown + name else form.unknown - name))
+        onForm(form.copy(unknown = if (on) form.unknown + name else form.unknown - name, again = if (on) form.again + name else form.again))
     }, verticalAlignment = Alignment.CenterVertically) {
         Checkbox(unknown, onCheckedChange = null, colors = CheckboxDefaults.colors(checkedColor = Dk.ink, checkmarkColor = Dk.bg, uncheckedColor = Dk.ink2))
         Text("I don't know", fontSize = 14.sp, color = Dk.label, modifier = Modifier.padding(start = 10.dp))

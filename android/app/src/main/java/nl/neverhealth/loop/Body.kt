@@ -1,9 +1,16 @@
 package nl.neverhealth.loop
 
+import com.google.gson.JsonDeserializationContext
+import com.google.gson.JsonDeserializer
+import com.google.gson.JsonElement
+import com.google.gson.annotations.JsonAdapter
+import java.lang.reflect.Type
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
+import java.time.ZoneOffset
 import kotlin.math.roundToInt
 
 /**
@@ -12,6 +19,7 @@ import kotlin.math.roundToInt
  * the change; of two changes with one start date, the last written one wins. [estimated]: the fields of this change
  * that the app estimated.
  */
+@JsonAdapter(BodyReader::class)
 data class BodySetting(
     val from: String,
     val sex: String? = null,
@@ -39,6 +47,46 @@ data class BodySetting(
 
     /** A record from before [written] counts as the oldest one of its date. */
     fun writtenAt(): Instant = written?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() } ?: Instant.MIN
+}
+
+/**
+ * Reads a [BodySetting] from the configuration or from a file of the app. A record that the app or the laptop cannot have
+ * written gives null: it does not count, and it does not make the configuration unreadable or stop the score update.
+ * `body._setting` on the laptop has the same rules, and both read the records of `hostile` in the shared cases.
+ */
+class BodyReader : JsonDeserializer<BodySetting?> {
+    override fun deserialize(json: JsonElement, type: Type, context: JsonDeserializationContext): BodySetting? = read(json)
+
+    companion object {
+        private val DATE = Regex("(19|20)[0-9]{2}-[0-9]{2}-[0-9]{2}")
+        private val TIME = Regex("20[0-9]{2}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?(Z|[+-](0[0-9]|1[0-4]):[0-5][0-9])")
+
+        fun read(json: JsonElement): BodySetting? = runCatching {
+            val o = json.asJsonObject
+            fun field(name: String) = o[name]?.takeIf { !it.isJsonNull }?.asJsonPrimitive
+            fun text(name: String) = field(name)?.also { require(it.isString) }?.asString
+            fun date(text: String) = LocalDate.parse(text.also { require(DATE.matches(it)) })
+            fun number(name: String, range: IntRange): Double? = field(name)?.also { require(it.isNumber) }?.asString?.toDouble()
+                ?.also { require(it >= range.first && it <= range.last) }
+            fun whole(name: String, range: IntRange): Int? = number(name, range)?.let { field(name)!!.asString.toInt() }
+
+            val from = text("from")!!
+            if (from != Body.OLDEST) date(from)
+            val written = text("written")
+            if (written != null) { require(TIME.matches(written)); OffsetDateTime.parse(written) } else require(from != Body.OLDEST)
+            val birth = text("birthDate")
+            if (birth != null) require((written ?: from).take(4).toInt() - date(birth).year in BodyForm.AGES.first..BodyForm.AGES.last + 1)
+            BodySetting(
+                from, text("sex")?.also { require(it == "MALE" || it == "FEMALE") }, birth,
+                number("heightCm", BodyForm.HEIGHT)?.toFloat(), number("weightKg", BodyForm.WEIGHT)?.toFloat(),
+                whole("maxHr", BodyForm.MAX), whole("restingHr", BodyForm.REST), whole("vo2Max", BodyForm.VO2),
+                o["estimated"]?.takeIf { !it.isJsonNull }?.asJsonArray?.map { e ->
+                    e.asJsonPrimitive.also { require(it.isString && it.asString in Body.CAN_ESTIMATE) }.asString
+                },
+                written,
+            )
+        }.getOrNull()
+    }
 }
 
 /**
@@ -100,8 +148,22 @@ object Body {
         return BodyValues(hearts?.sex, hearts?.restingHr, hearts?.maxHr, known.lastOrNull { it.vo2Max != null }?.vo2Max)
     }
 
-    /** In the order in which the changes apply: a later start date wins, then the last written one. */
-    private fun inOrder(settings: List<BodySetting>) = settings.sortedWith(compareBy({ it.from }, { it.writtenAt() }))
+    /** The values that the app can estimate. */
+    val CAN_ESTIMATE = setOf("maxHr", "restingHr", "vo2Max")
+    /** A second set of first values, from a new phone, does not know the first one. Later than this, it is a normal change. */
+    private val FIRST_VALUES = Duration.ofHours(48)
+
+    /**
+     * The changes with the date from which they apply, in that order: a later date wins, then the last written one. Only
+     * one set of first values applies to all days: that of the oldest record from [OLDEST]. A record from [OLDEST] that
+     * was written more than [FIRST_VALUES] later applies from its own date (UTC).
+     */
+    fun inOrder(settings: List<BodySetting>): List<BodySetting> {
+        val until = settings.filter { it.from == OLDEST }.minOfOrNull { it.writtenAt() }?.plus(FIRST_VALUES)
+        return settings.map {
+            if (it.from == OLDEST && it.writtenAt() > until) it.copy(from = "${it.writtenAt().atZone(ZoneOffset.UTC).toLocalDate()}") else it
+        }.sortedWith(compareBy({ it.from }, { it.writtenAt() }))
+    }
 
     /** All changes up to [date] as one, or null without one. */
     fun sum(settings: List<BodySetting>, date: LocalDate): BodySetting? =
@@ -125,7 +187,7 @@ object Body {
      * later date: a setting of the laptop always has its own date. Then a correction for all days has no effect.
      */
     fun firstDay(settings: List<BodySetting>, zone: ZoneId = ZoneId.systemDefault()): LocalDate? =
-        settings.takeIf { l -> l.isNotEmpty() && l.all { it.from == OLDEST && it.writtenAt() != Instant.MIN } }
+        inOrder(settings).takeIf { l -> l.isNotEmpty() && l.all { it.from == OLDEST && it.writtenAt() != Instant.MIN } }
             ?.minOf { it.writtenAt() }?.atZone(zone)?.toLocalDate()
 
     /**

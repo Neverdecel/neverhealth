@@ -139,6 +139,19 @@ class ConfigUpdateTest {
         assertEquals(cfg.settings(), cfg.copy(app = listOf(own)).settings())
     }
 
+    /** Only an unreadable change in the app: the configuration says so. */
+    @Test
+    fun anUnreadableChangeOfTheApp() {
+        java.io.File(app.filesDir, "body").mkdirs()
+        val file = java.io.File(app.filesDir, "body/2026-11-09T00-00-00Z.json").apply { writeText("{") }
+        val cfg = Config.load(apk(settings()))!!
+        assertTrue(cfg.damaged && cfg.unseen)
+        BodyStore.of(app).seen()
+        assertTrue(Config.load(apk(null))!!.run { damaged && !unseen })
+        java.io.File(file.path + ".damaged").delete()
+        assertTrue(!Config.load(apk(null))!!.damaged)
+    }
+
     /**
      * A change that did not get to the outbox: the next start of the app queues it. The Polar SDK and WorkManager do not
      * start here, thus onCreate can stop after the queue started. No encryption here: CryptoTest checks it.

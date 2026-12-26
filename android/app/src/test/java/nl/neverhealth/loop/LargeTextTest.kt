@@ -305,6 +305,7 @@ class LargeTextTest {
             assertAllWhole()
             for ((now, t) in listOf(DemoBody.known to "A change applies from today. Your earlier scores stay the same.",
                 DemoBody.known.copy(firstDay = true) to "You gave these values today. A correction applies to all days.",
+                DemoBody.known.copy(unseen = true) to "The app cannot read one of your saved changes, thus it does not count. Check your values, then tap Save.",
                 DemoBody.none to "The app needs these values for Load, Energy and your heart rate zones. They apply to all days. You can correct them today. From tomorrow, a change applies from the day on which you make it.")) {
                 show(font) { DemoBody.Screen(now) }
                 text(t).assertIsDisplayed()
@@ -333,6 +334,7 @@ class LargeTextTest {
         text("Estimated. From your age.").performScrollTo().assertIsDisplayed()
         assertEquals(1, saves)
         assertEquals(setOf("maxHr"), form.unknown)
+        assertEquals(setOf("maxHr"), form.again)
         show(1f) { LoopScreen(LoopState("DEMO", sync, 72, emptyList(), 3, 0, null, false, "", about = aboutLine(DemoBody.estimated)), onAbout = { opened++ }) {} }
         text("Maximum heart rate 183, estimated").performScrollTo().performClick()
         assertEquals(1, opened)

@@ -242,7 +242,11 @@ class MainActivity : ComponentActivity() {
             val c = form.check(now, today)
             when {
                 c.errors.isNotEmpty() -> form = form.copy(tried = true)
-                c.change == null || saveBody(cfg, c.change) -> close()
+                c.change == null -> {
+                    if (now.unseen) { BodyStore.of(this).seen(); bodyChanges++ }
+                    close()
+                }
+                saveBody(cfg, c.change) -> close()
                 else -> failed = true
             }
         })

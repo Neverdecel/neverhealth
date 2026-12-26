@@ -279,7 +279,8 @@ screen with the card *About you* on the Loop tab.
 
 **Limits:**
 
-- An estimate can be far from your real value. It does not change by itself, also not on your birthday.
+- An estimate can be far from your real value. It does not change on your birthday or with a later weight. When you
+  correct your birth date or sex, the app calculates it again.
 - The app estimates the maximum heart rate and the VO2max only for the ages 20 to 79.
 - The band knows only male and female.
 - When a training shows a heart rate above your maximum, the app uses that heart rate.

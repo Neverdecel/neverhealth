@@ -492,7 +492,7 @@ def cmd_body(settings: Settings, args: argparse.Namespace) -> None:
     from . import body
 
     store = RawStore(settings.raw_dir)
-    stored = body.load(store)  # before a write: a damaged record stops the command
+    stored = body.load(store)
     today = date.today()
     base = _polar_body(store, today)
     try:
@@ -527,7 +527,7 @@ def cmd_body(settings: Settings, args: argparse.Namespace) -> None:
         print(f"Tot die tijd kunnen de scores op de telefoon vanaf {today} verschillen van de laptop.")
         print(f"Doe dat binnen {body.PHONE_REDO_DAYS} dagen: de app rekent de dagen vanaf {today} dan opnieuw uit. Later "
               "houden de oudste dagen op de telefoon de oude waarde.")
-    now = body.on(base, body.load(store), today)
+    now = body.on(base, body.load(store, quiet=True), today)
     if scored and (now.get("restingHr") is None or now.get("maxHr") is None):
         print("Let op: de rusthartslag en de maximale hartslag zijn nog niet allebei bekend. Geslacht en maximale hartslag")
         print("hebben dan geen effect op de scores. Vul ze aan in de app: tabblad Loop, About you.")

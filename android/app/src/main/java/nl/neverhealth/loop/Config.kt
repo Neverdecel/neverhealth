@@ -40,9 +40,12 @@ data class Config(
     val changes: List<BodySetting>? = null,
     /** The changes that the user made in the app (BodyStore.kt). [load] adds them; they are never a part of the stored configuration. */
     @Transient val app: List<BodySetting>? = null,
+    /** The app has an unreadable change ([BodyStore.damaged]), and the user did not see that yet ([BodyStore.unseen]). */
+    @Transient val damaged: Boolean = false,
+    @Transient val unseen: Boolean = false,
 ) {
-    /** The changes of the laptop and of the app. A `phone-setup` can also bring back changes of the app: the same one counts once. */
-    fun settings(): List<BodySetting> = ((changes ?: body).orEmpty() + app.orEmpty()).distinct()
+    /** The changes of the laptop and of the app. A `phone-setup` can also bring back changes of the app: the same one counts once. [BodyReader] gives null for a bad record. */
+    fun settings(): List<BodySetting> = ((changes ?: body).orEmpty() + app.orEmpty() as List<BodySetting?>).filterNotNull().distinct()
 
     /** The body data of the scores. An older configuration has only [ftu]: one base for all dates. */
     fun scoreBody(): BodyData = BodyData(
@@ -71,12 +74,13 @@ data class Config(
         return BodyNow(
             sex = v.sex ?: ftu?.sex, birthDate = set?.birthDate ?: ftu?.birthDate, heightCm = set?.heightCm ?: ftu?.heightCm,
             weightKg = set?.weightKg ?: ftu?.weightKg, maxHr = v.maxHr?.roundToInt(), restingHr = v.restingHr?.roundToInt(),
-            vo2Max = v.vo2Max?.roundToInt(), estimated = scores.estimatedOn(date), first = !hasBody(), firstDay = Body.firstDay(settings()) == date, peak = peak,
+            vo2Max = v.vo2Max?.roundToInt(), estimated = scores.estimatedOn(date), first = !hasBody(), firstDay = !damaged && Body.firstDay(settings()) == date,
+            peak = peak, unseen = unseen,
         )
     }
 
-    /** Polar, the laptop or the app gave a value, on any date. */
-    private fun hasBody() = ftu != null || settings().isNotEmpty() ||
+    /** Polar, the laptop or the app gave a value, on any date. An unreadable change is also one: no first values again. */
+    private fun hasBody() = damaged || ftu != null || settings().isNotEmpty() ||
         polar.orEmpty().any { it.sex != null || it.restingHr != null || it.maxHr != null || it.vo2Max != null }
 
     companion object {
@@ -95,7 +99,7 @@ data class Config(
                 }
             }
             return prefs.getString(KEY, null)?.let { runCatching { gson.fromJson(it, Config::class.java) }.getOrNull() }
-                ?.copy(app = BodyStore.of(ctx).all())
+                ?.let { val own = BodyStore.of(ctx); it.copy(app = own.all(), damaged = own.damaged(), unseen = own.unseen()) }
         }
 
         fun parse(json: String): Config {

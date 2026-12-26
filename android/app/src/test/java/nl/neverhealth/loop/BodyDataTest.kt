@@ -278,6 +278,32 @@ class BodyDataTest {
         assertEquals(setOf("vo2Max"), Detail.load(store, scores, day, b, day).estimated)
     }
 
+    /** test_body.py on the laptop reads the same records. A bad one does not count, and the configuration stays readable. */
+    @Test
+    fun hostileRecords() {
+        val file = JsonParser.parseString(File(System.getProperty("nh.scoreCases"), "../body/cases.json").readText()).asJsonObject
+        val hostile = file["hostile"].asJsonArray.map { it.asString }
+        assertTrue(hostile.size > 50)
+        val good = """{"from":"2026-12-01","maxHr":185,"written":"2026-12-01T08:00:00Z"}"""
+        for (text in hostile) {
+            // Text that is not JSON at all cannot be a part of the configuration.
+            val json = runCatching { JsonParser.parseString(text) }.getOrNull() ?: continue
+            assertNull(text, BodyReader.read(json))
+            val cfg = Gson().fromJson("""{"deviceId":"X","body":[$text],"changes":[$text,$good,null]}""", Config::class.java)
+            assertEquals(text, listOf(185), cfg.settings().map { it.maxHr })
+            // As Config.load stores it.
+            assertEquals(cfg.settings(), Gson().fromJson(Gson().toJson(cfg), Config::class.java).settings())
+        }
+        // The score update runs with all of them together.
+        val all = hostile.filter { runCatching { JsonParser.parseString(it) }.isSuccess && it != "{" }.joinToString(",")
+        val base = """{"from":"2026-11-05","maxHr":205,"written":"2026-11-05T08:00:00Z"}"""
+        val settings = Gson().fromJson("""{"changes":[$all,$base]}""", Config::class.java).settings()
+        assertEquals(fresh(BodyData(listOf(first), Gson().fromJson("[$base]", Array<BodySetting>::class.java).toList())).all(), fresh(BodyData(listOf(first), settings)).all())
+        val correct = file["correct"].asJsonArray.map { Gson().fromJson(it.asString, BodySetting::class.java) }
+        assertEquals(listOf(100, 230, null), correct.map { it!!.maxHr })
+        assertEquals(listOf(30f, 299.9f, null), correct.map { it.weightKg })
+    }
+
     /** test_body.py on the laptop runs the same cases. */
     @Test
     fun sharedChanges() {

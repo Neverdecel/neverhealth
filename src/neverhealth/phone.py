@@ -113,7 +113,7 @@ def build_config(settings: Settings, device: str | None = None) -> dict[str, Any
         "polar": polar,
         # The settings of `neverhealth body` and of the app, each with its start date. They come after [ftu] and [polar].
         # An app from before the write times reads "body". The present app reads "changes".
-        "body": [{k: v for k, v in s.items() if k != "written"} for s in changes],
+        "body": [{k: v for k, v in s.items() if k != "written"} for s in body.in_order(changes)],
         "changes": changes,
     }
 

@@ -103,6 +103,22 @@ uv run neverhealth body --sex man --birth-date 1990-05-01 --height 182
 5. `neverhealth phone-setup` writes the base and all records of the laptop and of the bucket into the app. `body.py`
    and `Body.kt` have the same rules for the base and for the records. Both run `tests/fixtures/body/cases.json`.
 
+### Bad records
+
+The app and the laptop count only a record that they can have written: dates as `YYYY-MM-DD`, a time with a time zone,
+the values within the limits of the app, and whole numbers for the heart rates and the VO2max. The rules are in
+`body.py` and `BodyReader` (`Body.kt`). Both read the records of `hostile` in the shared cases.
+
+- **On the laptop**, a bad record does not count, and each command that reads it prints the name of the file. It does
+  not stop the command. A bad object in the bucket comes back with each `sync`, thus a stop would block the scores for
+  ever.
+- No command deletes or replaces a bad record. `neverhealth body` stops when the record of the same date is damaged.
+- `phone-setup` does not write a bad record into the app. The app also ignores one in its configuration.
+- **In the app**, an unreadable file stays, and *About you* shows a line until the next tap on Save. While such a file
+  exists, the app never asks for first values again.
+- Without the bad record, a score can differ. After you repair or replace the file, the next `build` gives the scores
+  with it.
+
 ### The first values
 
 When there is no value of Polar, of the laptop or of the app, the first values of the app apply to all days: `from`
@@ -115,10 +131,19 @@ values, a correction applies from its own day. A snapshot of Polar and a value o
 
 These values stay above a later snapshot of Polar.
 
+**A second set of first values.** A new phone or an erased app does not always know the first values, and can ask for them
+again. Only the oldest set applies to all days. A record with `from` `0001-01-01` that was written more than 48 hours
+after the oldest such record applies from its own date (UTC). Thus the earlier scores do not change.
+
+**Limit: time zones.** The app uses the time zone of the moment, thus after a flight the change of a day can start one
+day earlier or later.
+
 ### Estimated values
 
 A user can choose "I don't know" for three values. The app then calculates an estimate one time and stores it as the
-value. A birthday or a new weight does not change it. The field `estimated` of the record holds the names. The app
+value. A birthday or a later weight does not change it. When the user corrects the birth date or the sex, the app
+calculates the estimates from it again, and on the day of the first values also after a new weight. "I don't know" after
+an empty field also gives a new estimate. The new estimate applies from the same day as each other change. The field `estimated` of the record holds the names. The app
 shows the word "estimated" on *About you*, and with Load, Energy and the heart rate zones that use the value.
 
 | Value | Estimate | Source |
@@ -132,8 +157,6 @@ shows the word "estimated" on *About you*, and with Load, Energy and the heart r
 - An estimate can be far from the real value.
 - When a training showed a heart rate above an estimated maximum, the app uses the measured value, and the word
   "estimated" does not show for it.
-
-A damaged record stops each command that reads it, with the name of the file.
 
 **Limit: two laptops.** When two laptops set a value on the same date, `sync` keeps only the record
 that was written last. The fields that only the other record had are lost. Set body values on one

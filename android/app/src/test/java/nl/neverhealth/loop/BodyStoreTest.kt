@@ -28,7 +28,7 @@ class BodyStoreTest {
         trainingBackground = 30, typicalDay = "MOSTLY_MOVING", sleepGoalMinutes = 420))
     private val log = mutableListOf<String>()
     private fun store(dir: File = File(tmp.root, "body"), disk: Disk = Disk()) = BodyStore(dir, disk, log::add)
-    private fun Config.with(store: BodyStore) = copy(app = store.all())
+    private fun Config.with(store: BodyStore) = copy(app = store.all(), damaged = store.damaged(), unseen = store.unseen())
     // No encryption here: CryptoTest checks the sealed format.
     private fun outbox() = Outbox(File(tmp.root, "outbox"), Sealer(ByteArray(32)) { m, _ -> m }) { "2026-11-10T10:00:00Z" }
 
@@ -72,6 +72,37 @@ class BodyStoreTest {
         assertEquals(BodySetting("$later", weightKg = 90f), BodyForm.of(now).copy(weight = "90").check(now, later).change)
         // The same number, now from the user: it is not estimated any more.
         assertEquals(BodySetting("$today", maxHr = 183), BodyForm.of(now).copy(maxHr = "183", unknown = setOf("restingHr", "vo2Max")).check(now, today).change)
+    }
+
+    /** The estimate was from a wrong value: a new one, on the first day for all days, later from that day. */
+    @Test
+    fun aCorrectionCalculatesTheEstimateAgain() {
+        val later = BodyNow("FEMALE", "1960-01-01", 172f, 66f, 162, 60, 22, setOf("maxHr", "restingHr", "vo2Max"))
+        for (now in listOf(later, later.copy(firstDay = true))) {
+            val form = BodyForm.of(now)
+            assertEquals(BodySetting("$today", birthDate = "1990-01-01", maxHr = 183, vo2Max = 34, estimated = listOf("maxHr", "vo2Max")),
+                form.copy(year = "1990").check(now, today).change)
+            assertEquals(BodySetting("$today", sex = "MALE", vo2Max = 36, estimated = listOf("vo2Max")), form.copy(sex = "MALE").check(now, today).change)
+            // The user gave this maximum: it stays.
+            val own = now.copy(maxHr = 170, estimated = setOf("vo2Max"))
+            assertNull(BodyForm.of(own).copy(year = "1990").check(own, today).change!!.maxHr)
+        }
+        // The weight: only on the first day.
+        assertEquals(BodySetting("$today", weightKg = 80f), BodyForm.of(later).copy(weight = "80").check(later, today).change)
+        val firstDay = later.copy(firstDay = true)
+        assertEquals(BodySetting("$today", weightKg = 80f, vo2Max = 18, estimated = listOf("vo2Max")), BodyForm.of(firstDay).copy(weight = "80").check(firstDay, today).change)
+        // A cleared field, and then "I don't know" again.
+        val grown = later.copy(weightKg = 80f)
+        assertNull(BodyForm.of(grown).check(grown, today).change)
+        assertEquals(BodySetting("$today", vo2Max = 18, estimated = listOf("vo2Max")), BodyForm.of(grown).copy(again = setOf("vo2Max")).check(grown, today).change)
+        assertEquals(setOf("vo2Max"), BodyForm.of(BodyForm(again = setOf("vo2Max")).toList()).again)
+        // Through the store: the first values with a wrong year, corrected on the same day.
+        val s = store()
+        s.save(empty, filled.copy(year = "1960").check(empty.bodyNow(today), today).change!!, today, at, ::outbox)
+        val now = empty.with(s).bodyNow(today)
+        s.save(empty.with(s), BodyForm.of(now).copy(year = "1990").check(now, today).change!!, today, at.plusSeconds(60), ::outbox)
+        assertEquals(183.0, empty.with(s).scoreBody().on(today.minusYears(1)).maxHr!!, 0.0)
+        assertEquals(setOf("maxHr", "restingHr", "vo2Max"), empty.with(s).scoreBody().estimatedOn(today))
     }
 
     @Test
@@ -204,6 +235,27 @@ class BodyStoreTest {
         File(tmp.root, "body/2026-11-09T00-00-00Z.json").writeText("{")
         assertEquals(listOf(180), store().all().map { it.maxHr })
         assertEquals(2, File(tmp.root, "body").list()!!.size)
+    }
+
+    /** The first values are unreadable: the app does not ask for first values again, because they would change all days. */
+    @Test
+    fun aDamagedFileIsNotAFirstUse() {
+        val s = store()
+        val file = File(tmp.root, "body/2026-11-09T00-00-00Z.json")
+        for (text in listOf("{", "", """{"from":"0001-01-01","maxHr":1e9,"written":"2026-11-09T00:00:00Z"}""")) {
+            file.parentFile!!.mkdirs()
+            file.writeText(text)
+            val now = empty.with(s).bodyNow(today)
+            assertTrue(now.unseen)
+            assertFalse(now.first || now.firstDay)
+        }
+        // After a save, the line on the screen goes away. The file stays, and the rule stays.
+        s.save(empty.with(s), BodySetting("", maxHr = 180), today, at, ::outbox)
+        val now = empty.with(s).bodyNow(today)
+        assertEquals(listOf("$today"), s.all().map { it.from })
+        assertFalse(now.unseen || now.first || now.firstDay)
+        assertTrue(s.damaged())
+        assertTrue(File(file.path + ".damaged").exists())
     }
 
     /** The log goes to the bucket and to the laptop: it says only that a value changed. */
