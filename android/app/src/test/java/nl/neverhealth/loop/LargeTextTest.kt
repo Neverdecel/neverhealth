@@ -327,8 +327,9 @@ class LargeTextTest {
         assertEquals(1, saves)
         assertEquals(setOf("maxHr"), form.unknown)
         show(1f) { LoopScreen(LoopState("DEMO", sync, 72, emptyList(), 3, 0, null, false, "", about = aboutLine(DemoBody.estimated)), onAbout = { opened++ }) {} }
-        text("66 kg · maximum heart rate 183 (estimated)").performScrollTo().performClick()
+        text("Maximum heart rate 183, estimated").performScrollTo().performClick()
         assertEquals(1, opened)
+        assertEquals("Maximum heart rate 186", aboutLine(DemoBody.known.copy(maxHr = 186)))
     }
 
     /** The word "estimated" with Load, Energy and the zones, and nowhere when each value is given. */

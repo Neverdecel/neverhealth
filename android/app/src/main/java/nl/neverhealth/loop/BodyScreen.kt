@@ -195,14 +195,10 @@ internal fun zoneEstimate(estimated: Set<String>): String? = when {
     else -> null
 }
 
-/** The line on the Loop tab under "About you". */
+/** The line on the Loop tab under "About you". Not the weight: another person can see this tab. */
 internal fun aboutLine(now: BodyNow): String {
     if (now.first) return "No values yet. With them, your heart rate counts in Load and Energy."
-    val parts = listOfNotNull(
-        now.weightKg?.let { "${BodyForm.of(now).weight} kg" },
-        now.maxHr?.let { "maximum heart rate $it" + if ("maxHr" in now.estimated) " (estimated)" else "" },
-    )
-    return parts.joinToString(" · ").ifEmpty { "Your body values" }
+    return now.maxHr?.let { "Maximum heart rate $it" + if ("maxHr" in now.estimated) ", estimated" else "" } ?: "Your body values"
 }
 
 /** "About you": the body values, from the Loop tab. Pure: [MainActivity] holds [form] and stores the change. */
