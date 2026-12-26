@@ -5,8 +5,9 @@ This is a **pre-release**, only for a phone that already has the app.
 > **A new user cannot start with this APK yet.** It has no settings. Without the app from `neverhealth phone-setup`, it
 > shows only "This build has no settings", and it reads nothing.
 
-> **Never uninstall the app to update it.** This deletes the data on the phone. If Android refuses the update, stop: your
-> app has another key. Update with `neverhealth phone-setup` in that case. A refused update changes nothing.
+> **Never uninstall the app to update it.** This deletes the data on the phone. If Android refuses the update, stop. A
+> refused update changes nothing. Your app has another key, or it is newer than this APK. An app with another key gets its
+> updates from `neverhealth phone-setup`.
 
 > **Use at your own risk.** neverhealth is free software from a hobby project, without any warranty. To the extent that the law permits, the author is not liable for any damage or loss from the use of the app, for example lost data or a problem with the band. The app is not a medical device and gives no medical advice. It is not affiliated with, or endorsed by, Polar. The full terms are in the [MIT License](https://github.com/Neverdecel/neverhealth/blob/main/LICENSE).
 

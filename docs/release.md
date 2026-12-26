@@ -26,7 +26,8 @@ makes it.
 4. Open the downloaded file. The first time, Android asks if the browser can install apps. Allow it, and go back.
 5. Android asks if you want to **update** the app. Tap *Update*.
    - If Android asks to *install* a new app, tap *Cancel*. Then the app is not on this phone.
-   - If Android says that the app is not installed or that a package conflicts, stop. Do not uninstall the app.
+   - If Android refuses the update, stop. Do not uninstall the app. The app on the phone has another key, or it is newer than
+     this APK. Compare the release with the version of the app in the settings of Android.
    - Google Play Protect can say that it does not know the app, and can offer a scan. A scan sends the APK to Google.
      This APK holds no data of you.
 6. Open the app. Your days, scores and settings are the same as before.
@@ -71,9 +72,9 @@ environment `release`, which needs the approval of the maintainer for each run.
    new. Keep the block "Use at your own risk".
 3. Merge into `next`, and `next` into `main`. Wait until CI is green on `main`.
 4. On GitHub, open *Actions* → *Release* → *Run workflow*. Select the branch `main`.
-5. The job *Tests and unsigned APK* runs without the key. When it is green, open the run, look at the commit, and tap
-   *Review deployments* → *release* → *Approve and deploy*.
-6. The second job signs the APK, checks it and makes a **draft**. No one else sees a draft.
+5. The jobs *Python tests* and *Android tests and unsigned APK* run without the key. When the two are green, open the run,
+   look at the commit, and tap *Review deployments* → *release* → *Approve and deploy*.
+6. The last job signs the APK, checks it and makes a **draft**. No one else sees a draft.
 7. Open the draft. Download the APK, and install it on your phone.
 8. Tap *Publish release*. GitHub then makes the tag `v<version>`. Keep *Set as a pre-release* on.
 
