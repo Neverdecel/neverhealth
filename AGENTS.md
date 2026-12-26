@@ -85,7 +85,8 @@ Open work:
 4. Day totals after a reset of the band (docs/phone-app.md, "Day totals after a reset").
 5. Tests of the provisional constants with sufficient data: D, k and the fill factor 0.5 of Energy, the
    margin of the settle time, the limits of the stress while still, and the 60 seconds of a short wake
-   period (docs/scores.md).
+   period. Run `uv run neverhealth test-constants` on the laptop (docs/scores.md, "Test the provisional constants").
+   Put only the conclusion in the documentation, never an effect or a measured value.
 6. A limit for reads that fail on the same day each time. A read with an error does not move the start
    of the next read (`lastCompleteRead`). Thus each read can go back up to 60 days. Only the errors that
    the SDK hides have a limit (docs/phone-app.md, "Hidden read errors").
