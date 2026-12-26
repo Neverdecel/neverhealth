@@ -763,8 +763,8 @@ For the newest data on the laptop: open the app, wait 1 minute, then run `uv run
 
 Decisions:
 
-- The app keeps the band data of the last 30 days in its private storage. Older data is in R2 and on
-  the laptop.
+- The app keeps all band data in its private storage. The screens use the last 30 days. Older days are
+  packed. The data is also in R2 and on the laptop.
 - When you open the app, it shows the local data at once. Then it syncs in the background. The data
   of today comes first. The screen updates when new data arrives.
 - The phone calculates the scores (see "Where the scores come from").
@@ -772,9 +772,10 @@ Decisions:
 ### The screen (version 0.4.0)
 
 Each sync writes each band record to two locations: the outbox (for R2) and the local copy in the
-private storage of the app (`files/local/<kind>/<key>.json`). After each sync, the app deletes local
-records that are older than 30 days. If the local copy is empty, the next sync reads the last 7 days
-of the band. This occurs at the first start and after an update from version 0.2.
+private storage of the app (`files/local/<kind>/<key>.json`). After each sync, the app packs local
+records that are older than 30 days and keeps them (`files/archive`). Before version 0.19.0, it deleted
+them. If the local copy is empty, the next sync reads the last 7 days of the band. This occurs at the
+first start and after an update from version 0.2.
 
 The home screen has these parts since version 0.4.0. The text is in English.
 
@@ -1039,7 +1040,8 @@ Code, in `android/app/src/main/java/nl/neverhealth/loop/`:
 
 | File | Content |
 |---|---|
-| `Local.kt` | The local copy of 30 days |
+| `Local.kt` | The local copy: the last 30 days, and older days through `Archive.kt` |
+| `Archive.kt` | The packed history of the older days |
 | `Pb.kt` | A small protobuf decoder for the training files. The app does not use the Polar SDK classes for this, so the unit tests can run on the laptop. |
 | `Days.kt` | Makes the night and the day from the local copy. Calculates the normal range. |
 | `Scores.kt` | The formulas of the scores. A copy of `scores.py` on the laptop. See [scores.md](scores.md). |
@@ -1315,6 +1317,6 @@ The phone has only the public key, thus it cannot read the bucket. There are thr
    laptop sync.
 3. **Give the phone the storage key.** Cost: a lost phone exposes the full history.
 
-Decision: option 1. The phone keeps the band data of 30 days and calculates the scores. The laptop has a
-Python copy of each formula and compares its result with the phone. The methods are in
+Decision: option 1. The phone keeps the band data and calculates the scores. The laptop has a Python
+copy of each formula and compares its result with the phone. The methods are in
 [scores.md](scores.md).

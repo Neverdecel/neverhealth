@@ -222,7 +222,8 @@ data class LoopState(
     /** Percent; known only after a connection in this session of the app. */
     val battery: Int?,
     val syncsToday: List<SyncMark>,
-    val localDays: Int,
+    /** Null: not counted yet. */
+    val localDays: Int?,
     val pending: Int,
     /** Free and total bytes on the band at the last read. */
     val storage: Pair<Long, Long>?,
@@ -233,6 +234,8 @@ data class LoopState(
     val cleanup: String? = null,
     /** The last firmware version that the band gave; null: not read yet. */
     val firmware: BandFirmware? = null,
+    /** All that the phone holds; null: not counted yet. */
+    val history: Stored? = null,
 ) {
     companion object {
         private val SYNC = Regex("""^(\d{2}:\d{2}):\d{2} (Sync vanaf .*: \d+ nieuw.*?(\d+) fouten|Uitlezen mislukt)""")
@@ -302,17 +305,17 @@ fun LoopScreen(state: LoopState, onFix: () -> Unit) {
         Card {
             Kicker("Where your data goes", Modifier.padding(bottom = 12.dp))
             val way = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
-                contentDescription = "From the Loop to this phone, ${state.localDays} days. Then encrypted to your bucket, all data."
+                contentDescription = "From the Loop to this phone${state.localDays?.let { ", ${dayCount(it)}" }.orEmpty()}. Then encrypted to your bucket, all data."
             }
             // With large text, the three places do not fit next to each other: they go under each other.
             if (largeText()) Column(way, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 StopRow("Loop", "band") {}
-                StopRow("Phone", "${state.localDays} days") { Arrow() }
+                StopRow("Phone", state.localDays?.let(::dayCount) ?: "…") { Arrow() }
                 StopRow("Bucket", "all") { Arrow(lock = true) }
             } else Row(way, verticalAlignment = Alignment.CenterVertically) {
                 Stop("Loop", "band", Modifier.weight(1f))
                 Arrow()
-                Stop("Phone", "${state.localDays} days", Modifier.weight(1f))
+                Stop("Phone", state.localDays?.let(::dayCount) ?: "…", Modifier.weight(1f))
                 Arrow(lock = true)
                 Stop("Bucket", "all", Modifier.weight(1f))
             }
@@ -321,6 +324,7 @@ fun LoopScreen(state: LoopState, onFix: () -> Unit) {
                 Text(if (state.pending == 0) "nothing" else "${state.pending} files", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Dk.ink,
                     modifier = Modifier.padding(start = 10.dp))
             }
+            state.history?.let { HistoryLine(it) }
             state.storage?.let { (free, total) ->
                 val used = (total - free).coerceAtLeast(0)
                 val frac = if (total > 0) used.toFloat() / total else 0f

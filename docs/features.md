@@ -242,12 +242,18 @@ ride.
 - The reads of today. The app reads the band when it comes near, and every 2 hours. You do not have to start a read.
 - The way of your data: from the band to the phone, and encrypted to your own bucket.
 - What waits for upload, and the storage on the band.
+- The history on this phone: the number of days with data from the band, and their size. After 30 days, the app packs a
+  day and keeps it. It does not delete it.
 
 The app shows a button only when it needs you, for example when Bluetooth is off.
 
 **Limits:**
 
 - The app does not update the firmware of the band. Polar Flow does this.
+- The older days are not on a screen yet. The trends use the scores, and the app also keeps these for all time.
+- An app before this function deleted its days after 30 days. The history on the phone does not get these days back.
+- With less than 1 GB of free space on the phone, the app shows a line. It continues to pack, because this gives space.
+  When a day does not fit for the packing, it stays as it is. The app deletes nothing.
 - Without Polar Flow, the app deletes old files from the band after the upload. This part has no test with a real band
   yet. See [phone-app.md](phone-app.md), "Clean the band".
 - Polar Flow on the same phone deletes data from the band after it reads it. Then this app does not get everything.
