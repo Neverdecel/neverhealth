@@ -58,7 +58,9 @@ import java.util.concurrent.atomic.AtomicInteger
 /** A read that runs in the foreground until something stops it, with the start of [SyncWorker] and without a band. */
 class FakeRead(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
+        val mine = test.get()
         starts.incrementAndGet()
+        if (hold) while (test.get() == mine) Thread.sleep(1) // experiment: not before the next test began
         setForeground(ForegroundInfo(42, Notification.Builder(applicationContext, "sync").build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE))
         try {
             while (true) delay(50) // not awaitCancellation: the garbage collector then ends the job
@@ -71,6 +73,8 @@ class FakeRead(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, pa
     companion object {
         val starts = AtomicInteger()
         @Volatile var reason = 0
+        @Volatile var hold = false
+        val test = AtomicInteger()
     }
 }
 
@@ -118,6 +122,7 @@ class SyncLoopTest {
     private lateinit var wm: WorkManagerImpl
     private lateinit var foreground: ServiceController<SystemForegroundService>
     private var foregroundStarts = 0
+    private val foregroundIds = mutableListOf<String?>()
     /** False: also the jobs that read are the real [SyncWorker]. Without a configuration, it ends with a failure. */
     private var fakeReads = true
     private var cleanups = false
@@ -129,6 +134,8 @@ class SyncLoopTest {
         FakeRead.starts.set(0)
         FakeRead.reason = 0
         process()
+        FakeRead.hold = false
+        FakeRead.test.incrementAndGet()
     }
 
     /** A new process of the app, with the jobs that the database holds. */
@@ -200,7 +207,7 @@ class SyncLoopTest {
         while (true) {
             val intent = shadowOf(app).nextStartedService ?: break
             if (intent.component?.className == SystemForegroundService::class.java.name) {
-                if (intent.action == "ACTION_START_FOREGROUND") foregroundStarts++
+                if (intent.action == "ACTION_START_FOREGROUND") { foregroundStarts++; foregroundIds += intent.getStringExtra("KEY_WORKSPEC_ID") }
                 foreground.get().onStartCommand(intent, 0, 1)
             }
         }
@@ -347,6 +354,7 @@ class SyncLoopTest {
         JobGuard.ended(app, "periodic")
         fakeReads = true
         waitedFor(1, next.id)
+        FakeRead.hold = true
         androidUntil("periodic-later", "periodic-read") { FakeRead.starts.get() > 0 }
         assertEquals(1, FakeRead.starts.get())
         assertEquals(WorkInfo.State.RUNNING, wm.getWorkInfoById(next.id).get()!!.state)
@@ -531,6 +539,8 @@ class SyncLoopTest {
             "bucket":"b","accessKeyId":"a","secretAccessKey":"s","publicKey":"${"A".repeat(43)}=","deviceId":"00000000"}""").commit()
         SyncWorker.sendLogs(app)
         androidUntil("upload") { ended("upload") }
+        android(null, "upload", ms = 1_000)
+        assertEquals("a job of a different test", emptyList<String?>(), foregroundIds - jobs("upload").map { "${it.id}" }.toSet())
         assertEquals(0, foregroundStarts)
         // The same way with a read: this test sees a job in the foreground.
         SyncWorker.runNow(app)
