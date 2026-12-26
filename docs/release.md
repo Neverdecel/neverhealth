@@ -14,9 +14,9 @@ makes it.
 > The releases have the key of the maintainer. When you built the app on your own laptop, Android refuses this APK. Update
 > with `neverhealth phone-setup`, as [setup.md](setup.md) tells.
 
-> **Warning: never uninstall the app to update it.** This deletes all data of the app on the phone: the settings, the
-> last 30 days, the scores, and data that waits for the upload. When Android refuses an update, stop. A refused update
-> changes nothing.
+> **Warning: never uninstall the app to update it.** This deletes all data of the app on the phone: the settings, the full
+> history of the band data, the scores, and data that waits for the upload. When Android refuses an update, stop. A refused
+> update changes nothing.
 
 ## Install or update on the phone
 
