@@ -64,6 +64,8 @@ data class WizardState(
     val reading: Boolean,
     val readProgress: String?,
     val readFailure: String?,
+    /** The values of [ftu] that the app estimated. */
+    val estimated: Set<String> = emptySet(),
 )
 
 class WizardActions(
@@ -75,6 +77,7 @@ class WizardActions(
     val retryFtu: () -> Unit = {},
     val associate: () -> Unit = {},
     val skipBackground: () -> Unit = {},
+    val aboutYou: () -> Unit = {},
 )
 
 private val TITLES = mapOf(
@@ -165,12 +168,14 @@ private fun FirstTimeUse(s: WizardState, a: WizardActions) {
     Para("The Loop has no setup, for example after a factory reset. The app writes your body data and the clock to the Loop.")
     val ftu = s.ftu
     if (ftu == null) {
-        Warning("This build has no body data. Build the app again on the laptop: uv run neverhealth phone-setup")
+        Para("First, give your body values. Then the app sets up the Loop by itself.")
+        Primary("About you", a.aboutYou)
         return
     }
+    fun mark(name: String) = if (name in s.estimated) " (estimated)" else ""
     Text(
         "${if (ftu.sex == "MALE") "Male" else "Female"} · born ${ftu.birthDate} · ${ftu.heightCm.toInt()} cm · ${ftu.weightKg} kg\n" +
-            "Max heart rate ${ftu.maxHr} · resting ${ftu.restingHr} · VO2max ${ftu.vo2Max} · sleep goal ${hm(ftu.sleepGoalMinutes * 60L)}",
+            "Max heart rate ${ftu.maxHr}${mark("maxHr")} · resting ${ftu.restingHr}${mark("restingHr")} · VO2max ${ftu.vo2Max}${mark("vo2Max")} · sleep goal ${hm(ftu.sleepGoalMinutes * 60L)}",
         fontSize = 13.sp, lineHeight = 19.sp, color = Dk.label,
     )
     if (s.ftuBusy) {

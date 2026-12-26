@@ -4,6 +4,7 @@ import android.content.Context
 import com.google.gson.Gson
 import java.time.LocalDate
 import java.util.Base64
+import kotlin.math.roundToInt
 
 /** Physical data for the band's first-time setup, from Polar's last complete physical_info. The scores use [PolarBase]. */
 data class Ftu(
@@ -35,17 +36,48 @@ data class Config(
     val body: List<BodySetting>? = null,
     /** The values of Polar for the scores, each with its start date. Null in a configuration from before them. */
     val polar: List<PolarBase>? = null,
+    /** [body] with the time of each change ([BodySetting.written]). Null in a configuration from before these times. */
+    val changes: List<BodySetting>? = null,
+    /** The changes that the user made in the app (BodyStore.kt). [load] adds them; they are never a part of the stored configuration. */
+    @Transient val app: List<BodySetting>? = null,
 ) {
+    /** The changes of the laptop and of the app. A `phone-setup` can also bring back changes of the app: the same one counts once. */
+    fun settings(): List<BodySetting> = ((changes ?: body).orEmpty() + app.orEmpty()).distinct()
+
     /** The body data of the scores. An older configuration has only [ftu]: one base for all dates. */
     fun scoreBody(): BodyData = BodyData(
         polar ?: listOfNotNull(ftu?.let {
             PolarBase(Body.OLDEST, it.sex, it.restingHr.toDouble(), it.maxHr.toDouble(), it.vo2Max.toDouble())
         }),
-        body.orEmpty(),
+        settings(),
     )
 
-    /** The data for the setup of the band on [date]: [ftu] with the settings that apply then. */
-    fun ftuOn(date: LocalDate): Ftu? = ftu?.let { Body.on(it, body.orEmpty(), date) }
+    /**
+     * The data for the setup of the band on [date]: [ftu] with the settings that apply then. Without [ftu], the values
+     * that the user gave, when all of them are there; the other three are the values that phone.py also uses.
+     */
+    fun ftuOn(date: LocalDate): Ftu? = ftu?.let { Body.on(it, settings(), date) } ?: bodyNow(date).run {
+        Ftu(
+            sex ?: return null, birthDate ?: return null, heightCm ?: return null, weightKg ?: return null, maxHr ?: return null,
+            restingHr ?: return null, vo2Max ?: return null, trainingBackground = 10, typicalDay = "MOSTLY_SITTING", sleepGoalMinutes = 480,
+        )
+    }
+
+    /** The values of [date] for the screen "About you". [peak]: the highest heart rate that a training showed. */
+    fun bodyNow(date: LocalDate, peak: Int? = null): BodyNow {
+        val set = Body.sum(settings(), date)
+        val scores = scoreBody()
+        val v = scores.on(date)
+        return BodyNow(
+            sex = v.sex ?: ftu?.sex, birthDate = set?.birthDate ?: ftu?.birthDate, heightCm = set?.heightCm ?: ftu?.heightCm,
+            weightKg = set?.weightKg ?: ftu?.weightKg, maxHr = v.maxHr?.roundToInt(), restingHr = v.restingHr?.roundToInt(),
+            vo2Max = v.vo2Max?.roundToInt(), estimated = scores.estimatedOn(date), first = !hasBody(), peak = peak,
+        )
+    }
+
+    /** Polar, the laptop or the app gave a value, on any date. */
+    private fun hasBody() = ftu != null || settings().isNotEmpty() ||
+        polar.orEmpty().any { it.sex != null || it.restingHr != null || it.maxHr != null || it.vo2Max != null }
 
     companion object {
         private const val PREFS = "neverhealth"
@@ -63,6 +95,7 @@ data class Config(
                 }
             }
             return prefs.getString(KEY, null)?.let { runCatching { gson.fromJson(it, Config::class.java) }.getOrNull() }
+                ?.copy(app = BodyStore.of(ctx).all())
         }
 
         fun parse(json: String): Config {
