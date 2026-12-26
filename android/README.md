@@ -17,7 +17,7 @@ export ANDROID_HOME=~/Android/Sdk
 ```
 
 This APK has no settings in it. The app then shows "This build has no settings". To make an APK for your
-own phone, see "Install and configure".
+own phone, see "Install and configure". For the APK of the release page, see [../docs/release.md](../docs/release.md).
 
 The unit tests check these items:
 
@@ -218,6 +218,7 @@ uv run neverhealth phone-log --date 2026-11-10 --lines 0  # all lines of one day
 
 ## License
 
-The code of this app has the license of the repository: [../LICENSE](../LICENSE). The app uses the Polar
+The code of this app has the license of the repository: [../LICENSE](../LICENSE). `app/src/main/assets/licenses.txt` has
+the texts of the licenses of all libraries, and each APK holds it. When you add a library, add its license there. The app uses the Polar
 BLE SDK, © Polar Electro Oy, under the Polar SDK license. See
 [../THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).

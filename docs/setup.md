@@ -90,8 +90,8 @@ The app can operate next to Polar Flow, but Flow deletes data from the band afte
 
 ## Get a new version
 
-There are no releases and no automatic updates. The newest version is the branch `main`. You update the
-laptop first and the phone second:
+There are no automatic updates. The newest version is the branch `main`. You update the laptop first and the phone
+second:
 
 ```bash
 git pull
@@ -101,3 +101,6 @@ uv run neverhealth phone-setup    # builds the new app and installs it over the 
 ```
 
 The data on the phone and on the laptop stays.
+
+The release page can have an APK of the phone app. You can use it for an update only when your app has the same key as the
+release. See [release.md](release.md).

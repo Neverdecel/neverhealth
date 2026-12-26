@@ -1,6 +1,6 @@
 # What the app does
 
-This document shows each feature of the neverhealth phone app (version 0.18.1). For each feature, it tells what you
+This document shows each feature of the neverhealth phone app (version 0.19.0). For each feature, it tells what you
 see, which question it answers, and what its limits are.
 
 All images show one invented person on one invented day. The screens are the real screens of the app. A test makes the

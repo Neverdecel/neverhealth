@@ -1,0 +1,148 @@
+name: Release
+
+# Makes a DRAFT pre-release with a signed APK from the newest commit of main. The maintainer starts it by hand, approves
+# the job "sign" and publishes the draft. How: docs/release.md. The only trigger is workflow_dispatch: a pull request or a
+# push never starts it. It has no inputs.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+# With this line, bash also stops on an error in the middle of a pipe. Without it, a failed check could pass.
+defaults:
+  run:
+    shell: bash
+
+env:
+  APKS: neverhealth-*.apk
+
+jobs:
+  python:
+    name: Python tests
+    if: github.repository == 'Neverdecel/neverhealth' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false # a release does not use files from another run
+      - run: uv sync --locked
+      - run: uv run pytest
+
+  build:
+    name: Android tests and unsigned APK
+    if: github.repository == 'Neverdecel/neverhealth' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      # No cache: a release does not use files from another run.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Tests and build
+        working-directory: android
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
+      # The same check runs again on the signed APK. Here it stops a bad build before the maintainer gets a question.
+      - name: Check the unsigned APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ vars.RELEASE_CERT_SHA256 }}
+        run: |
+          if [ -z "$EXPECTED" ]; then echo "::error::Set the variable RELEASE_CERT_SHA256 (docs/release.md)"; exit 1; fi
+          previous=()
+          tag=$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName // ""')
+          if [ -n "$tag" ]; then
+            gh release download "$tag" --pattern "$APKS" --output "$RUNNER_TEMP/previous.apk"
+            previous=(--previous "$RUNNER_TEMP/previous.apk")
+          else
+            echo "::notice::No earlier release: nothing to compare the versionCode with"
+          fi
+          apk=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          version=$(python3 -I scripts/check_release_apk.py "$apk" --unsigned "${previous[@]}" | sed -n 's/^version_name=//p')
+          if [ ! -s "docs/releases/$version.md" ]; then echo "::error::The text docs/releases/$version.md is missing"; exit 1; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-apk
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          retention-days: 7
+          if-no-files-found: error
+
+  # The only job with the signing key. It runs no Gradle and no library of the app. The environment "release" gives the key
+  # only to main, and only after the approval of the maintainer.
+  sign:
+    name: Sign and make the draft
+    needs: [python, build]
+    if: github.repository == 'Neverdecel/neverhealth' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write # for the draft release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-apk
+          path: unsigned
+      # The key file is the secret. Its alias and its password "android" are the same for each debug key of Android.
+      - name: Sign
+        env:
+          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then echo "::error::The environment release has no secret RELEASE_KEYSTORE_B64"; exit 1; fi
+          umask 077
+          key="$RUNNER_TEMP/release.keystore"
+          trap 'rm -f "$key"' EXIT
+          base64 -d <<< "$KEYSTORE_B64" > "$key"
+          unset KEYSTORE_B64
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$key" --ks-key-alias androiddebugkey \
+            --ks-pass pass:android --key-pass pass:android --v4-signing-enabled false \
+            --out "$RUNNER_TEMP/signed.apk" unsigned/app-release-unsigned.apk
+      - name: Check the signed APK and make the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ vars.RELEASE_CERT_SHA256 }}
+        run: |
+          previous=()
+          tag=$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName // ""')
+          if [ -n "$tag" ]; then
+            gh release download "$tag" --pattern "$APKS" --output "$RUNNER_TEMP/previous.apk"
+            previous=(--previous "$RUNNER_TEMP/previous.apk")
+          fi
+          version=$(python3 -I scripts/check_release_apk.py "$RUNNER_TEMP/signed.apk" --cert-sha256 "$EXPECTED" "${previous[@]}" \
+            | sed -n 's/^version_name=//p')
+          if gh release view "v$version" > /dev/null 2>&1; then
+            echo "::error::A release or a draft v$version exists already"; exit 1
+          fi
+          mkdir release
+          apk="neverhealth-$version.apk"
+          mv "$RUNNER_TEMP/signed.apk" "release/$apk"
+          cp android/app/src/main/assets/licenses.txt release/licenses.txt
+          (cd release && sha256sum "$apk" > "$apk.sha256")
+          sum=$(cut -d ' ' -f 1 "release/$apk.sha256")
+          # shellcheck disable=SC2016 # the backticks are Markdown
+          {
+            cat "docs/releases/$version.md"
+            printf '\n## Check the file\n\nSHA-256 of `%s`:\n\n```\n%s\n```\n' "$apk" "$sum"
+          } > "$RUNNER_TEMP/notes.md"
+          gh release create "v$version" release/* --draft --prerelease --target "$GITHUB_SHA" \
+            --title "neverhealth $version" --notes-file "$RUNNER_TEMP/notes.md"
+          echo "SHA-256 of $apk: \`$sum\`" >> "$GITHUB_STEP_SUMMARY"

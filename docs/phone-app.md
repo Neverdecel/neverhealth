@@ -317,8 +317,10 @@ type that it does not know, but the SDK deletion deletes it. The cleanup stops w
 - the folder has a file with a different name.
 
 **A day that is different.** The band file and the phone copy can differ: other values, a field that the app
-does not know (at any level of the file), a wrong date, or no copy on the phone. The phone keeps its copy for
-30 days (`LocalStore.KEEP_DAYS`), thus an older day has no copy. For such a day:
+does not know (at any level of the file), a wrong date, or no copy on the phone. The cleanup compares only with
+the unpacked copy (`LocalStore`). It does not read the packed history. Thus a day older than 30 days
+(`LocalStore.KEEP_DAYS`) counts as a day without a copy, unless the same sync read that day again. For such a
+day:
 
 1. The app puts the raw file in the outbox, as the kind `ble_auto_raw`. The key is
    `<date in the file>_<SHA-256 of the file>`. The record holds the exact bytes (base64). It goes to R2
