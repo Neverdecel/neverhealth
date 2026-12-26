@@ -63,7 +63,7 @@ notes, and notebooks. See [docs/laptop.md](docs/laptop.md).
 - **Your own normal.** The normal range comes from your last 28 days, not from a population average.
 - **Open methods.** [docs/scores.md](docs/scores.md) has the calculation of each score. The app shows the inputs.
 - **No vendor cloud and no subscription.** The data goes only to storage that you control.
-- **Full history.** Your bucket and your laptop keep all data. You can always go back to Polar Flow.
+- **Full history.** Your phone, your bucket and your laptop keep all data. You can always go back to Polar Flow.
 
 ## How the data flows
 
@@ -123,8 +123,8 @@ laptop with the Android build tools. Follow [docs/setup.md](docs/setup.md).
 
 - **No service of this project.** The project has no server, no account, no analytics and no advertising. The
   author gets no data from you.
-- **On the phone:** the app keeps the band data of the last 30 days and all its score rows in its private
-  storage.
+- **On the phone:** the app keeps the band data and all its score rows in its private storage. It packs days that
+  are older than 30 days. It does not delete them.
 - **In your bucket:** only encrypted data. The phone and the laptop encrypt each record with your public key
   before the upload. The storage provider sees no health values. It sees the names, sizes and times of the
   objects. A name holds the kind of the data and a date.

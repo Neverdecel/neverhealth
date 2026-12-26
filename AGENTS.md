@@ -161,6 +161,10 @@ Open work:
   band. `records.py` (laptop) and `BandMerge.kt` (phone) combine the two versions of a `ble_*`
   record. No read replaces a record. Keep the two copies the same. Both run the test cases in
   `tests/fixtures/merge/`. The order in which the versions come must not change the result.
+- The phone never deletes a band record. After 30 days, `LocalStore.prune` moves it to the archive (`Archive.kt`).
+  An unpacked file goes away only after the app read the packed file back and compared all bytes. The screens, the
+  scores and the band cleanup do not see the archive. `LocalStore.put` merges a later read with it. Each step has a
+  test in `ArchiveTest.kt` that stops it. Keep this so.
 - The scores Sleep and Readiness are in `scores.py` (table `scores`) and in `Scores.kt` on the
   phone. Load and Energy are in `energy.py` and `Energy.kt`, with their columns in the same table.
   The stress while still is in `stress.py` and `Stress.kt` (method version 6). The phone reads the

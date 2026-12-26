@@ -52,9 +52,9 @@ class LookScreenshotTest {
         val sync = SyncLine(demo.time(now.minusMinutes(4)))
         val today = TodayState(now, sync, week, live = LiveNow(LivePhase.LIVE, demo.lastHr(), 32.1, fresh = true))
         val reads = listOf("07:20", "09:24", "11:26", "13:31", "15:33", "17:10", "17:41").map { SyncMark(LocalTime.parse(it), ok = true) }
-        val loop = LoopState("DEMO", sync, 72, reads, 30, 0, storage = 11_600_000L to 15_000_000L, flowInstalled = false,
+        val loop = LoopState("DEMO", sync, 72, reads, 412, 0, storage = 11_600_000L to 15_000_000L, flowInstalled = false,
             footer = "Loop DEMO. The app reads the Loop by itself when the Loop is near, and every 2 hours.\n" +
-                "Uses the Polar BLE SDK, © Polar Electro Oy, under the Polar SDK license.", firmware = BandFirmware("1.2.3", now))
+                "Uses the Polar BLE SDK, © Polar Electro Oy, under the Polar SDK license.", firmware = BandFirmware("1.2.3", now), history = Stored(412, 214_000_000))
         val ride = demo.live(31 * 60 + 48)
         val blocked = SyncLine("needs help", blocked = true)
         val stale = SyncLine("9 Nov 22:10", stale = true)
@@ -84,8 +84,8 @@ class LookScreenshotTest {
             Page("trends-empty", 740, 900) { WithTabs(Tab.TRENDS) { TrendsScreen(TrendsState(day, emptyMap())) } },
             Page("training-blocked", 740, 740) { WithTabs(Tab.TRAINING) { TrainingScreen(TrainingStart(Demo.ZONES, blocked, null), onStart = {}, onFix = {}) } },
             Page("training-saving", 740, 740) { WithTabs(Tab.TRAINING) { TrainingScreen(TrainingStart(Demo.ZONES, sync, null, saving = true, placement = Placement.UPPER_ARM), onStart = {}, onFix = {}) } },
-            Page("loop-blocked", 1000, 1900) { WithTabs(Tab.LOOP) { LoopScreen(loop.copy(sync = blocked, battery = 8, syncsToday = reads.map { it.copy(ok = false) },
-                storage = 400_000L to 15_000_000L, flowInstalled = true)) {} } },
+            Page("loop-blocked", 1000, 1900) { WithTabs(Tab.LOOP) { LoopScreen(loop.copy(sync = blocked, battery = 8, localDays = 1096, syncsToday = reads.map { it.copy(ok = false) },
+                storage = 400_000L to 15_000_000L, flowInstalled = true, history = Stored(1096, 1_240_000_000, low = true))) {} } },
             Page("loop-stale", 740, 1400) { WithTabs(Tab.LOOP) { LoopScreen(loop.copy(sync = stale, pending = 12, cleanup = BandCleanup.notice(CleanupState.Data(stopped = "test")))) {} } },
         ) + setup()
     }
