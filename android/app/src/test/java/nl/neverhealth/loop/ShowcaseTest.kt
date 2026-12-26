@@ -97,6 +97,7 @@ class ShowcaseTest {
         val detail = Detail.load(local, scores, day, Demo.FTU, day)
         val usual = EnergyUsual.load(local, scores, day, Demo.FTU)
         val sync = SyncLine(demo.time(now.minusMinutes(4)))
+        val periods = DemoPeriods.state(scores.all(), day)
         val today = TodayState(now, sync, week, live = LiveNow(LivePhase.LIVE, demo.lastHr(), 32.1, fresh = true))
 
         compose.setContent {
@@ -115,7 +116,8 @@ class ShowcaseTest {
             "load" to shot("load") { DetailScreen(Score.LOAD, detail, now) {} },
             "energy" to shot("energy") { DetailScreen(Score.ENERGY, detail, now, usual = usual) {} },
             "stress" to shot("stress", scrollTo = "A 5-minute period counts") { DetailScreen(Score.ENERGY, detail, now, usual = usual) {} },
-            "trends" to shot("trends") { WithTabs(Tab.TRENDS) { TrendsScreen(TrendsState(day, scores.all())) } },
+            "trends" to shot("trends") { WithTabs(Tab.TRENDS) { TrendsScreen(TrendsState(day, scores.all()), unusual = periodsLine(periods)) } },
+            "unusual" to shot("unusual") { PeriodsScreen(periods, null, onDraft = {}, onSave = {}) {} },
             "training" to shot("training") {
                 WithTabs(Tab.TRAINING) { TrainingScreen(TrainingStart(Demo.ZONES, sync, demo.lastTraining()), onStart = {}, onFix = {}) }
             },

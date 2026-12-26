@@ -125,11 +125,12 @@ private val SERIES = listOf(
     Series("RHR", { Dk.label }, "bpm", 1.5) { it.rhrBpm },
 )
 
-/** The score rows; Trends needs nothing else. */
+/** The score rows; the graphs need nothing else. */
 data class TrendsState(val today: LocalDate, val rows: Map<LocalDate, ScoreRow>?)
 
+/** [unusual]: the line of the card "Unusual periods" ([periodsLine]); null while loading. */
 @Composable
-fun TrendsScreen(state: TrendsState) {
+fun TrendsScreen(state: TrendsState, unusual: String? = null, onUnusual: () -> Unit = {}) {
     var span by remember { mutableStateOf(TrendRange.MONTH) }
     val grown = grownText()
     GrownText { Column(Modifier.fillMaxSize().background(Dk.bg).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
@@ -156,6 +157,7 @@ fun TrendsScreen(state: TrendsState) {
             Text(buckets.first().first.format(SHORT), fontSize = 10.sp, color = Dk.ink2)
             Text(if (span == TrendRange.HALF_YEAR) "This week" else "Today", fontSize = 10.sp, color = Dk.ink2)
         }
+        unusual?.let { PeriodsCard(it, onUnusual) }
     } }
 }
 

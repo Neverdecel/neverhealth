@@ -60,13 +60,17 @@ class LookScreenshotTest {
         val blocked = SyncLine("needs help", blocked = true)
         val stale = SyncLine("9 Nov 22:10", stale = true)
         val empty = (6 downTo 0).map { DayView(day.minusDays(it.toLong()), null, null, null, emptyList(), null) }
+        val periods = DemoPeriods.state(scores.all(), day)
+        val cold = periods.periods.first { periods.notesOf(it).isNotEmpty() }
         return listOf(
+            Page("unusual", 1300, 2600) { PeriodsScreen(periods, null, onDraft = {}, onSave = {}) {} },
+            Page("unusual-note", 1500, 3400) { PeriodsScreen(periods, NoteDraft.of(cold, periods.notesOf(cold)), failed = true, onDraft = {}, onSave = {}) {} },
             Page("today", 1140, 1900) { WithTabs(Tab.TODAY) { TodayScreen(today, onFix = {}) } },
             Page("sleep", 1000, 1500) { DetailScreen(Score.SLEEP, detail, now) {} },
             Page("readiness", 1010, 1400) { DetailScreen(Score.READINESS, detail, now) {} },
             Page("load", 1080, 1700) { DetailScreen(Score.LOAD, detail, now) {} },
             Page("energy", 1720, 3250) { DetailScreen(Score.ENERGY, detail, now, usual = usual) {} },
-            Page("trends", 740, 900) { WithTabs(Tab.TRENDS) { TrendsScreen(TrendsState(day, scores.all())) } },
+            Page("trends", 740, 900) { WithTabs(Tab.TRENDS) { TrendsScreen(TrendsState(day, scores.all()), unusual = periodsLine(periods)) } },
             Page("about", 1180, 2300) { DemoBody.Screen(DemoBody.known) },
             Page("about-estimated", 1180, 2300) { DemoBody.Screen(DemoBody.estimated) },
             Page("about-first", 1180, 2300) { DemoBody.Screen(DemoBody.none) },

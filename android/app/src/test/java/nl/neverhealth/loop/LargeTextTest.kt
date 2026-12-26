@@ -271,6 +271,69 @@ class LargeTextTest {
         }
     }
 
+    /** Each state of "Unusual periods": loading, no normal yet, no periods, with a note, and while the user writes. */
+    @Test
+    fun unusualPeriods() {
+        val local = LocalStore(tmp.newFolder())
+        Demo(local, day, now.minusMinutes(4)).write()
+        val scores = ScoreStore(tmp.newFolder())
+        ScoreRows.update(local, scores, null, Demo.FTU, day, day)
+        val state = DemoPeriods.state(scores.all(), day)
+        val cold = state.periods.first { state.notesOf(it).isNotEmpty() }
+        for (font in listOf(1f, 1.3f, 2f)) {
+            show(font) { PeriodsScreen(state, null, onDraft = {}, onSave = {}) {} }
+            text("A cold, with a fever on the second day").performScrollTo().assertIsDisplayed()
+            assertAllWhole()
+            show(font) { PeriodsScreen(state, NoteDraft.of(cold, state.notesOf(cold)), failed = true, onDraft = {}, onSave = {}) {} }
+            text("Save").performScrollTo().assertIsDisplayed()
+            assertAllWhole()
+            for ((s, t) in listOf(state.copy(periods = emptyList(), nights = 6) to "Your normal range needs 14 nights. The app has 6 now.",
+                state.copy(periods = emptyList()) to "No unusual periods so far.")) {
+                show(font) { PeriodsScreen(s, null, onDraft = {}, onSave = {}) {} }
+                text(t).assertIsDisplayed()
+            }
+            show(font) { PeriodsScreen(null, null, onDraft = {}, onSave = {}) {} }
+            text("Unusual periods").assertIsDisplayed()
+        }
+    }
+
+    /** From the card on the Trends tab to a stored note, and its removal. */
+    @Test
+    fun unusualPeriodsTaps() {
+        val row = ScoreRow("$day", hrvMs = 50.0, rhrBpm = 55.0)
+        val rows = (0L..20L).associate { day.minusDays(it) to row.copy(date = "${day.minusDays(it)}", hrvMs = if (it == 2L) 30.0 else 50.0) }
+        var opened = 0
+        show(1f) { TrendsScreen(TrendsState(day, rows), unusual = periodsLine(PeriodsState.of(day, rows, emptyList())), onUnusual = { opened++ }) }
+        text("Last: Sun 8 Nov").performScrollTo().performClick()
+        assertEquals(1, opened)
+
+        val store = NoteStore(tmp.newFolder())
+        var state by mutableStateOf(PeriodsState.of(day, rows, emptyList()))
+        var draft by mutableStateOf<NoteDraft?>(null)
+        show(1f) {
+            PeriodsScreen(state, draft, onDraft = { draft = it }, onSave = {
+                store.save(it.from, it.to, it.text, it.tags.toList())
+                state = state.copy(notes = store.all())
+                draft = null
+            }) {}
+        }
+        text("30 ms").assertIsDisplayed()
+        text("normal 50").assertIsDisplayed()
+        fun tap(t: String) { text(t).performScrollTo().performClick(); compose.waitForIdle() }
+        tap("Add a note")
+        tap("Late or short night")
+        tap("Save")
+        assertEquals(listOf(listOf("laat")), store.all().map { it.tags })
+        assertEquals(day.minusDays(2), store.all().single().from)
+        text("Late or short night").assertIsDisplayed()
+        tap("Change the note")
+        tap("Cancel")
+        tap("Change the note")
+        tap("Remove the note")
+        assertEquals(emptyList<PhoneNote>(), store.all())
+        text("Add a note").assertIsDisplayed()
+    }
+
     @Test
     fun loopTab() {
         val state = LoopState("DEMO", sync, 72, listOf(SyncMark(LocalTime.of(17, 41), true)), 1096, 0, storage = 11_600_000L to 15_000_000L,

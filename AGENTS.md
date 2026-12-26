@@ -132,7 +132,10 @@ Open work:
   Polar account, the AccessLink data has no other copy.
 - `neverhealth sync` gets only the data from the own storage. `sync --polar` also calls AccessLink, but
   only with a Polar account. Keep the AccessLink code, for the principle "Always reversible".
-- `data/notes.txt` holds the notes of the user.
+- `data/notes.txt` holds the notes of the user from the laptop. The notes of the phone are the kind `_phone_notes`
+  (`NoteStore.kt`, one record for each change). Read them together with `notes.load_all`. Never write a note of the phone to
+  `notes.txt`, and never write the text of a note to a log. `Notes` in `NoteStore.kt` and `notes.from_phone` have the same
+  rules. Both run `tests/fixtures/notes/cases.json`.
 - `data/neverhealth.duckdb` is disposable. `neverhealth build` makes it again (atomic swap). Open it
   read-only.
 - All timestamps are naive local wall-clock time. See `timeutil.py`.
@@ -180,6 +183,8 @@ Open work:
 - Deviation detection is in `flags.py`. The SQL views `day_baselines` and `day_flags` find the
   deviations. Python applies the alert rule and makes the periods. The metric `sleep` is the own
   Sleep score from the table `scores`. Thus `build.py` makes the views after that table.
+  The phone has the same rules in `Periods.kt` (docs/scores.md, "Unusual periods"). Both run `tests/fixtures/periods/cases.json`.
+  The screen never asks for a note: do not add a reminder, a badge or a notification.
 - The table `ppi_247` has approximately 80 000 rows each day. `build.py` writes it one record at a
   time (`ble.ppi_rows`). Do not return its rows from `normalize`. The rows of one year need more
   than 10 GB of memory.

@@ -11,9 +11,9 @@ only *alerts* (and is asked about) when one metric is off by STRONG_Z or more,
 or at least MIN_METRICS metrics are flagged together. By chance alone that is
 roughly half a dozen days a year.
 
-The sleep metric is the own Sleep score (table `scores`, docs/scores.md), not Polar's sleep score: that one
-comes from the Polar cloud, and the band route has none. Thus build.py makes these views after
-the table `scores`.
+All metrics come from the table `scores`, thus build.py makes these views after it. The phone has the same columns in
+its score rows, and Periods.kt has the same rules: the two find the same periods. Both run
+tests/fixtures/periods/cases.json. The sleep metric is the own Sleep score, not the one of the Polar cloud.
 """
 
 from __future__ import annotations
@@ -29,12 +29,15 @@ STRONG_Z = 3.0
 MIN_METRICS = 2
 MIN_BASELINE_DAYS = 14
 WINDOW_DAYS = 28
+MAX_GAP_DAYS = 2
+# A value exactly on a limit counts, also when the last digit of a calculation differs between the laptop and the phone.
+EPS = 1e-9
 
 
 @dataclass(frozen=True)
 class Metric:
     name: str
-    expr: str  # SQL expression on the `daily` view, plus `own_sleep` (the Sleep column of the table `scores`)
+    expr: str  # SQL expression on the table `scores`
     label: str
     unit: str
     direction: int  # +1: higher is worse, -1: lower is worse
@@ -44,13 +47,14 @@ class Metric:
 
 
 METRICS = [
-    Metric("night_hrv", "night_hrv_rmssd_ms", "HRV 's nachts", "ms", -1, 3.0),
-    Metric("night_hr", "night_hr_avg", "hartslag 's nachts", "bpm", +1, 1.5),
-    Metric("night_breathing", "night_breathing_rate", "ademhaling 's nachts", "/min", +1, 0.4, 1),
+    Metric("night_hrv", "hrv_ms", "HRV 's nachts", "ms", -1, 3.0),
+    Metric("night_hr", "rhr_bpm", "hartslag 's nachts", "bpm", +1, 1.5),
+    Metric("night_breathing", "resp_rate", "ademhaling 's nachts", "/min", +1, 0.4, 1),
     # The own Sleep score (docs/scores.md). Polar's sleep score comes from the Polar cloud: the band route has none.
-    Metric("sleep", "own_sleep", "Sleep-score", "", -1, 4.0),
-    Metric("sleep_duration", "sleep_s / 3600.0", "slaapduur", "u", -1, 0.4, 1),
-    Metric("skin_temp", "skin_temp_deviation_c", "huidtemperatuur t.o.v. normaal", "°C", +1, 0.15, 1),
+    Metric("sleep", "sleep", "Sleep-score", "", -1, 4.0),
+    Metric("sleep_duration", "asleep_s / 3600.0", "slaapduur", "u", -1, 0.4, 1),
+    # The temperature itself, not the deviation of Polar: the band gives no deviation (docs/scores.md, "Unusual periods").
+    Metric("skin_temp", "skin_temp_c", "huidtemperatuur", "°C", +1, 0.15, 1),
 ]
 BY_NAME = {m.name: m for m in METRICS}
 
@@ -62,7 +66,7 @@ def views_sql() -> str:
                median({m.expr}) OVER w AS baseline,
                greatest(1.4826 * mad({m.expr}) OVER w, {m.min_spread}) AS spread,
                count({m.expr}) OVER w AS n_baseline
-        FROM (SELECT d.*, s.sleep AS own_sleep FROM daily d LEFT JOIN scores s ON s.date = d.date)
+        FROM scores
         WINDOW w AS (ORDER BY date RANGE BETWEEN INTERVAL {WINDOW_DAYS} DAYS PRECEDING AND INTERVAL 1 DAY PRECEDING)"""
         for m in METRICS
     ]
@@ -73,7 +77,7 @@ CREATE VIEW day_flags AS
 SELECT date, metric, value, baseline, spread, (value - baseline) / spread AS z, n_baseline
 FROM day_baselines
 WHERE value IS NOT NULL AND n_baseline >= {MIN_BASELINE_DAYS}
-  AND direction * (value - baseline) / spread >= {THRESHOLD};
+  AND direction * (value - baseline) / spread >= {THRESHOLD - EPS};
 """
 
 
@@ -131,11 +135,11 @@ def alert_days(flags: list[Flag]) -> set[date]:
         by_day.setdefault(f.date, []).append(f)
     return {
         d for d, fs in by_day.items()
-        if max(abs(f.z) for f in fs) >= STRONG_Z or len({f.metric.name for f in fs}) >= MIN_METRICS
+        if max(abs(f.z) for f in fs) >= STRONG_Z - EPS or len({f.metric.name for f in fs}) >= MIN_METRICS
     }
 
 
-def episodes(flags: list[Flag], notes: list[Note], max_gap_days: int = 2) -> list[Episode]:
+def episodes(flags: list[Flag], notes: list[Note], max_gap_days: int = MAX_GAP_DAYS) -> list[Episode]:
     """Group alert days that are at most `max_gap_days` apart (a normal day in the
     middle of a cold does not split it) and attach overlapping notes."""
     alerts = alert_days(flags)

@@ -72,7 +72,7 @@ def _open_episodes(settings: Settings, recent_days: int) -> list | None:
             con.close()
     except duckdb.Error:
         return None  # built by an older version: the next build adds day_flags
-    eps = flags.episodes(found, notes.load(settings.notes_path))
+    eps = flags.episodes(found, notes.load_all(settings.notes_path, RawStore(settings.raw_dir)))
     return flags.open_episodes(eps, recent_days=recent_days)
 
 
@@ -448,7 +448,7 @@ def cmd_note(settings: Settings, args: argparse.Namespace) -> None:
     from . import notes
 
     if not args.when:
-        recent = notes.load(settings.notes_path)[-15:]
+        recent = notes.load_all(settings.notes_path, RawStore(settings.raw_dir))[-15:]
         print("\n".join(n.line() for n in recent) if recent else "Nog geen notities.")
         return
     if not args.text:

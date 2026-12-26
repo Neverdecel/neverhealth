@@ -18,7 +18,7 @@ window.nh = (() => {
   const label = { night_hrv: 'HRV', night_hr: 'Hartslag', night_breathing: 'Ademhaling', sleep_score: 'Sleep score', sleep: 'Sleep-score (eigen)', sleep_duration: 'Slaapduur', skin_temp: 'Huidtemperatuur' };
   const unit = { night_hrv: 'ms', night_hr: 'bpm', night_breathing: '/min', sleep_score: '', sleep: '', sleep_duration: '', skin_temp: '°C' };
   // value of a baseline metric as text
-  const fmtMetric = (m, v) => m === 'sleep_duration' ? dur(v * 3600) : m === 'skin_temp' ? `${signed(v, 1)} °C` : `${num(v, D?.metrics[m]?.decimals ?? 0)}${unit[m] ? ' ' + unit[m] : ''}`;
+  const fmtMetric = (m, v) => m === 'sleep_duration' ? dur(v * 3600) : `${num(v, D?.metrics[m]?.decimals ?? 0)}${unit[m] ? ' ' + unit[m] : ''}`;
 
   const base = {};
   for (const [d, m, v, b, s, n] of D?.baselines ?? []) (base[d] ??= {})[m] = { v, b, s, n, z: v != null && b != null ? (v - b) / s : null };

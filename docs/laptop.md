@@ -64,7 +64,8 @@ uv run neverhealth note 2026-10-05..2026-10-07 "verkouden #ziek"
 uv run neverhealth note                       # shows the last notes
 ```
 
-The notes are in `data/notes.txt`. You can edit this file by hand. The database shows the notes as
+The notes are in `data/notes.txt`. You can edit this file by hand. The notes that you make in the phone app come with
+`neverhealth sync`. They stay in `data/raw/_phone_notes/`, and you change them on the phone. The database shows the notes as
 `daily.note` and `daily.tags`. Night values belong to the date on which you woke up. Thus, if you
 drink on Saturday evening, record it on Sunday. `review` does not ask about periods that are older
 than 3 weeks.
@@ -96,7 +97,7 @@ source of a row: `accesslink`, `ble`, or both (for example `accesslink+ble`). De
 | `physical_info` | One snapshot for each sync day (weight, VO2max, HRmax, ...). This shows changes over time. |
 | `activity_steps_check` (view) | Check: the sum of the step samples against the total that Polar gives. |
 | `scores` | The own scores Sleep, Readiness and Load for each day, with their parts and the normal range of each score. Method: [docs/scores.md](scores.md). |
-| `note_days`, `day_baselines`, `day_flags` | Notes for each day. Baseline for each metric and day. Deviations of 2σ or more (candidates for flagged days). |
+| `note_days`, `day_baselines`, `day_flags` | Notes for each day, of the laptop and of the phone. Baseline for each metric and day. Deviations of 2σ or more (candidates for flagged days). |
 
 Quick query:
 
@@ -138,8 +139,8 @@ src/neverhealth/
   body.py       body settings: height, weight, birth date, sex, heart rates, VO2max (`body`); joins the changes of the app
   build.py      normalisation to DuckDB (schemas at the top)
   timeutil.py   time conventions
-  notes.py      read and write data/notes.txt
-  flags.py      baselines, flagged days and periods
+  notes.py      read and write data/notes.txt; joins the notes of the phone
+  flags.py      baselines, flagged days and periods (the same rules as Periods.kt)
   review.py     interactive `review`
   analysis.py   helpers for notebooks
   demo.py       synthetic data

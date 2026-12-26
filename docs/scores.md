@@ -803,6 +803,63 @@ Each detail screen shows the word and one sentence with the reason:
 - Energy: the battery is calculated and does not know how the user feels. The word "Low" adds: consider
   going to bed. The ranges of the words are in the part "How the battery is calculated".
 
+## Unusual periods
+
+An unusual period is one or more nights that differ from the normal of the user in the unfavourable direction. It is
+not a score. The phone shows the periods on the screen *Unusual periods* (`Periods.kt`). The laptop uses them for
+`neverhealth review` (`flags.py`). The two have the same rules, thus they find the same periods.
+
+### Rules
+
+The inputs are columns of the score row. Each input has one unfavourable direction.
+
+| Input | Column | Unfavourable | Floor of the spread |
+|---|---|---|---|
+| HRV | `hrv_ms` | lower | 3 ms |
+| Resting heart rate | `rhr_bpm` | higher | 1.5 bpm |
+| Breathing rate | `resp_rate` | higher | 0.4 per minute |
+| Sleep score | `sleep` | lower | 4 points |
+| Sleep time | `asleep_s` | lower | 0.4 hours |
+| Skin temperature | `skin_temp_c` | higher | 0.15 °C |
+
+1. Calculate the normal value and the spread of each input, as in "The personal normal". Do not limit z.
+2. An input deviates when z is 2 or more in the unfavourable direction.
+3. A day counts when one input has a z of 3 or more, or when two inputs deviate.
+4. Days that count and that are at most 2 days apart are one period. Thus one usual day in the middle of a cold does not
+   split the period.
+5. A value that is exactly on a limit counts. The two copies permit a difference of 10⁻⁹ for this.
+
+Example: the normal HRV is 50 ms with a spread of 3 ms, and the HRV of the night is 38 ms. Then z = (38 − 50) / 3 = −4.
+This is one strong deviation, thus the day counts.
+
+The skin temperature is the measured value, not the deviation that Polar calculates. The band gives no deviation. Before
+this rule, the laptop used the deviation of Polar, and thus found no skin temperature in the data of the band.
+
+### Where the two can differ
+
+- The laptop can hold more days than the phone, for example after a new phone, or from AccessLink. The normal of the first
+  weeks on the phone can then differ.
+- A score row that is older than the local copy keeps its method version. Its Sleep score can differ from the laptop.
+
+### Notes
+
+- A note is optional. The app never asks for one, and it sends no reminder.
+- The phone keeps each change of a note as one file in `files/notes/` (`NoteStore.kt`). It never replaces a file.
+- Each change goes encrypted to the bucket as `raw/_phone_notes/<time>.json`. It holds the id of the note, the first and the
+  last day, the text, the tags and the time of the change.
+- Of each note, the last written change counts. A change without a text and tags removes the note.
+- The tags are the same as in `neverhealth review`: `ziek`, `alcohol`, `laat`, `stress`, `training`, `reizen`, `eten`.
+  The app shows them in English.
+- `notes.load_all` on the laptop joins these notes and `data/notes.txt`. It never writes a note of the phone to
+  `notes.txt`. It skips a record that the app cannot write, for example one with more than 366 days.
+- The phone cannot read the bucket. Thus it does not show the notes of the laptop, and a new phone starts without notes.
+- The logs never hold the text of a note.
+
+### Test cases of the periods
+
+`tests/fixtures/periods/cases.json` holds the shared cases of the periods, and `tests/fixtures/notes/cases.json` those of
+the notes. `make_cases.py` writes the first file, without the code of `flags.py`.
+
 ## Where the calculation runs
 
 The phone calculates the scores. The laptop has a copy of each formula.

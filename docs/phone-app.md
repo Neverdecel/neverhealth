@@ -193,7 +193,8 @@ The app sends its state and its logs with each sync, also when the sync fails. T
 same outbox and encryption as the band data. The kinds are `_phone_state`, `_phone_log` and
 `_phone_sdklog`, with the date as key. `neverhealth phone-log` shows them on the laptop. The score
 rows go the same route, as `_phone_scores` (see [scores.md](scores.md)). Each change of the body values also goes
-this route, as `_phone_body`. The logs never hold a body value. Details:
+this route, as `_phone_body`, and each change of a note, as `_phone_notes`. The logs never hold a body value or the text
+of a note. Details:
 [android/README.md](../android/README.md), "Diagnostics".
 
 - `Logs.kt` writes one file for each day: the app log and the Polar SDK log. It keeps 14 days. It
@@ -847,7 +848,8 @@ Version 0.5.2 gives the setup steps English text and makes them work without Pol
   - Load: the Load through the day, the time in the heart rate zones, and the part of each training.
     Since version 0.11.0, the Load comes from the MET of the band (see the paragraph of version
     0.11.0).
-- **Trends**: Sleep, Readiness, Load, HRV and RHR for a week, a month (days) or 6 months (weeks).
+- **Trends**: Sleep, Readiness, Load, HRV and RHR for a week, a month (days) or 6 months (weeks). The card
+  *Unusual periods* at the end opens the periods and their notes ([scores.md](scores.md), "Unusual periods").
   The data comes from the score rows, thus the trends go back further than 30 days.
 - **Loop**: the band, the battery, the reads of today, where the data goes, the upload queue and
   Polar Flow.
@@ -1091,6 +1093,7 @@ Code, in `android/app/src/main/java/nl/neverhealth/loop/`:
 | `TodayScreen.kt` | The home screen and the colors of the redesign |
 | `DetailScreens.kt` | The detail screens of Sleep, Readiness, Load and Energy |
 | `TabScreens.kt` | The bottom menu, Trends and Loop |
+| `Periods.kt`, `PeriodsScreen.kt`, `NoteStore.kt` | The unusual periods, their screen and their notes |
 | `TrainingMode.kt` | The training mode without Android classes: zones, the recording each second, the record |
 | `TrainingService.kt` | The foreground service of a training: the band, GPS, barometer and notification |
 | `TrainingScreens.kt` | The tab *Training* and the live screens |
