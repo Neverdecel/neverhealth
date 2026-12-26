@@ -153,7 +153,11 @@ class TrainingService : Service() {
         TrainingState.saveJournal(this)
         TrainingState.running.value = true
         val body = cfg.scoreBody()
-        val zones = Zones.of(SharedScores.get(this).all(), body.on(LocalDate.now()), body.highestMax)
+        // The training starts also without the scores: then the zones come only from the body data.
+        val rows = runCatching { SharedScores.get(this).all() }
+            .onFailure { status.log("Training: scores lezen mislukt, zones zonder eerdere trainingen: ${it.javaClass.simpleName} ${it.message}") }
+            .getOrDefault(emptyMap())
+        val zones = Zones.of(rows, body.on(LocalDate.now()), body.highestMax)
         val file = TrainingState.journal(this).apply { parentFile?.mkdirs(); delete() }
         val writer = file.bufferedWriter().also { this.writer = it }
         var lines = 0
