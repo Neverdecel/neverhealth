@@ -21,8 +21,25 @@ env:
   APKS: neverhealth-*.apk
 
 jobs:
+  python:
+    name: Python tests
+    if: github.repository == 'Neverdecel/neverhealth' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false # a release does not use files from another run
+      - run: uv sync --locked
+      - run: uv run pytest
+
   build:
-    name: Tests and unsigned APK
+    name: Android tests and unsigned APK
     if: github.repository == 'Neverdecel/neverhealth' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -70,7 +87,7 @@ jobs:
   # only to main, and only after the approval of the maintainer.
   sign:
     name: Sign and make the draft
-    needs: build
+    needs: [python, build]
     if: github.repository == 'Neverdecel/neverhealth' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
