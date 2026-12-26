@@ -11,7 +11,7 @@ images from synthetic data (see [android/README.md](../android/README.md), "Imag
 
 Contents: [Today](#today) · [The day](#the-day) · [Sleep](#sleep) · [Readiness](#readiness) · [Load](#load) ·
 [Energy](#energy) · [Stress while still](#stress-while-still) · [Trends](#trends) · [Training](#training) ·
-[Live ride](#live-ride) · [Loop](#loop) · [On the laptop](#on-the-laptop)
+[Live ride](#live-ride) · [Loop](#loop) · [About you](#about-you) · [On the laptop](#on-the-laptop)
 
 ## Today
 
@@ -126,7 +126,8 @@ Method: [scores.md](scores.md#readiness).
 **Limits:**
 
 - A raised heart rate counts for each cause: sport, stress, heat or illness. The app does not know the cause.
-- The heart rate part needs your maximum heart rate and your VO2max. These come from Polar at the first setup.
+- The heart rate part needs your maximum heart rate and your VO2max. You give them on [About you](#about-you). When one
+  is an estimate, the screen says so.
 
 Method: [scores.md](scores.md#load).
 
@@ -204,6 +205,7 @@ range. For 6 months, each bar is one week.
 - Two buttons: *Ride* measures the speed with the GPS of the phone. *Workout* records only the heart rate.
 - A switch for the place of the band: wrist or upper arm.
 - Your last training.
+- The word "estimated" when the zones use an estimated heart rate.
 
 **Limits:**
 
@@ -257,6 +259,31 @@ The app shows a button only when it needs you, for example when Bluetooth is off
 - Without Polar Flow, the app deletes old files from the band after the upload. This part has no test with a real band
   yet. See [phone-app.md](phone-app.md), "Clean the band".
 - Polar Flow on the same phone deletes data from the band after it reads it. Then this app does not get everything.
+
+<br clear="all">
+
+## About you
+
+<img src="images/about-you.png" width="300" align="right" alt="The screen About you: sex, birth date, height, weight, and the estimated maximum heart rate">
+
+**The question:** Which values of my body does the app use, and how do I change them?
+
+**What you see:** your sex, birth date, height, weight, maximum heart rate, resting heart rate and VO2max. Open the
+screen with the card *About you* on the Loop tab.
+
+- A change applies from today. Your earlier scores stay the same. Only your very first values apply to all days.
+- For the last three values, you can choose "I don't know". The app then makes an estimate, and shows the word
+  "estimated" here and with Load, Energy and your heart rate zones.
+- The values stay after an update of the app. An encrypted copy of each change goes to your bucket.
+
+**Limits:**
+
+- An estimate can be far from your real value. It does not change by itself, also not on your birthday.
+- The app estimates the maximum heart rate and the VO2max only for the ages 20 to 79.
+- The band knows only male and female.
+- When a training shows a heart rate above your maximum, the app uses that heart rate.
+
+Method: [scores.md](scores.md#body-settings).
 
 <br clear="all">
 
