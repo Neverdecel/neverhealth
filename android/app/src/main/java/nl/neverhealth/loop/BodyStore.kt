@@ -64,6 +64,12 @@ class BodyStore(private val dir: File, private val disk: Disk = Disk(), private 
         const val KIND = "_phone_body"
         const val SOURCE = "neverhealth-app"
 
+        /** [App] calls this at each start: see [queue]. */
+        fun queueAtStart(ctx: Context) {
+            val cfg = Config.load(ctx)?.takeIf { !it.app.isNullOrEmpty() } ?: return
+            of(ctx).queue(SharedOutbox.get(ctx, cfg))
+        }
+
         fun of(ctx: Context) = BodyStore(File(ctx.filesDir, "body"), log = Status(ctx)::log)
     }
 }

@@ -86,19 +86,14 @@ class App : Application() {
         // A crash ends up in the app log, which goes to the bucket with the next run.
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler(SdkCrash.handler(previous, Logs::app))
+        // The changes of "About you" that did not get to the outbox.
+        Thread { runCatching { BodyStore.queueAtStart(this) } }.start()
         Loop.init(this)
         // A training that Android stopped: save what its journal holds.
         Thread { TrainingState.recover(this) }.start()
-        // The changes of "About you" that did not get to the outbox.
-        Thread { runCatching { queueBody() } }.start()
         // Background sync only once the wizard is done; before that it would race the wizard's steps.
         if (Config.load(this) != null && Setup(this).finished) SyncWorker.schedule(this)
         else WorkManager.getInstance(this).cancelUniqueWork("periodic")
-    }
-
-    private fun queueBody() {
-        val cfg = Config.load(this)?.takeIf { !it.app.isNullOrEmpty() } ?: return
-        BodyStore.of(this).queue(SharedOutbox.get(this, cfg))
     }
 }
 

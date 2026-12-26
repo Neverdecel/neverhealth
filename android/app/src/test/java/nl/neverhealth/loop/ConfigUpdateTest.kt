@@ -139,6 +139,32 @@ class ConfigUpdateTest {
         assertEquals(cfg.settings(), cfg.copy(app = listOf(own)).settings())
     }
 
+    /**
+     * A change that did not get to the outbox: the next start of the app queues it. The Polar SDK and WorkManager do not
+     * start here, thus onCreate can stop after the queue started. No encryption here: CryptoTest checks it.
+     */
+    @Test
+    fun theStartOfTheAppQueuesTheChanges() {
+        val ctx = apk(settings())
+        BodyStore.of(app).save(Config.load(ctx)!!, BodySetting("", maxHr = 181), LocalDate.of(2026, 11, 10),
+            java.time.Instant.parse("2026-11-10T09:00:00Z")) { throw java.io.IOException("full") }
+        val outbox = Outbox(tmp.newFolder(), Sealer(ByteArray(32)) { m, _ -> m }) { "2026-11-10T10:00:00Z" }
+        val shared = SharedOutbox::class.java.getDeclaredField("instance").apply { isAccessible = true }
+        val handler = Thread.getDefaultUncaughtExceptionHandler()
+        shared.set(null, outbox)
+        try {
+            val start = App()
+            ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java).apply { isAccessible = true }.invoke(start, ctx)
+            try { start.onCreate() } catch (_: Throwable) {}
+            val until = System.nanoTime() + 20_000_000_000
+            while (outbox.pending().isEmpty() && System.nanoTime() < until) Thread.sleep(20)
+            assertEquals(listOf("raw/_phone_body/2026-11-10T09-00-00Z.json.nh"), outbox.pending().map { it.first })
+        } finally {
+            shared.set(null, null)
+            Thread.setDefaultUncaughtExceptionHandler(handler)
+        }
+    }
+
     /** A new user: no settings, thus the app stops at its first screen. */
     @Test
     fun aNewInstallOfAReleaseHasNoSettings() {
