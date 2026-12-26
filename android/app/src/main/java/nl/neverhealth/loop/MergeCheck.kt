@@ -4,7 +4,10 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import java.time.Duration
+import java.time.Instant
+import java.time.LocalDateTime
 import java.time.OffsetDateTime
+import java.time.ZoneOffset
 
 /**
  * [BandMerge] hides each error, also a lack of memory, and then returns the larger of the two versions. The other one would
@@ -23,6 +26,25 @@ object MergeCheck {
         if (!readOrDamaged { correct(kind, old, fresh, merged) }.getOrDefault(true)) throw NoMemory()
         return merged
     }
+
+    /** [BandMerge.recharge], or a [NoMemory]. A lack of memory there looks like a night without a match. */
+    fun recharge(night: JsonElement?, old: JsonElement?, fresh: JsonElement): JsonElement {
+        val chosen = BandMerge.recharge(night, old, fresh)
+        if (old == null || empty(old) || empty(fresh)) return chosen
+        val made = moments(night) { it["result"]?.asJsonObject?.get("lastModified") }
+        fun matches(e: JsonElement) = moments(e) { it["createdTimestamp"] }.any { it in made }
+        if (chosen !== if (matches(old) && !matches(fresh)) old else fresh) throw NoMemory()
+        return chosen
+    }
+
+    /** The times in a field of each item. A time without a zone is UTC. An item without a correct time does not count. */
+    private fun moments(items: JsonElement?, field: (JsonObject) -> JsonElement?): Set<Instant> =
+        (items as? JsonArray)?.mapNotNull { item ->
+            readOrDamaged {
+                val text = field(item.asJsonObject)!!.asString
+                readOrDamaged { OffsetDateTime.parse(text).toInstant() }.getOrElse { LocalDateTime.parse(text).toInstant(ZoneOffset.UTC) }
+            }.getOrNull()
+        }?.toSet().orEmpty()
 
     private fun correct(kind: String, old: JsonElement, fresh: JsonElement, merged: JsonElement): Boolean = when (kind) {
         in SERIES -> best(kind, blocks(kind, old) + blocks(kind, fresh)) == best(kind, blocks(kind, merged))

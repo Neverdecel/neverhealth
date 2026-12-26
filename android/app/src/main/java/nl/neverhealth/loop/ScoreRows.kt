@@ -107,14 +107,14 @@ class ScoreStore(private val dir: File, private val disk: Disk = Disk()) {
 
     /** [BodyData.scoreKey] of the body data that the rows use. Without the line of a base: from an app before the bases. */
     var bodyKey: List<String>
-        get() = File(dir, "body").takeIf { it.exists() }?.readLines()?.filter { it.isNotBlank() }.orEmpty()
+        get() = File(dir, "body").takeIf(disk::exists)?.readLines()?.filter { it.isNotBlank() }.orEmpty()
         set(v) {
             if (v != bodyKey) write("body", v.joinToString("\n"))
         }
 
     /** The method version of the last calculation of all rows. Rows from before this marker have version 1. */
     var method: Int
-        get() = File(dir, "method").takeIf { it.exists() }?.readText()?.trim()?.toIntOrNull() ?: 1
+        get() = File(dir, "method").takeIf(disk::exists)?.readText()?.trim()?.toIntOrNull() ?: 1
         set(v) {
             if (v != method) write("method", v.toString())
         }

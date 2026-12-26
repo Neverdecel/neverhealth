@@ -2,6 +2,7 @@ package nl.neverhealth.loop
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -197,6 +198,64 @@ class NoMemoryTest {
             }
         }
         assertTrue("$hidden $errors", hidden > 50 && errors >= hidden)
+    }
+
+    /** A lack of memory looks like a night without a match, and then the recharge of the wrong read wins. */
+    @Test
+    fun theRechargeOfTheNightThatWonStays() {
+        @Suppress("DEPRECATION")
+        class Poor(val data: JsonElement, val times: Int) : JsonElement() {
+            var looks = 0
+            override fun deepCopy(): JsonElement = data.deepCopy()
+            override fun getAsJsonObject(): JsonObject { if (looks++ < times) throw OutOfMemoryError("test"); return data.asJsonObject }
+        }
+        fun one(e: JsonElement) = JsonArray().apply { add(e) }
+        val sleep = json("""{"result":{"lastModified":"${day}T06:01:00Z"}}""")
+        val old = json("""{"createdTimestamp":"${day}T06:01:00","v":1}""")
+        val new = json("""{"createdTimestamp":"${day}T12:00:00","v":2}""")
+        val first = one(old)
+        assertSame(first, MergeCheck.recharge(one(sleep), first, one(new)))
+        val later = one(new)
+        assertSame(later, MergeCheck.recharge(one(new), first, later)) // no match: the newer read
+        assertSame(first, MergeCheck.recharge(one(sleep), first, JsonArray()))
+        for (times in listOf(1, 2, 3, 100)) for (poor in 0..1) {
+            val a = one(if (poor == 1) Poor(old, times) else old)
+            assertThrows("$times $poor", NoMemory::class.java) { MergeCheck.recharge(one(if (poor == 0) Poor(sleep, times) else sleep), a, one(new)) }
+        }
+    }
+
+    /** An empty message would give a training without a heart rate, and a wrong score row. */
+    @Test
+    fun aTrainingThatDoesNotFitIsAnError() {
+        assertThrows(NoMemory::class.java) { Pb.parseBase64("AAAA") { throw OutOfMemoryError("test") } }
+        assertTrue(Pb.parseBase64("not base64!").msgs(1).isEmpty()) // damaged
+    }
+
+    /** A cleanup that stopped for good never starts again, thus only a damaged file may stop it. */
+    @Test
+    fun anUnreadStateDoesNotStopTheCleanup() {
+        val file = File(tmp.root, "cleanup.json")
+        CleanupState(file).save(CleanupState.Data(clean = 2))
+        var why: Throwable? = null
+        val disk = object : Disk() { override fun read(file: File) = why?.let { throw it } ?: super.read(file) }
+        val state = CleanupState(file, disk)
+        for (e in listOf(OutOfMemoryError("test"), IOException("read failed: EIO"))) {
+            why = e
+            assertThrows(NotRead::class.java) { state.data }
+        }
+        why = null
+        assertEquals(CleanupState.Data(clean = 2), state.data)
+        file.writeText("{")
+        assertNotNull(CleanupState(file).data.stopped)
+    }
+
+    /** A score row that the disk cannot read is not absent. */
+    @Test
+    fun aDiskErrorOfAScoreRowIsAnError() {
+        val dir = tmp.newFolder()
+        ScoreStore(dir).put(ScoreRow("$day", sleep = 70))
+        val bad = object : Disk() { override fun read(file: File): InputStream = throw IOException("read failed: EIO") }
+        assertThrows(DiskError::class.java) { ScoreStore(dir, bad).all() }
     }
 
     /** Each correct merge passes the check, also an unknown form, and the cases of the laptop. */

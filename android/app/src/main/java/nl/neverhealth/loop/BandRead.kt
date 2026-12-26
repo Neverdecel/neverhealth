@@ -320,7 +320,7 @@ class BandRead(
         val old = local?.data(kind, key)
         val recharge = kind == "ble_nightly_recharge"
         // [days] reads the night first, thus the local copy holds the night that won.
-        val merged = if (recharge) BandMerge.recharge(local?.data("ble_sleep", key), old, fresh) else MergeCheck.combine(kind, old, fresh)
+        val merged = if (recharge) MergeCheck.recharge(local?.data("ble_sleep", key), old, fresh) else MergeCheck.combine(kind, old, fresh)
         local?.put(kind, key, SOURCE, merged)
         // A changed recharge does not hold the one before it: the bucket gets both, and the laptop selects.
         if (outbox.record(kind, key, SOURCE, merged, based = old != null && !recharge)) s.queued++ else s.unchanged++

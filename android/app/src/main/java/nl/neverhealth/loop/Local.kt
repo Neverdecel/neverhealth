@@ -42,7 +42,7 @@ class LocalStore(
         val old = archive.data(kind, safe, log)
         val all = when {
             old == null -> fresh
-            kind == "ble_nightly_recharge" -> BandMerge.recharge(data("ble_sleep", key) ?: archive.data("ble_sleep", safe), old, fresh)
+            kind == "ble_nightly_recharge" -> MergeCheck.recharge(data("ble_sleep", key) ?: archive.data("ble_sleep", safe), old, fresh)
             else -> MergeCheck.combine(kind, old, fresh)
         }
         if (archive.disk.exists(target) && !readable(target)) {

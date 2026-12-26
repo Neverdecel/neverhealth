@@ -693,18 +693,22 @@ A record can be 10 to 20 MB. When the app has too little memory to read its own 
 not damaged. The same applies when the storage of the phone gives an error. Without a special rule, a shorter new read
 could replace a full day. The code is in `Memory.kt`. The unit tests are in `NoMemoryTest.kt`.
 
-1. Too little memory (`NoMemory`) or a disk error (`DiskError`) is an error of that day. The file on the phone does not change. The day stays open,
-   and the next read gets it again. The other days go on.
+1. Too little memory (`NoMemory`) or a disk error (`DiskError`) is an error of that day. The file on the phone does not change.
+   The day stays open, and the next read gets it again. The other days go on.
 2. A damaged file keeps its own rule: it goes to the archive, and the new read takes its place.
    An error in the content of a file (no correct JSON, a file that ends too early, a bad gzip) means "damaged". Each other
    read error is a disk error.
 3. The merge of two reads (`BandMerge.kt`) hides each error and then keeps the larger one. Thus `MergeCheck.kt` calculates
    the correct result by itself. When the merge gave a different one, the day is an error. This applies to the sample
-   series, the sleep, the day totals and the skin temperature. A training needs no check: its rule is "the larger one".
+   series, the sleep, the day totals, the skin temperature and the nightly recharge. A training needs no
+   check: its rule is "the larger one".
 4. A score row that cannot be calculated for this reason does not change. This also applies to a row that the app cannot
    write. The other rows go on, and the days stay open. The app log shows `Scores berekenen mislukt: ScoresOpen`.
-5. A damaged file in the outbox stays there when the copy of the phone is not readable for this reason. The next upload tries
-   again, and the other files go up.
+5. A damaged file in the outbox stays there when the copy of the phone is not readable for this reason. The next
+   upload tries again, and the other files go up.
+6. A training that does not fit in the memory (`Pb.kt`) is an error, and not a training without a heart rate.
+7. The state of the cleanup (`CleanupState`) stops the cleanup for good only when its file is damaged. When the app
+   cannot read it for this reason, the cleanup waits for the next read.
 
 The same applies to the body values that the user gave in the app (`BodyStore.kt`). When the app cannot read one of them,
 it does not mark the file as damaged and it does not calculate a score without it. The sync tries again, and the screen

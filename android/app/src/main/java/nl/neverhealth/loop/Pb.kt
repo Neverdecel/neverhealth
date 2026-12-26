@@ -54,8 +54,9 @@ class Pb private constructor(private val fields: Map<Int, List<Any>>) {
     companion object {
         private val EMPTY = Pb(emptyMap())
 
-        fun parseBase64(s: String?): Pb =
-            if (s.isNullOrEmpty()) EMPTY else runCatching { parse(Base64.getDecoder().decode(s)) }.getOrDefault(EMPTY)
+        /** Empty for damaged data. Throws [NoMemory]: a message that does not fit in the memory is not empty. */
+        fun parseBase64(s: String?, decode: (String) -> ByteArray = Base64.getDecoder()::decode): Pb =
+            if (s.isNullOrEmpty()) EMPTY else readOrDamaged { parse(decode(s)) }.getOrDefault(EMPTY)
 
         /** Throws when [buf] is cut off. */
         fun parse(buf: ByteArray): Pb {

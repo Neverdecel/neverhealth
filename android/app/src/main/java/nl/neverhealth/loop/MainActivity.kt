@@ -401,10 +401,12 @@ class MainActivity : ComponentActivity() {
         if (current == Step.FTU && ftu != null) LaunchedEffect(ftuRound) {
             ftuBusy = true
             ftuFailure = null
-            runCatching { Loop.firstTimeUse(cfg.deviceId, ftu) }
+            runCatching {
+                Loop.firstTimeUse(cfg.deviceId, ftu)
+                CleanupState.get(this@MainActivity).reset(AutoIndex.get(this@MainActivity, cfg.deviceId)) // a band without setup had a factory reset
+            }
                 .onSuccess {
                     setup.ftuNeeded = false
-                    CleanupState.get(this@MainActivity).reset(AutoIndex.get(this@MainActivity, cfg.deviceId)) // a band without setup had a factory reset
                     status.log("Eerste ingebruikname klaar")
                 }
                 .onFailure {
@@ -622,7 +624,7 @@ class MainActivity : ComponentActivity() {
                                     }.getOrDefault(emptyList<SyncMark>() to 0)
                                 }
                             }
-                            val cleanup = remember(last, tick / 10) { BandCleanup.notice(CleanupState.get(this@MainActivity).data) }
+                            val cleanup = remember(last, tick / 10) { runCatching { BandCleanup.notice(CleanupState.get(this@MainActivity).data) }.getOrNull() }
                             LoopScreen(LoopState(cfg.deviceId, sync, battery, files.first, history?.days, files.second, storage, flow, footer, cleanup, firmware, history,
                                 about = aboutLine(cfg.bodyNow(LocalDate.now()))), onAbout = { about = true }) { fixBluetooth() }
                         }
