@@ -552,7 +552,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                             val cleanup = remember(last, tick / 10) { BandCleanup.notice(CleanupState.get(this@MainActivity).data) }
-                            LoopScreen(LoopState(cfg.deviceId, sync, battery, files.first, history?.days ?: 0, files.second, storage, flow, footer, cleanup, firmware, history)) { fixBluetooth() }
+                            LoopScreen(LoopState(cfg.deviceId, sync, battery, files.first, history?.days, files.second, storage, flow, footer, cleanup, firmware, history)) { fixBluetooth() }
                         }
                     }
                 }

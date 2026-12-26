@@ -270,17 +270,21 @@ class LargeTextTest {
 
     @Test
     fun loopTab() {
-        val state = LoopState("DEMO", sync, 72, listOf(SyncMark(LocalTime.of(17, 41), true)), 30, 0, storage = 11_600_000L to 15_000_000L,
+        val state = LoopState("DEMO", sync, 72, listOf(SyncMark(LocalTime.of(17, 41), true)), 1096, 0, storage = 11_600_000L to 15_000_000L,
             flowInstalled = false, footer = "Loop DEMO.", firmware = BandFirmware("1.2.3", now), history = Stored(1096, 1_240_000_000, low = true))
         for (font in listOf(1.3f, 2f)) {
             show(font) { LoopScreen(state) {} }
             assertWhole("BUCKET")
-            assertWhole("30 days")
+            assertWhole("1,096 days")
             assertWhole("History on this phone")
             assertWhole("1,096 days · 1.2 GB")
             assertWhole("Storage on the Loop")
             assertWhole("3.4 / 15.0 MB")
             assertAllWhole()
+            // Before the count is ready.
+            show(font) { LoopScreen(state.copy(localDays = null, history = null)) {} }
+            assertWhole("…")
+            assertEquals(0, compose.onAllNodes(hasText("0 days", substring = true), useUnmergedTree = true).fetchSemanticsNodes().size)
         }
     }
 

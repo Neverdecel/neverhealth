@@ -16,7 +16,7 @@ import java.util.Locale
 
 private val EN = Locale.UK
 
-private fun days(n: Int) = if (n == 1) "1 day" else String.format(EN, "%,d days", n)
+internal fun dayCount(n: Int) = if (n == 1) "1 day" else String.format(EN, "%,d days", n)
 
 /** As the storage settings of Android: 1 MB is 1,000,000 bytes. */
 internal fun sizeText(bytes: Long): String = when {
@@ -29,11 +29,11 @@ internal fun sizeText(bytes: Long): String = when {
 @Composable
 internal fun HistoryLine(s: Stored) {
     val line = Modifier.fillMaxWidth().padding(top = 8.dp).semantics(mergeDescendants = true) {
-        contentDescription = "History on this phone: ${days(s.days)}, ${sizeText(s.bytes)}"
+        contentDescription = "History on this phone: ${dayCount(s.days)}, ${sizeText(s.bytes)}"
     }
     val name: @Composable (Modifier) -> Unit = { Text("History on this phone", fontSize = 13.sp, color = Dk.ink2, modifier = it) }
     val value: @Composable (Modifier) -> Unit = {
-        Text("${days(s.days)} · ${sizeText(s.bytes)}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Dk.ink, modifier = it)
+        Text("${dayCount(s.days)} · ${sizeText(s.bytes)}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Dk.ink, modifier = it)
     }
     if (grownText()) Column(line) {
         name(Modifier)
