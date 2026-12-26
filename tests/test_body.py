@@ -54,6 +54,14 @@ def test_the_values_of_the_app_without_polar(tmp_path):
     assert after[END]["physical_load"] != first[END]["physical_load"]
 
 
+def test_a_maximum_below_the_resting_heart_rate_does_not_count(tmp_path):
+    """Two sources can give such a pair. The day then has no heart rate part, as on the phone."""
+    store, db = RawStore(tmp_path / "raw"), tmp_path / "db.duckdb"
+    _person(store)
+    _app(store, body.OLDEST, "2026-12-07T08:00:00Z", **{**FIRST, "maxHr": 60})
+    assert all(r["hr_rest"] is None and r["trimp"] is None for r in _rows(store, db).values())
+
+
 def test_a_change_of_the_app_with_polar_changes_no_earlier_score(tmp_path):
     store, db = RawStore(tmp_path / "raw"), tmp_path / "db.duckdb"
     _person(store)
