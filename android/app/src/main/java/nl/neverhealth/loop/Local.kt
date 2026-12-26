@@ -31,7 +31,7 @@ class LocalStore(
     /**
      * Store a record. It is on the disk when this returns; an error is an exception, and the record before it stays.
      * A read of an archived day can hold less than the archive. The caller cannot see the archived version, thus the
-     * merge with it is here. Too little memory is a [NoMemory], and then nothing changes.
+     * merge with it is here. Too little memory or a disk error is a [NotRead], and then nothing changes.
      */
     @Synchronized
     fun put(kind: String, key: String, source: String, data: Any): Unit = orNoMemory {
@@ -43,9 +43,9 @@ class LocalStore(
         val all = when {
             old == null -> fresh
             kind == "ble_nightly_recharge" -> BandMerge.recharge(data("ble_sleep", key) ?: archive.data("ble_sleep", safe), old, fresh)
-            else -> BandMerge.combine(kind, old, fresh)
+            else -> MergeCheck.combine(kind, old, fresh)
         }
-        if (target.exists() && !readable(target)) {
+        if (archive.disk.exists(target) && !readable(target)) {
             // The caller could not merge with it. Perhaps a part of it is still of use.
             archive.take(target, kind, safe)
             log("$kind $safe: het bestand op de telefoon was onleesbaar. Het staat nu in het archief")
@@ -71,15 +71,15 @@ class LocalStore(
         }
     }.getOrDefault(false)
 
-    /** The `data` part of a record; null when it is absent or damaged. Throws [NoMemory]: that is not "no record". */
+    /** The `data` part of a record; null when it is absent or damaged. Throws [NotRead]: that is not "no record". */
     fun data(kind: String, key: String): JsonElement? {
         val f = file(kind, key)
-        if (!f.exists()) return null
+        if (!archive.disk.exists(f)) return null
         return readOrDamaged { archive.disk.read(f).bufferedReader().use { JsonParser.parseReader(it).asJsonObject.get("data") } }.getOrNull()
     }
 
     /** A reader of the whole record, for a record that is too large to parse at one time (ble_ppi247). */
-    fun reader(kind: String, key: String): java.io.Reader? = file(kind, key).takeIf { it.exists() }?.let(archive.disk::read)?.bufferedReader()
+    fun reader(kind: String, key: String): java.io.Reader? = file(kind, key).takeIf(archive.disk::exists)?.let(archive.disk::read)?.bufferedReader()
 
     fun keys(kind: String): List<String> =
         File(dir, kind).list()?.filter { it.endsWith(".json") }?.map { it.removeSuffix(".json") }?.sorted().orEmpty()

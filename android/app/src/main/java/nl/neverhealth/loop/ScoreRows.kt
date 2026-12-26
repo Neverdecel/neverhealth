@@ -84,7 +84,7 @@ data class ScoreRow(
 class ScoreStore(private val dir: File, private val disk: Disk = Disk()) {
     private val gson: Gson = GsonBuilder().setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES).create()
 
-    /** All rows, without a damaged one. Throws [NoMemory]: a row that is there never looks absent. */
+    /** All rows, without a damaged one. Throws [NotRead]: a row that is there never looks absent. */
     fun all(): Map<LocalDate, ScoreRow> =
         dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty().mapNotNull { f ->
             readOrDamaged { disk.read(f).bufferedReader().use { gson.fromJson(it, ScoreRow::class.java) } }.getOrNull()
@@ -288,7 +288,7 @@ object ScoreRows {
      * get TRIMP, Load and Energy again, also before [from]. Without this, the days between the command on the laptop
      * and the install of the new app keep the old values. Only dates with their full history in the local copy: 22 days back.
      *
-     * A day with too little memory, or with a row that the disk refuses, keeps its row, and the other days go on. At the
+     * A day with too little memory or a disk error, or with a row that the disk refuses, keeps its row, and the other days go on. At the
      * end this gives a [ScoresOpen], and the body key and the method version do not change.
      *
      * One update at a time: it reads all rows and writes them later, and the screen and the sync worker can call it
@@ -314,8 +314,8 @@ object ScoreRows {
         }
         fun save(d: LocalDate, make: () -> ScoreRow?) {
             val row = try {
-                orNoMemory(make)
-            } catch (e: NoMemory) {
+                readOrDamaged(make).getOrThrow()
+            } catch (e: NotRead) {
                 return failed(d, e)
             }
             if (row == null || row == rows[d]) return

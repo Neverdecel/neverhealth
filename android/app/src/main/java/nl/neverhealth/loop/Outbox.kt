@@ -254,7 +254,7 @@ private fun restored(outbox: Outbox, name: String, file: File, phone: PhoneCopy?
     // A part is an older version: its key has a hash at the end, thus the phone has no copy of it.
     val queued = try {
         orNoMemory { outbox.again(file, if (kind.startsWith("ble_")) Loop.SDK else PhoneTraining.SOURCE, phone?.data?.invoke(kind, key)) }
-    } catch (e: NoMemory) {
+    } catch (e: NotRead) {
         log("$name was beschadigd op de telefoon en is niet geüpload: ${e.message} voor de kopie op de telefoon, de volgende upload probeert het opnieuw")
         return null
     }

@@ -713,7 +713,7 @@ data class SyncSummary(
 
     /** The scores of this read failed with [error]. When a later try can correct it, the days stay open. */
     fun scores(error: Throwable?) {
-        if (error is ScoresOpen || error is NoMemory) open++
+        if (error is ScoresOpen || error is NotRead) open++
     }
 
     override fun toString() = "$queued nieuw/gewijzigd, $unchanged ongewijzigd, $errors fouten"

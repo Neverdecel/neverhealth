@@ -14,12 +14,12 @@ import java.time.temporal.ChronoUnit
 class BodyStore(private val dir: File, private val disk: Disk = Disk(), private val log: (String) -> Unit = {}) {
     private fun files() = dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty().sortedBy { it.name }
 
-    /** Null: the file is damaged. Too little memory is a [NoMemory]: that says nothing about the file. */
+    /** Null: the file is damaged. Too little memory or a disk error is a [NotRead]: that says nothing about the file. */
     private fun read(f: File): BodySetting? = readOrDamaged {
         Records.gson.fromJson(disk.read(f).use { String(it.readBytes()) }, BodySetting::class.java)!!
     }.onFailure { log("Lichaamsgegevens: een bestand is onleesbaar en telt niet mee. Het blijft staan") }.getOrNull()
 
-    /** Throws [NoMemory], as all functions that read the files: without one change, the scores would be wrong. */
+    /** Throws [NotRead], as all functions that read the files: without one change, the scores would be wrong. */
     fun all(): List<BodySetting> = files().mapNotNull(::read)
 
     /** An unreadable file that the user did not see on the screen yet. */

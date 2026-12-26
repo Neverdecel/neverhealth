@@ -91,7 +91,7 @@ data class Config(
         private const val ASSET = "neverhealth-config.json"
 
         /**
-         * The configuration with the changes of the app; null: this build has no settings. Throws [NoMemory]: that is
+         * The configuration with the changes of the app; null: this build has no settings. Throws [NotRead]: that is
          * not "no settings", and the scores must not run without a change of the user.
          */
         fun load(ctx: Context, disk: Disk = Disk()): Config? = stored(ctx)?.let {
@@ -99,11 +99,11 @@ data class Config(
             it.copy(app = own.all(), damaged = own.damaged(), unseen = own.unseen())
         }
 
-        /** For a training: with too little memory for the changes of the app, the configuration without them. */
+        /** For a training: when the app cannot read its changes, the configuration without them. */
         fun loadForTraining(ctx: Context, disk: Disk = Disk()): Config? = try {
             load(ctx, disk)
-        } catch (e: NoMemory) {
-            Status(ctx).log("Training: te weinig geheugen voor de lichaamsgegevens uit de app")
+        } catch (e: NotRead) {
+            Status(ctx).log("Training zonder de lichaamsgegevens uit de app: ${e.message}")
             stored(ctx)
         }
 

@@ -28,7 +28,7 @@ object LiveBand {
         val status = Status(ctx)
         val cfg = try {
             Config.load(ctx) ?: return
-        } catch (e: NoMemory) { // the next return to the app tries again
+        } catch (e: NotRead) { // the next return to the app tries again
             status.log("Live hartslag niet gestart: ${e.message}")
             return
         }

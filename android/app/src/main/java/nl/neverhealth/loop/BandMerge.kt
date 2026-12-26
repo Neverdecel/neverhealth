@@ -22,14 +22,12 @@ import java.time.ZoneOffset
  * - recharge: the version of the night that wins ([recharge]);
  * - other kinds: the newer read, unless it is empty.
  * [combine] gets the local copy and the read of now, so the order is known. The laptop compares the times of the reads.
- *
- * Too little memory is a [NoMemory], never a choice for one of the two: the other one would be lost.
  */
 object BandMerge {
     fun combine(kind: String, old: JsonElement?, new: JsonElement): JsonElement {
         if (empty(new)) return old ?: new
         if (old == null || empty(old)) return new
-        return readOrDamaged { if (kind in SERIES && addsNothing(kind, old, new)) new else known(kind, old, new) }.getOrElse { bigger(old, new) }
+        return runCatching { if (kind in SERIES && addsNothing(kind, old, new)) new else known(kind, old, new) }.getOrElse { bigger(old, new) }
     }
 
     /**
@@ -45,9 +43,9 @@ object BandMerge {
     /** The times in a field of each item. A time without a zone is UTC, as the SDK gives it. */
     private fun moments(items: JsonElement?, field: (JsonObject) -> JsonElement?): Set<Instant> =
         (items as? JsonArray)?.mapNotNull { item ->
-            readOrDamaged {
+            runCatching {
                 val text = field(item.asJsonObject)!!.asString
-                readOrDamaged { OffsetDateTime.parse(text).toInstant() }.getOrElse { LocalDateTime.parse(text).toInstant(ZoneOffset.UTC) }
+                runCatching { OffsetDateTime.parse(text).toInstant() }.getOrElse { LocalDateTime.parse(text).toInstant(ZoneOffset.UTC) }
             }.getOrNull()
         }?.toSet().orEmpty()
 
@@ -135,7 +133,7 @@ object BandMerge {
 
     /** The length of the sleep period in a sleep record; 0 when it is not known. */
     private fun sleepS(record: JsonElement): Long = record.asJsonArray.sumOf { e ->
-        readOrDamaged {
+        runCatching {
             val (start, end) = period(e).drop(1).map { OffsetDateTime.parse(it!!.asString) }
             Duration.between(start, end).seconds.coerceAtLeast(0)
         }.getOrDefault(0L)

@@ -95,7 +95,7 @@ class App : Application() {
         try {
             if (Config.load(this) != null && Setup(this).finished) SyncWorker.schedule(this)
             else WorkManager.getInstance(this).cancelUniqueWork("periodic")
-        } catch (e: NoMemory) { // not "no settings": the planned sync stays as it is
+        } catch (e: NotRead) { // not "no settings": the planned sync stays as it is
             Logs.app("Start: ${e.message}, de geplande sync blijft staan")
         }
     }
@@ -311,16 +311,16 @@ class MainActivity : ComponentActivity() {
     private fun Root() {
         var tries by remember { mutableIntStateOf(0) }
         val held = remember { arrayOfNulls<Config>(1) }
-        // Too little memory is not "no settings": the last configuration stays, and the app tries again.
-        val noMemory = remember(bodyChanges, tries) {
-            try { held[0] = Config.load(this); false } catch (e: NoMemory) { true }
+        // Too little memory or a disk error is not "no settings": the last configuration stays, and the app tries again.
+        val notRead = remember(bodyChanges, tries) {
+            try { held[0] = Config.load(this); false } catch (e: NotRead) { true }
         }
-        if (noMemory) LaunchedEffect(bodyChanges, tries) { delay(5_000); tries++ }
+        if (notRead) LaunchedEffect(bodyChanges, tries) { delay(5_000); tries++ }
         val cfg = held[0]
         if (cfg == null) {
             Column(Modifier.padding(24.dp)) {
                 Text("neverhealth", style = MaterialTheme.typography.headlineMedium, color = Dk.ink)
-                if (noMemory) Text("Your phone has too little free memory at this moment. The app tries again by itself.", color = Dk.label)
+                if (notRead) Text("The app cannot read its settings at this moment. It tries again by itself.", color = Dk.label)
                 else Text("This build has no settings. Build the app on the laptop with: uv run neverhealth phone-setup", color = Dk.label)
             }
             return

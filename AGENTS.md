@@ -163,6 +163,8 @@ Open work:
   band. `records.py` (laptop) and `BandMerge.kt` (phone) combine the two versions of a `ble_*`
   record. No read replaces a record. Keep the two copies the same. Both run the test cases in
   `tests/fixtures/merge/`. The order in which the versions come must not change the result.
+  On the phone, always merge through `MergeCheck.combine`: `BandMerge` hides a lack of memory. After a change to a merge
+  rule, change `MergeCheck.kt` too.
 - The phone never deletes a band record. After 30 days, `LocalStore.prune` moves it to the archive (`Archive.kt`).
   An unpacked file goes away only after the app read the packed file back and compared all bytes. The screens, the
   scores and the band cleanup do not see the archive. `LocalStore.put` merges a later read with it. Each step has a

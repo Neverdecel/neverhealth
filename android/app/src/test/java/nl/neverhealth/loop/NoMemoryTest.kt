@@ -157,36 +157,153 @@ class NoMemoryTest {
         assertEquals(before, files())
     }
 
-    /** Without its rule, [BandMerge] takes the larger version, and the other one is lost. */
+    /** [BandMerge] hides each error and then takes the larger version. Then the other one would be lost. */
     @Test
-    fun aMergeWithTooLittleMemoryDoesNotDropOneVersion() {
-        /** [data], but the memory runs out the first [left] times that the merge looks into it. */
+    fun aMergeWithTooLittleMemoryIsCorrectOrAnError() {
+        /** [data], but the memory runs out at the [from]th look into it, and at [times] looks. */
         @Suppress("DEPRECATION")
-        class Poor(val data: JsonElement, var left: Int) : JsonElement() {
+        class Poor(val data: JsonElement, val from: Int, val times: Int) : JsonElement() {
+            var looks = 0
             override fun deepCopy(): JsonElement = data.deepCopy()
-            override fun getAsJsonArray(): JsonArray { if (left-- > 0) throw OutOfMemoryError("test"); return data.asJsonArray }
+            override fun getAsJsonArray(): JsonArray { if (looks++ in from until from + times) throw OutOfMemoryError("test"); return data.asJsonArray }
             override fun toString() = data.toString()
         }
-        val night = json("""[{"date":"$day","result":{"sleepStartTime":"${day.minusDays(1)}T23:00+01:00","sleepEndTime":"${day}T07:00+01:00"}}]""")
-        val nap = json("""[{"date":"$day","result":{"sleepStartTime":"${day}T05:00+01:00","sleepEndTime":"${day}T07:00+01:00"}}]""")
-        // One failure, and a failure at each try.
-        for (times in listOf(1, Int.MAX_VALUE)) {
-            for ((kind, a, b) in listOf(
-                Triple("ble_hr247", hr(day, 1, 2, 3), hr(day, 9)), Triple("ble_hr247", hr(day, 9), hr(day, 1, 2, 3)), Triple("ble_sleep", night, nap),
-            )) {
-                assertThrows(NoMemory::class.java) { BandMerge.combine(kind, Poor(a, times), b) }
-                assertThrows(NoMemory::class.java) { BandMerge.combine(kind, a, Poor(b, times)) }
+        fun night(from: String, to: String, more: String = "") = json("""[{"date":"$day","result":{"sleepStartTime":"$from+01:00","sleepEndTime":"$to+01:00"$more}}]""")
+        val before = day.minusDays(1)
+        val long = "x".repeat(400)
+        // In each pair, the larger text is not the correct result.
+        val pairs = listOf(
+            Triple("ble_hr247", hr(day, 1, 2, 3), hr(day, 9)),
+            Triple("ble_ppi247", json("""[{"date":"$day","samples":{"startTime":"01:00","ppiValueList":[800,810]}}]"""), json("""[{"date":"$day","samples":{"startTime":"02:00","ppiValueList":[900]}}]""")),
+            Triple("ble_activity_samples", json("""[{"polarActivitySamplesDataList":[{"startTime":"${day}T00:00","metSamples":[1.0,1.0]}]}]"""), json("""[{"polarActivitySamplesDataList":[{"startTime":"${day}T08:00","metSamples":[2.0]}]}]""")),
+            Triple("ble_sleep", night("${before}T23:00", "${day}T07:00"), night("${day}T05:00", "${day}T07:00", ""","note":"$long"""")),
+            Triple("ble_daily_summary", json("""[{"steps":9000}]"""), json("""[{"steps":5,"note":"$long"}]""")),
+            Triple("ble_skin_temp", json("""[{"result":{"skinTemperatureList":[1,2,3]}}]"""), json("""[{"result":{"skinTemperatureList":[1],"note":"$long"}}]""")),
+            Triple("ble_training", json("""[{"exercises":["$long"]}]"""), json("""[{"exercises":[]}]""")),
+        )
+        var errors = 0
+        var hidden = 0
+        for ((kind, x, y) in pairs) for ((a, b) in listOf(x to y, y to x)) {
+            val good = MergeCheck.combine(kind, a, b)
+            assertEquals(kind, "${BandMerge.combine(kind, a, b)}", "$good")
+            for (from in 0..7) for (times in listOf(1, 2, 3, 100)) for (left in listOf(true, false)) {
+                fun poor(e: JsonElement, here: Boolean) = if (here) Poor(e, from, times) else e
+                if (runCatching { "${BandMerge.combine(kind, poor(a, left), poor(b, !left))}" }.getOrNull() != "$good") hidden++
+                try {
+                    assertEquals("$kind $from $times", "$good", "${MergeCheck.combine(kind, poor(a, left), poor(b, !left))}")
+                } catch (e: NoMemory) {
+                    errors++
+                }
             }
         }
-        assertEquals(listOf(1, 2, 3, 9), hours(BandMerge.combine("ble_hr247", hr(day, 1, 2, 3), hr(day, 9))))
-        // A correct result is not an error: a read that holds all, an empty read, and an unknown form (the longer text).
+        assertTrue("$hidden $errors", hidden > 50 && errors >= hidden)
+    }
+
+    /** Each correct merge passes the check, also an unknown form, and the cases of the laptop. */
+    @Test
+    fun theCheckAcceptsEachCorrectMerge() {
         val full = hr(day, 1, 2)
-        assertSame(full, BandMerge.combine("ble_hr247", hr(day, 1), full))
-        assertSame(full, BandMerge.combine("ble_hr247", full, JsonArray()))
+        assertSame(full, MergeCheck.combine("ble_hr247", hr(day, 1), full))
+        assertSame(full, MergeCheck.combine("ble_hr247", full, JsonArray()))
+        assertSame(full, MergeCheck.combine("ble_hr247", null, full))
+        assertEquals(listOf(1, 2, 3, 9), hours(MergeCheck.combine("ble_hr247", hr(day, 1, 2, 3), hr(day, 9))))
         val odd = json("""[{"date":"$day","other":"a long text without samples"}]""")
         val short = json("""[{"x":1}]""")
-        assertSame(odd, BandMerge.combine("ble_hr247", odd, short))
-        assertSame(odd, BandMerge.combine("ble_hr247", short, odd))
+        for (kind in listOf("ble_hr247", "ble_ppi247", "ble_activity_samples", "ble_skin_temp")) {
+            assertSame(kind, odd, MergeCheck.combine(kind, odd, short))
+            assertSame(kind, odd, MergeCheck.combine(kind, short, odd))
+        }
+        val file = File(System.getProperty("nh.scoreCases")!!).resolveSibling("merge/cases.json")
+        val byKind = JsonParser.parseString(file.readText()).asJsonArray.map { it.asJsonObject }
+            .groupBy({ it["kind"].asString }, { c -> c.getAsJsonArray("reads").map { it.asJsonObject["data"] } })
+        assertTrue(byKind.size >= 5)
+        for ((kind, cases) in byKind) {
+            // Also the reads of different cases with each other: more forms than the cases themselves.
+            val reads = cases.flatten()
+            for (a in reads) for (b in reads) assertEquals(kind, "${BandMerge.combine(kind, a, b)}", "${MergeCheck.combine(kind, a, b)}")
+        }
+    }
+
+    // ── An error of the disk ────────────────────────────────────────────────
+
+    /** The disk gives an error for each file that [bad] names: at the open, or in the middle. */
+    private class Broken(private val open: Boolean, var bad: (File) -> Boolean = { false }) : Disk() {
+        override fun read(file: File): InputStream {
+            if (!bad(file)) return super.read(file)
+            if (open) throw IOException("open failed: EIO")
+            var left = file.length() / 2
+            return object : FilterInputStream(super.read(file)) {
+                override fun read(): Int = if (left-- > 0) super.read() else throw IOException("read failed: EIO")
+                override fun read(b: ByteArray, off: Int, len: Int): Int {
+                    if (left <= 0) throw IOException("read failed: EIO")
+                    return super.read(b, off, minOf(len.toLong(), left).toInt()).also { left -= it }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aDiskErrorIsNotAnAbsentOrDamagedRecord() {
+        for (open in listOf(true, false)) {
+            val disk = Broken(open)
+            val name = "disk-$open"
+            val s = store(disk, name)
+            s.put("ble_hr247", "$day", "test", hr(day, 1, 2, 3))
+            for (h in 1..2) { // two versions in the archive
+                s.put("ble_hr247", "$old", "test", hr(old, *IntArray(h) { it }))
+                s.prune()
+            }
+            val before = files(name)
+            disk.bad = { it.name == "$day.json" || "~2" in it.name }
+            assertThrows(DiskError::class.java) { s.data("ble_hr247", "$day") }
+            assertThrows(DiskError::class.java) { s.archive.data("ble_hr247", "$old", log::add) }
+            assertThrows(DiskError::class.java) { s.put("ble_hr247", "$old", "test", hr(old, 9)) }
+            assertThrows(DiskError::class.java) { s.put("ble_hr247", "$day", "test", hr(day, 1)) }
+            // A shorter read does not replace the good file.
+            val summary = read(s) { take("ble_hr247", "$day") { hr(day, 1) } }
+            assertEquals(1, summary.errors)
+            assertEquals(before, files(name))
+            assertTrue("$log", log.single().startsWith("ble_hr247 $day: DiskError "))
+            log.clear()
+            disk.bad = { false }
+            assertTrue(read(s) { take("ble_hr247", "$day") { hr(day, 9) } }.complete)
+            assertEquals(listOf(1, 2, 3, 9), hours(s.data("ble_hr247", "$day")))
+        }
+    }
+
+    /** [File.exists] gives "no" for each error. */
+    @Test
+    fun aDiskErrorAtTheNameIsNotAnAbsentRecord() {
+        var bad = false
+        val disk = object : Disk() {
+            override fun exists(file: File) = if (bad) throw DiskError(IOException("stat failed: EIO")) else super.exists(file)
+        }
+        val s = store(disk)
+        s.put("ble_hr247", "$day", "test", hr(day, 1, 2))
+        val before = files()
+        bad = true
+        assertThrows(DiskError::class.java) { s.data("ble_hr247", "$day") }
+        assertThrows(DiskError::class.java) { s.put("ble_hr247", "$day", "test", hr(day, 1)) }
+        assertEquals(before, files())
+        // The real disk: absent is "no", and a name that the disk cannot examine is an error.
+        assertFalse(Disk().exists(File(tmp.root, "absent/x.json")))
+        assertThrows(DiskError::class.java) { Disk().exists(File(tmp.root, "x".repeat(5_000))) }
+    }
+
+    /** A damaged packed file is still damaged: the version before it counts. */
+    @Test
+    fun aDamagedArchiveFileIsNotADiskError() {
+        val s = store(Disk())
+        for (h in 1..2) {
+            s.put("ble_hr247", "$old", "test", hr(old, *IntArray(h) { it }))
+            s.prune()
+        }
+        val newest = File(tmp.root, "a").walkTopDown().single { it.name == "$old~2.json.gz" }
+        val bytes = newest.readBytes()
+        for (bad in listOf(bytes.copyOf(bytes.size / 2), ByteArray(40) { 7 }, ByteArray(0))) {
+            newest.writeBytes(bad)
+            assertEquals(listOf(0), hours(s.archive.data("ble_hr247", "$old")))
+        }
     }
 
     /** A damaged file that waits for the upload stays until the copy of the phone is readable. The other files go up. */
@@ -355,6 +472,7 @@ class NoMemoryTest {
     fun otherScoreErrorsDoNotHoldTheDaysOpen() {
         assertTrue(SyncSummary().apply { scores(null); scores(IllegalStateException("x")); scores(IOException("x")) }.complete)
         assertFalse(SyncSummary().apply { scores(NoMemory()) }.complete)
+        assertFalse(SyncSummary().apply { scores(DiskError(IOException("x"))) }.complete)
         // The worker needs a band, thus only its text shows that it uses the rule before [Status.readDone].
         fun source(name: String) = File("src/main/java/nl/neverhealth/loop/$name").readText()
         assertTrue("onFailure { scoreError = it;" in source("SyncWorker.kt"))
