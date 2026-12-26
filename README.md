@@ -33,6 +33,7 @@ limits"](#status-and-limits) first.
 | **Energy** | How full is my battery now, and what used it? |
 | **Stress while still** | When was my heart rate high and my HRV low while I sat still? |
 | **Trends** | What changes over a week, a month or 6 months? |
+| **Unusual periods** | Which nights were not normal for me, and what happened then? |
 | **Training** | What are my heart rate, zone and speed during a ride or a workout? |
 | **Loop** | Did the app read the band, and where does my data go? |
 

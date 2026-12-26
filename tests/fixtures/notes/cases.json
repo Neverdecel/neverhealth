@@ -1,0 +1,26 @@
+{
+ "records": [
+  {"id": "a", "from": "2026-10-03", "to": "2026-10-05", "text": "A cold", "tags": ["ziek"], "written": "2026-10-05T08:00:00Z"},
+  {"id": "a", "from": "2026-10-03", "to": "2026-10-06", "text": "A cold  and\na fever", "tags": ["ziek", "laat"], "written": "2026-10-06T08:00:00.250Z"},
+  {"id": "b", "from": "2026-10-20", "to": "2026-10-20", "text": "Concert", "tags": [], "written": "2026-10-21T08:00:00Z"},
+  {"id": "b", "from": "2026-10-20", "to": "2026-10-20", "written": "2026-10-22T08:00:00Z"},
+  {"id": "c", "from": "2026-10-28", "to": "2026-10-28", "tags": ["reizen"], "written": "2026-10-29T08:00:00.100Z"},
+  {"id": "c", "from": "2026-10-28", "to": "2026-10-28", "text": "Old text", "written": "2026-10-29T08:00:00Z"}
+ ],
+ "hostile": [
+  null,
+  "text",
+  {"id": "h1", "from": "0001-01-01", "to": "9999-12-31", "text": "x", "written": "2026-10-05T08:00:00Z"},
+  {"id": "h2", "from": "2020-01-01", "to": "2026-01-01", "text": "x", "written": "2026-10-05T08:00:00Z"},
+  {"id": "h3", "from": "2026-10-05", "to": "2026-10-04", "text": "x", "written": "2026-10-05T08:00:00Z"},
+  {"id": "h4", "from": "2026-02-30", "to": "2026-03-01", "text": "x", "written": "2026-10-05T08:00:00Z"},
+  {"id": "h5", "from": "2026-10-05", "to": "2026-10-05", "text": "x", "written": "yesterday"},
+  {"id": "h6", "from": "2026-10-05", "to": "2026-10-05", "text": "x"},
+  {"from": "2026-10-05", "to": "2026-10-05", "text": "x", "written": "2026-10-05T08:00:00Z"},
+  {"id": "h7", "from": "2026-10-05", "to": "2026-10-05", "text": "x", "tags": ["not a tag"], "written": "2026-10-05T08:00:00Z"}
+ ],
+ "notes": [
+  {"id": "a", "from": "2026-10-03", "to": "2026-10-06", "text": "A cold and a fever", "tags": ["ziek", "laat"], "line": "A cold and a fever #ziek #laat"},
+  {"id": "c", "from": "2026-10-28", "to": "2026-10-28", "text": "", "tags": ["reizen"], "line": "#reizen"}
+ ]
+}

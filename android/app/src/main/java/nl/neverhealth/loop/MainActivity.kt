@@ -86,8 +86,11 @@ class App : Application() {
         // A crash ends up in the app log, which goes to the bucket with the next run.
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler(SdkCrash.handler(previous, Logs::app))
-        // The changes of "About you" that did not get to the outbox.
-        Thread { runCatching { BodyStore.queueAtStart(this) } }.start()
+        // The changes of "About you" and the notes that did not get to the outbox.
+        Thread {
+            runCatching { BodyStore.queueAtStart(this) }
+            runCatching { NoteStore.queueAtStart(this) }
+        }.start()
         Loop.init(this)
         // A training that Android stopped: save what its journal holds.
         Thread { TrainingState.recover(this) }.start()
@@ -253,6 +256,33 @@ class MainActivity : ComponentActivity() {
                 saveBody(cfg, c.change) -> close()
                 else -> failed = true
             }
+        })
+    }
+
+    /** Store the note of a period and send it to the bucket. */
+    private fun saveNote(cfg: Config, d: NoteDraft): Boolean {
+        val status = Status(this)
+        val store = NoteStore.of(this)
+        return runCatching { store.save(d.from, d.to, d.text, d.tags.toList()) }
+            .onSuccess {
+                // The note is safe now. When only this fails, the next start of the app queues it.
+                runCatching {
+                    store.queue(SharedOutbox.get(this, cfg))
+                    SyncWorker.sendLogs(this)
+                }.onFailure { status.log("Notitie nog niet klaar voor de upload: ${it.javaClass.simpleName}") }
+            }
+            .onFailure { status.log("Notitie opslaan mislukt: ${it.javaClass.simpleName}") }.isSuccess
+    }
+
+    /** The screen "Unusual periods" with its state: the typed note stays when Android recreates the activity. */
+    @Composable
+    private fun UnusualPeriods(cfg: Config, state: PeriodsState?, onSaved: () -> Unit, close: () -> Unit) {
+        var draft by rememberSaveable(stateSaver = listSaver<NoteDraft?, String>({ it?.toList().orEmpty() }, { NoteDraft.of(it) })) { mutableStateOf(null) }
+        var failed by remember { mutableStateOf(false) }
+        BackHandler { if (draft != null) draft = null else close() }
+        PeriodsScreen(state, draft, failed, onDraft = { draft = it; failed = false }, onBack = close, onSave = {
+            failed = !saveNote(cfg, it)
+            if (!failed) { draft = null; onSaved() }
         })
     }
 
@@ -546,6 +576,17 @@ class MainActivity : ComponentActivity() {
         var day by rememberSaveable { mutableStateOf<String?>(null) }
         var open by rememberSaveable { mutableStateOf<String?>(null) }
         var about by rememberSaveable { mutableStateOf(false) }
+        var unusual by rememberSaveable { mutableStateOf(false) }
+        // Here and not with the tabs: after a detail screen, the same tab comes back.
+        var tab by rememberSaveable { mutableStateOf(Tab.TODAY.name) }
+        val current = runCatching { Tab.valueOf(tab) }.getOrDefault(Tab.TODAY)
+        var noteChanges by remember { mutableIntStateOf(0) }
+        val periods by produceState<PeriodsState?>(null, last, running, noteChanges, current, now.toLocalDate()) {
+            if (current == Tab.TRENDS) withContext(Dispatchers.IO) {
+                runCatching { PeriodsState.of(now.toLocalDate(), SharedScores.get(this@MainActivity).all(), NoteStore.of(this@MainActivity).all()) }
+                    .onFailure { status.log("Opvallende periodes laden mislukt: ${it.javaClass.simpleName} ${it.message}") }.getOrNull()
+            }?.let { value = it } // after an error, the periods of before stay
+        }
         val score = open?.let { runCatching { Score.valueOf(it) }.getOrNull() }
         if (score != null) {
             val date = day?.let(LocalDate::parse) ?: now.toLocalDate()
@@ -569,9 +610,9 @@ class MainActivity : ComponentActivity() {
             DetailScreen(score, detail, now, usual = usual) { open = null }
         } else if (about) {
             AboutYou(cfg) { about = false }
+        } else if (unusual) {
+            UnusualPeriods(cfg, periods, onSaved = { noteChanges++ }) { unusual = false }
         } else {
-            var tab by rememberSaveable { mutableStateOf(Tab.TODAY.name) }
-            val current = runCatching { Tab.valueOf(tab) }.getOrDefault(Tab.TODAY)
             BackHandler(enabled = current != Tab.TODAY) { tab = Tab.TODAY.name }
             Column(Modifier.fillMaxSize().background(Dk.bg)) {
                 Box(Modifier.weight(1f)) {
@@ -585,7 +626,7 @@ class MainActivity : ComponentActivity() {
                             val rows by produceState<Map<LocalDate, ScoreRow>?>(null, last, running) {
                                 value = withContext(Dispatchers.IO) { runCatching { SharedScores.get(this@MainActivity).all() }.getOrDefault(emptyMap()) }
                             }
-                            TrendsScreen(TrendsState(now.toLocalDate(), rows))
+                            TrendsScreen(TrendsState(now.toLocalDate(), rows), unusual = periods?.let(::periodsLine), onUnusual = { unusual = true })
                         }
                         Tab.TRAINING -> {
                             val start by produceState<Pair<Zones, PhoneTraining?>?>(null, last, training, body) {

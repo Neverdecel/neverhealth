@@ -10,7 +10,7 @@ images from synthetic data (see [android/README.md](../android/README.md), "Imag
 > them for a medical decision.
 
 Contents: [Today](#today) · [The day](#the-day) · [Sleep](#sleep) · [Readiness](#readiness) · [Load](#load) ·
-[Energy](#energy) · [Stress while still](#stress-while-still) · [Trends](#trends) · [Training](#training) ·
+[Energy](#energy) · [Stress while still](#stress-while-still) · [Trends](#trends) · [Unusual periods](#unusual-periods) · [Training](#training) ·
 [Live ride](#live-ride) · [Loop](#loop) · [About you](#about-you) · [On the laptop](#on-the-laptop)
 
 ## Today
@@ -193,6 +193,33 @@ range. For 6 months, each bar is one week.
 
 <br clear="all">
 
+## Unusual periods
+
+<img src="images/unusual.png" width="300" align="right" alt="The screen Unusual periods: the dates, the values that differed, and a note about a cold">
+
+**The question:** Which nights were not normal for me, and what happened then?
+
+This screen is new after version 0.19.0. Open it with the card *Unusual periods* at the end of the Trends tab.
+
+**What you see:**
+
+- The periods in which your nights were less good than your own normal range, the newest first.
+- For each period, the values that differed, with the largest difference and your normal value of that night.
+- Your note. Tap a cause, write a text, or do nothing. The app never asks for a note, and it sends no reminder.
+
+You can change or remove a note at all times. The notes go encrypted to your bucket, and the laptop uses them.
+
+**Limits:**
+
+- Your normal range needs 14 nights.
+- The app does not know the cause. Illness, alcohol, stress, heat and hard training can give the same signals.
+- Approximately six days in a year deviate by chance.
+- Notes that you make on the laptop do not show on the phone. A new phone starts without notes.
+
+Method: [scores.md](scores.md#unusual-periods).
+
+<br clear="all">
+
 ## Training
 
 <img src="images/training.png" width="300" align="right" alt="The Training screen: the heart rate zones, the buttons Ride and Workout, and the last training">
@@ -296,7 +323,7 @@ The laptop part has no app screens, thus this section has no images. Its message
 | Feature | The question that it answers |
 |---|---|
 | Database | What does my full history hold? All data is in one DuckDB file for SQL and Python. |
-| Deviations and notes | Which periods were not normal for me, and what happened then? You explain them afterwards, or not at all. |
+| Deviations and notes | Which periods were not normal for me, and what happened then? You explain them afterwards, or not at all. The notes of the phone are here too. |
 | Scores | Do the phone and the laptop calculate the same? The laptop calculates each score again from the raw data. |
 | Notebooks and local pages | What relations are in my data? You can explore them in your browser, without a server of another party. |
 

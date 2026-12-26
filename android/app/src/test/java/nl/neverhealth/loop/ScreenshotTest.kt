@@ -206,6 +206,8 @@ class ScreenshotTest {
                 BottomBar(Tab.TRENDS) {}
             }
         }
+        val periods = DemoPeriods.state(scores.all(), now.toLocalDate())
+        shot("unusual") { PeriodsScreen(periods, null, onDraft = {}, onSave = {}) {} }
         val marks = LoopState.syncs(listOf(
             "07:58:10 Sync vanaf 2026-11-09: 12 nieuw/gewijzigd, 3 ongewijzigd, 0 fouten",
             "10:02:44 Sync vanaf 2026-11-09: 0 nieuw/gewijzigd, 0 ongewijzigd, 15 fouten",

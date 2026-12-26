@@ -35,6 +35,8 @@ uv run neverhealth note 2026-10-10 "?"          # looked at it, cause unknown
 - Tag vocabulary: `#ziek #alcohol #laat #stress #training #reizen #eten`. A new lowercase tag is fine
   when none fits; reuse existing tags (`uv run neverhealth note` lists recent notes).
 - `data/notes.txt` is plain text the user may also edit by hand.
+- The user can also explain a period in the phone app. Those notes come with `neverhealth sync` and are in `daily.note` too.
+  Do not ask about a period that has one.
 
 ## 3. Data access
 
