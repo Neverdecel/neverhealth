@@ -15,6 +15,86 @@ CASES = json.loads((Path(__file__).parent / "fixtures" / "body" / "cases.json").
 END = date(2026, 12, 7)
 
 
+@pytest.mark.parametrize("case", CASES["changes"], ids=lambda c: c["name"])
+def test_shared_changes(case):
+    """BodyDataTest.sharedChanges on the phone runs the same cases."""
+    for settings in (case["settings"], case["settings"][::-1]):
+        for day, want in case["expect"].items():
+            d = date.fromisoformat(day)
+            now = body.on(body.base_on(case["snapshots"], d), settings, d)
+            assert {k: now[k] for k in want} == want, day
+        for day, names in case["estimated"].items():
+            assert body.estimated_on(settings, date.fromisoformat(day)) == set(names), day
+
+
+def _app(store: RawStore, start: str, written: str, **values) -> None:
+    """A change that the phone app sent (BodyStore.kt)."""
+    store.put(body.PHONE_KIND, written.replace(":", "-"), {"from": start, "written": written, **values}, source="neverhealth-app")
+
+
+FIRST = {"sex": "FEMALE", "birthDate": "1990-01-01", "heightCm": 172.0, "weightKg": 66.0, "maxHr": 183, "restingHr": 60,
+         "vo2Max": 34, "estimated": ["maxHr", "restingHr", "vo2Max"]}
+
+
+def test_the_values_of_the_app_without_polar(tmp_path):
+    """The first base gives all days their heart rate part. A later change starts at its own date."""
+    store, db = RawStore(tmp_path / "raw"), tmp_path / "db.duckdb"
+    _person(store)
+    without = _rows(store, db)
+    assert all(r["trimp"] is None and r["physical_load"] is None for r in without.values())
+    _app(store, body.OLDEST, "2026-12-07T08:00:00Z", **FIRST)
+    first = _rows(store, db)
+    assert all(first[d]["hr_rest"] == 60 and first[d]["hr_max"] >= 183 for d in first if first[d]["raised_hr_min"] is not None)
+    assert any(r["trimp"] for r in first.values()) and any(r["physical_load"] for r in first.values())
+    start = END - timedelta(days=4)
+    _app(store, start.isoformat(), "2026-12-07T09:00:00Z", maxHr=215, vo2Max=60, restingHr=45)
+    after = _rows(store, db)
+    assert [d for d in first if d < start and after[d] != first[d]] == []
+    assert after[END]["hr_max"] == 215 and after[END]["hr_rest"] == 45
+    assert after[END]["physical_load"] != first[END]["physical_load"]
+
+
+def test_a_change_of_the_app_with_polar_changes_no_earlier_score(tmp_path):
+    store, db = RawStore(tmp_path / "raw"), tmp_path / "db.duckdb"
+    _person(store)
+    _snapshot(store, END - timedelta(days=16))
+    _snapshot(store, END - timedelta(days=9), **NEWER)
+    before = _rows(store, db)
+    start = END - timedelta(days=3)
+    _app(store, start.isoformat(), "2026-12-04T09:00:00Z", maxHr=215, vo2Max=30, restingHr=70, sex="MALE")
+    after = _rows(store, db)
+    assert [d for d in before if d < start and after[d] != before[d]] == []
+    assert all(after[d]["hr_max"] == 215 for d in before if d >= start and before[d]["hr_max"])
+
+
+def test_the_laptop_and_the_app_on_one_date(tmp_path):
+    """The laptop keeps one record for each date. A later command for another field does not bring its old value back."""
+    store = RawStore(tmp_path / "raw")
+    today = date.today()
+    body.save(store, {"maxHr": 180}, today)
+    first = body.load(store)[0]["written"]
+    _app(store, today.isoformat(), body.datetime.now(body.timezone.utc).isoformat(), maxHr=185)
+    body.save(store, {"weightKg": 80.0}, today)
+    now = body.on({}, body.load(store), today)
+    assert now == {"maxHr": 185, "weightKg": 80.0}
+    assert [s["written"] for s in body.load(store)][0] == first
+    body.save(store, {"maxHr": 181}, today)  # now the laptop is the last one
+    assert body.on({}, body.load(store), today)["maxHr"] == 181
+
+
+def test_a_laptop_record_from_before_the_times(tmp_path):
+    """The time of the record counts for each field, also after a new command on the same date."""
+    store = RawStore(tmp_path / "raw")
+    store.put(body.KIND, "2026-12-07", {"from": "2026-12-07", "maxHr": 180}, source=body.SOURCE)
+    path = store.path(body.KIND, "2026-12-07")
+    path.write_text(json.dumps(json.loads(path.read_text()) | {"fetched_at": "2026-12-07T08:00:00+00:00"}))
+    _app(store, "2026-12-07", "2026-12-07T07:00:00Z", maxHr=170)
+    assert body.on({}, body.load(store), END)["maxHr"] == 180
+    _app(store, "2026-12-07", "2026-12-07T09:00:00Z", maxHr=190)
+    body.save(store, {"weightKg": 80.0}, END)
+    assert body.on({}, body.load(store), END)["maxHr"] == 190
+
+
 @pytest.mark.parametrize("day", CASES["expect"])
 def test_shared_case(day):
     """ScoreRowsTest.sharedBodyCases on the phone runs the same file."""
@@ -47,7 +127,9 @@ def test_a_setting_applies_from_its_date(tmp_path):
     assert _rows(store, tmp_path / "db.duckdb") == before
 
     body.save(store, {"maxHr": 215}, start)  # the same date: the other fields stay
-    assert body.load(store) == [{"from": start.isoformat(), "maxHr": 215, "sex": "MALE", "weightKg": 90.0}]
+    assert len(body.load(store)) == 2
+    now = body.on({}, body.load(store), start)
+    assert now == {"maxHr": 215, "sex": "MALE", "weightKg": 90.0}
     after = _rows(store, tmp_path / "db.duckdb")
     for d in before:
         if d < start:
@@ -155,7 +237,7 @@ def test_command_with_a_later_snapshot_without_heart_rates(tmp_path, capsys):
     today = date.today()
     _snapshot(store, today, maximum_heart_rate=None, weight=80)
     main(["--data-dir", str(data), "body", "--max-hr", "188"])
-    assert "Polar gaf nog geen rusthartslag" in capsys.readouterr().out
+    assert "nog niet allebei bekend" in capsys.readouterr().out
     _snapshot(store, today - timedelta(days=3), maximum_heart_rate=191)
     (data / "raw" / body.KIND / f"{today}.json").unlink()
     main(["--data-dir", str(data), "body"])
@@ -163,6 +245,18 @@ def test_command_with_a_later_snapshot_without_heart_rates(tmp_path, capsys):
     assert "Maximale hartslag: 191" in out and "Gewicht (kg): 80.0" in out
     main(["--data-dir", str(data), "body", "--max-hr", "188"])
     assert "Let op" not in capsys.readouterr().out
+
+
+def test_command_shows_the_values_of_the_app(tmp_path, capsys):
+    data = tmp_path / "data"
+    _app(RawStore(data / "raw"), body.OLDEST, "2026-12-07T08:00:00Z", **FIRST)
+    main(["--data-dir", str(data), "body"])
+    out = capsys.readouterr().out
+    assert "Geslacht: vrouw\n" in out and "Maximale hartslag: 183 (geschat door de app)" in out and "Rusthartslag: 60 (gesch" in out
+    main(["--data-dir", str(data), "body", "--max-hr", "188"])
+    assert "Let op" not in capsys.readouterr().out
+    main(["--data-dir", str(data), "body"])
+    assert "Maximale hartslag: 188\n" in capsys.readouterr().out
 
 
 def test_a_change_of_sex_only(tmp_path):
@@ -178,9 +272,18 @@ def test_a_change_of_sex_only(tmp_path):
     assert all(after[d]["hr_max"] == before[d]["hr_max"] for d in before)
 
 
+@pytest.mark.parametrize("content", ['{"data": {"from": "2026-12-01", "written": "x"}}', '{"data": {"from": "2026-12-01", "estimated": ["x"]}}'])
+def test_a_damaged_record_of_the_phone(tmp_path, content):
+    (tmp_path / "raw" / body.PHONE_KIND).mkdir(parents=True)
+    (tmp_path / "raw" / body.PHONE_KIND / "a.json").write_text(content)
+    with pytest.raises(body.BodyError, match="a.json"):
+        body.load(RawStore(tmp_path / "raw"))
+
+
 @pytest.mark.parametrize("content", [
     "{", '{"data": []}', '{"data": {"maxHr": 180}}', '{"data": {"from": "gisteren"}}',
     '{"data": {"from": "2026-12-01", "maxHr": "180"}}', '{"data": {"from": "2026-12-01", "sex": "M"}}',
+    '{"data": {"from": "2026-12-01", "vo2Max": "40"}}', '{"data": {"from": "2026-12-01", "maxHr": 180, "written": {"maxHr": "x"}}}',
 ])
 def test_a_damaged_record_stops_with_its_file_name(tmp_path, content):
     data = tmp_path / "data"

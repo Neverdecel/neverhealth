@@ -100,6 +100,7 @@ def build_config(settings: Settings, device: str | None = None) -> dict[str, Any
     if given and ftu is None and all(b["restingHr"] is None and b["vo2Max"] is None for b in polar):
         raise PhoneSetupError("De lichaamsgegevens van Polar (physical_info) hebben geen waarde die de app kan gebruiken. "
                               "Vul ze aan in Polar Flow en draai daarna: uv run neverhealth sync --polar")
+    changes = body.load(store)
     return {
         "endpoint": settings.s3_endpoint,
         "bucket": settings.s3_bucket,
@@ -110,8 +111,10 @@ def build_config(settings: Settings, device: str | None = None) -> dict[str, Any
         "ftu": ftu,
         # The values of Polar for the scores, each with its start date.
         "polar": polar,
-        # The settings of `neverhealth body`, each with its start date. They come after [ftu] and [polar].
-        "body": body.load(store),
+        # The settings of `neverhealth body` and of the app, each with its start date. They come after [ftu] and [polar].
+        # An app from before the write times reads "body". The present app reads "changes".
+        "body": [{k: v for k, v in s.items() if k != "written"} for s in changes],
+        "changes": changes,
     }
 
 

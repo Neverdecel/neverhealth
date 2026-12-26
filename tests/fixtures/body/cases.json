@@ -94,5 +94,87 @@
         "2026-11-20": {"sex": "MALE", "restingHr": 56, "maxHr": 180, "vo2Max": 47}
       }
     }
+  ],
+  "aboutChanges": "changes: the changes of the app and of the laptop together, in any order. The later from wins. For an equal from, the last written one wins, for each field; written is a time with any offset and any number of decimals, and a change without written is the oldest one of its date. from 0001-01-01: the first base of the app, for all days. snapshots: Polar, as above. estimated: the names of the values of the date that the app estimated.",
+  "changes": [
+    {
+      "name": "the first base of the app applies to all days",
+      "snapshots": [],
+      "settings": [
+        {"from": "0001-01-01", "written": "2026-11-10T08:00:00Z", "sex": "FEMALE", "birthDate": "1990-01-01", "heightCm": 172, "weightKg": 66, "maxHr": 183, "restingHr": 60, "vo2Max": 34, "estimated": ["maxHr", "restingHr", "vo2Max"]},
+        {"from": "2026-11-20", "written": "2026-11-20T08:00:00Z", "maxHr": 190}
+      ],
+      "expect": {
+        "2020-01-01": {"sex": "FEMALE", "restingHr": 60, "maxHr": 183, "vo2Max": 34},
+        "2026-11-19": {"sex": "FEMALE", "restingHr": 60, "maxHr": 183, "vo2Max": 34},
+        "2026-11-20": {"sex": "FEMALE", "restingHr": 60, "maxHr": 190, "vo2Max": 34}
+      },
+      "estimated": {"2026-11-19": ["maxHr", "restingHr", "vo2Max"], "2026-11-20": ["restingHr", "vo2Max"]}
+    },
+    {
+      "name": "equal date: the last written one wins for each field",
+      "snapshots": [{"from": "2026-11-01", "sex": "MALE", "restingHr": 58, "maxHr": 188, "vo2Max": 44}],
+      "settings": [
+        {"from": "2026-11-10", "written": "2026-11-10T12:00:00.5Z", "maxHr": 192},
+        {"from": "2026-11-10", "written": "2026-11-10T12:00:00Z", "maxHr": 191, "restingHr": 55},
+        {"from": "2026-11-10", "written": "2026-11-10T12:30:00.000001+01:00", "maxHr": 199, "restingHr": 70, "vo2Max": 47},
+        {"from": "2026-11-10", "maxHr": 150, "vo2Max": 20}
+      ],
+      "expect": {
+        "2026-11-09": {"sex": "MALE", "restingHr": 58, "maxHr": 188, "vo2Max": 44},
+        "2026-11-10": {"sex": "MALE", "restingHr": 55, "maxHr": 192, "vo2Max": 47}
+      },
+      "estimated": {"2026-11-10": []}
+    },
+    {
+      "name": "the later start date wins, also when it was written first",
+      "snapshots": [],
+      "settings": [
+        {"from": "2026-11-12", "written": "2026-11-10T08:00:00Z", "maxHr": 185},
+        {"from": "2026-11-11", "written": "2026-11-13T08:00:00Z", "maxHr": 195, "restingHr": 52}
+      ],
+      "expect": {
+        "2026-11-10": {"sex": null, "restingHr": null, "maxHr": null, "vo2Max": null},
+        "2026-11-11": {"sex": null, "restingHr": 52, "maxHr": 195, "vo2Max": null},
+        "2026-11-12": {"sex": null, "restingHr": 52, "maxHr": 185, "vo2Max": null}
+      },
+      "estimated": {"2026-11-12": []}
+    },
+    {
+      "name": "a change of the app stays above a later snapshot, other values follow Polar",
+      "snapshots": [
+        {"from": "2026-11-01", "sex": "MALE", "restingHr": 60, "maxHr": 190, "vo2Max": 45},
+        {"from": "2026-11-20", "sex": "MALE", "restingHr": 54, "maxHr": 196, "vo2Max": 49}
+      ],
+      "settings": [{"from": "2026-11-10", "written": "2026-11-10T08:00:00Z", "vo2Max": 38, "estimated": ["vo2Max"]}],
+      "expect": {
+        "2026-11-09": {"sex": "MALE", "restingHr": 60, "maxHr": 190, "vo2Max": 45},
+        "2026-11-10": {"sex": "MALE", "restingHr": 60, "maxHr": 190, "vo2Max": 38},
+        "2026-11-20": {"sex": "MALE", "restingHr": 54, "maxHr": 196, "vo2Max": 38}
+      },
+      "estimated": {"2026-11-09": [], "2026-11-20": ["vo2Max"]}
+    },
+    {
+      "name": "the word estimated goes away with a given value, and comes back with an estimate",
+      "snapshots": [],
+      "settings": [
+        {"from": "2026-11-10", "written": "2026-11-10T08:00:00Z", "maxHr": 183, "restingHr": 60, "estimated": ["maxHr", "restingHr"]},
+        {"from": "2026-11-10", "written": "2026-11-10T09:00:00Z", "maxHr": 183},
+        {"from": "2026-11-12", "written": "2026-11-12T08:00:00Z", "weightKg": 70},
+        {"from": "2026-11-14", "written": "2026-11-14T08:00:00Z", "maxHr": 183, "estimated": ["maxHr"]}
+      ],
+      "expect": {"2026-11-12": {"sex": null, "restingHr": 60, "maxHr": 183, "vo2Max": null}},
+      "estimated": {"2026-11-09": [], "2026-11-10": ["restingHr"], "2026-11-12": ["restingHr"], "2026-11-14": ["maxHr", "restingHr"]}
+    }
+  ],
+  "aboutEstimates": "The values of the app for \"I don't know\" (Body.kt). null: the app asks for a value. The laptop calculates no estimates.",
+  "estimates": [
+    {"age": 36, "sex": "FEMALE", "weightKg": 66, "maxHr": 183, "vo2Max": 34},
+    {"age": 36, "sex": "MALE", "weightKg": 80, "maxHr": 183, "vo2Max": 43},
+    {"age": 20, "sex": "MALE", "weightKg": 60, "maxHr": 194, "vo2Max": 55},
+    {"age": 79, "sex": "FEMALE", "weightKg": 60, "maxHr": 153, "vo2Max": 19},
+    {"age": 19, "sex": "MALE", "weightKg": 70, "maxHr": null, "vo2Max": null},
+    {"age": 80, "sex": "MALE", "weightKg": 70, "maxHr": null, "vo2Max": null},
+    {"age": 70, "sex": "FEMALE", "weightKg": 120, "maxHr": 159, "vo2Max": null}
   ]
 }

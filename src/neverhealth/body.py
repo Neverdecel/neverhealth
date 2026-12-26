@@ -1,26 +1,32 @@
-"""The body settings of the user: height, weight, birth date, sex and maximum heart rate (docs/scores.md,
+"""The body settings of the user: height, weight, birth date, sex, the two heart rates and VO2max (docs/scores.md,
 "Body settings").
 
-`neverhealth body` writes one record for each date on which the user sets a value: raw/body_settings/<date>.json.
-A value applies from that date. Before it, and for a value that was never set, the values of Polar stay
-(physical_info, see `base_on`). The keys are those of the settings of the phone app (Config.kt), which gets the same
-records. Body.kt on the phone has the same two rules. Both run tests/fixtures/body/cases.json.
+Two sources, with the same rules:
+
+- The screen "About you" of the phone app writes one record for each change: raw/_phone_body/<time>.json (BodyStore.kt).
+- `neverhealth body` writes one record for each date on which the user sets a value: raw/body_settings/<date>.json.
+
+A value applies from its date `from`. Of two values with the same date, the last written one wins. Before it, and for a
+value that was never set, the values of Polar stay (physical_info, see `base_on`). The keys are those of the settings of
+the phone app (Config.kt), which gets the same records. Body.kt on the phone has the same rules. Both run
+tests/fixtures/body/cases.json.
 """
 
 from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Mapping
-from datetime import date
+from datetime import date, datetime, timezone
 from typing import Any
 
 from .store import RawStore
 
 KIND = "body_settings"
+PHONE_KIND = "_phone_body"
 SOURCE = "neverhealth-cli"
-FIELDS = ("sex", "birthDate", "heightCm", "weightKg", "maxHr")
+FIELDS = ("sex", "birthDate", "heightCm", "weightKg", "maxHr", "restingHr", "vo2Max")
 # These change a score or a zone. The other fields only go to the band at its setup.
-SCORE_FIELDS = ("sex", "maxHr")
+SCORE_FIELDS = ("sex", "maxHr", "restingHr", "vo2Max")
 # The values of Polar that change a score.
 BASE_FIELDS = ("sex", "restingHr", "maxHr", "vo2Max")
 # The phone calculates the days from the start date again when the new app comes within this time (ScoreRows.kt).
@@ -40,23 +46,59 @@ def _check(data: Mapping[str, Any]) -> None:
         raise ValueError("sex")
     if data.get("birthDate") is not None:
         date.fromisoformat(data["birthDate"])
-    for key in ("heightCm", "weightKg", "maxHr"):
+    for key in ("heightCm", "weightKg", "maxHr", "restingHr", "vo2Max"):
         if data.get(key) is not None and type(data[key]) not in (int, float):
             raise ValueError(key)
+    if not set(data.get("estimated") or ()) <= set(FIELDS):
+        raise ValueError("estimated")
+
+
+def _written(setting: Mapping[str, Any]) -> datetime:
+    """The time of the change. Without one, it is the oldest change of its date."""
+    text = setting.get("written")
+    if text is None:
+        return datetime.min.replace(tzinfo=timezone.utc)
+    at = datetime.fromisoformat(text)
+    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+
+
+def _in_order(settings: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """The order in which the settings apply: a later start date wins, then the last written one."""
+    return sorted(settings, key=lambda s: (s["from"], _written(s)))
+
+
+def _times(record: Mapping[str, Any]) -> dict[str, str | None]:
+    """The time of each field of a laptop record. A record from before these times has only the time of the record."""
+    data = record["data"]
+    times = data.get("written") or {}
+    return {k: times.get(k, record.get("fetched_at")) for k in FIELDS if data.get(k) is not None}
+
+
+def _changes(record: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """A laptop record holds all changes of a date. Give one setting for each time, as the phone writes them."""
+    out: dict[str | None, dict[str, Any]] = {}
+    for key, at in _times(record).items():
+        setting = out.setdefault(at, {"from": record["data"]["from"], **({"written": at} if at else {})})
+        setting[key] = record["data"][key]
+    return list(out.values())
 
 
 def load(store: RawStore) -> list[dict[str, Any]]:
-    """All settings, in the order of their start date. A damaged record stops the command: without it, the
-    scores would silently change."""
-    out = []
-    for path in sorted((store.root / KIND).glob("*.json")):
-        try:
-            data = json.loads(path.read_text())["data"]
-            _check(data)
-        except (AttributeError, KeyError, TypeError, ValueError) as exc:
-            raise BodyError(f"Beschadigde lichaamsinstelling: {path}. Herstel dit bestand.") from exc
-        out.append(data)
-    return sorted(out, key=lambda s: s["from"])
+    """All settings of the laptop and of the phone, in the order in which they apply. A damaged record stops the
+    command: without it, the scores would silently change."""
+    out: list[dict[str, Any]] = []
+    for kind in (KIND, PHONE_KIND):
+        for path in sorted((store.root / kind).glob("*.json")):
+            try:
+                record = json.loads(path.read_text())
+                _check(record["data"])
+                new = _changes(record) if kind == KIND else [record["data"]]
+                for setting in new:
+                    _written(setting)
+            except (AttributeError, KeyError, TypeError, ValueError) as exc:
+                raise BodyError(f"Beschadigde lichaamsinstelling: {path}. Herstel dit bestand.") from exc
+            out += new
+    return [dict(s) for s in _in_order(out)]
 
 
 def snapshot(day: str, *, sex: str | None, resting_hr: float | None, max_hr: float | None,
@@ -109,9 +151,18 @@ def bases(snapshots: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
 def on(base: Mapping[str, Any], settings: Iterable[Mapping[str, Any]], day: date) -> dict[str, Any]:
     """The values of the date [day]. [settings]: in any order."""
     out = dict(base)
-    for s in sorted(settings, key=lambda s: s["from"]):
+    for s in _in_order(settings):
         if s["from"] <= day.isoformat():
             out.update({k: s[k] for k in FIELDS if s.get(k) is not None})
+    return out
+
+
+def estimated_on(settings: Iterable[Mapping[str, Any]], day: date) -> set[str]:
+    """The names of the values of the date [day] that the phone app estimated."""
+    out: set[str] = set()
+    for s in _in_order(settings):
+        if s["from"] <= day.isoformat():
+            out = (out - {k for k in FIELDS if s.get(k) is not None}) | set(s.get("estimated") or ())
     return out
 
 
@@ -158,8 +209,11 @@ def parse(*, sex: str | None, birth_date: str | None, height: str | None, weight
 
 
 def save(store: RawStore, fields: Mapping[str, Any], today: date) -> None:
-    """Store [fields] with effect from [today]. A second command on the same date keeps the fields of the first."""
+    """Store [fields] with effect from [today]. A second command on the same date keeps the fields of the first, each
+    with its own time: the app can change a value in between."""
     key = today.isoformat()
     old = store.read(KIND, key)
-    data = {**(old["data"] if old else {}), **fields, "from": key}
+    now = datetime.now(timezone.utc).isoformat()
+    times = {**(_times(old) if old else {}), **dict.fromkeys(fields, now)}
+    data = {**(old["data"] if old else {}), **fields, "from": key, "written": {k: v for k, v in times.items() if v}}
     store.put(KIND, key, data, source=SOURCE)
