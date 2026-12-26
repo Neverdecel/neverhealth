@@ -105,3 +105,13 @@ def test_the_release_texts_say_use_at_your_own_risk(text):
 def test_the_apk_has_the_license_of_neverhealth():
     licenses = (ROOT / "android/app/src/main/assets/licenses.txt").read_text()
     assert (ROOT / "LICENSE").read_text().strip() in licenses
+
+
+def test_the_apk_has_the_license_of_libffi():
+    """libffi is in libjnidispatch.so of JNA. Its license asks for the notice in each copy."""
+    licenses = (ROOT / "android/app/src/main/assets/licenses.txt").read_text()
+    section = licenses.partition("\n9. libffi: MIT\n")[2]
+    assert "libffi - Copyright (c) 1996-2022  Anthony Green, Red Hat, Inc and others." in section
+    assert "Permission is hereby granted, free of charge" in section
+    assert "shall be\nincluded in all copies or substantial portions of the Software." in section
+    assert "THE SOFTWARE IS PROVIDED ``AS IS''" in section

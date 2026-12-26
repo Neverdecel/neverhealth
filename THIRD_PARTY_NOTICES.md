@@ -20,6 +20,7 @@ them.
 | [Lazysodium for Android](https://github.com/terl/lazysodium-android) | Mozilla Public License 2.0 |
 | [libsodium](https://github.com/jedisct1/libsodium) (in Lazysodium) | ISC |
 | [JNA](https://github.com/java-native-access/jna) | Apache License 2.0 or LGPL 2.1 or later |
+| [libffi](https://github.com/libffi/libffi) (in JNA) | MIT |
 | [Protocol Buffers](https://github.com/protocolbuffers/protobuf) (javalite) | BSD 3-Clause |
 | [Gson](https://github.com/google/gson), Guava ListenableFuture, Error Prone annotations, FlatBuffers, [OkHttp](https://github.com/square/okhttp), Okio, Retrofit, RxJava, Apache Commons IO, Kotlin, kotlinx.coroutines, JetBrains annotations, AndroidX and Jetpack Compose | Apache License 2.0 |
 | [Public Suffix List](https://publicsuffix.org/) (in OkHttp) | Mozilla Public License 2.0 |
