@@ -67,6 +67,25 @@ def test_a_change_of_the_app_with_polar_changes_no_earlier_score(tmp_path):
     assert all(after[d]["hr_max"] == 215 for d in before if d >= start and before[d]["hr_max"])
 
 
+def test_the_change_of_the_app_comes_through_the_bucket(tmp_path):
+    """remote.sync accepts the name of the phone, and never writes the object again."""
+    from neverhealth.remote import Crypto, DirRemote, keygen, sync
+
+    keygen(tmp_path / "storage.key")
+    crypto, bucket = Crypto.from_key_file(tmp_path / "storage.key"), DirRemote(tmp_path / "bucket")
+    change = {"from": "2026-12-07", "maxHr": 185, "written": "2026-12-07T09:15:30.123Z"}
+    record = {"kind": body.PHONE_KIND, "key": "2026-12-07T09-15-30.123Z", "source": "neverhealth-app",
+              "first_fetched_at": "2026-12-07T10:00:00Z", "fetched_at": "2026-12-07T10:00:00Z", "data": change}
+    name = "raw/_phone_body/2026-12-07T09-15-30.123Z.json.nh"
+    blob = crypto.seal(json.dumps(record).encode())
+    bucket.put(name, blob)
+    for _ in range(2):
+        result = sync(tmp_path / "data", bucket, crypto)
+        assert not result.rejected and not result.failed
+    assert body.load(RawStore(tmp_path / "data" / "raw")) == [change]
+    assert bucket.get(name) == blob
+
+
 def test_the_laptop_and_the_app_on_one_date(tmp_path):
     """The laptop keeps one record for each date. A later command for another field does not bring its old value back."""
     store = RawStore(tmp_path / "raw")
