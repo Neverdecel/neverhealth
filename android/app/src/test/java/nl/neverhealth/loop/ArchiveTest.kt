@@ -340,6 +340,15 @@ class ArchiveTest {
         }
     }
 
+    /** A rename of Android gives only false. A folder with this name lets it fail for real. */
+    @Test
+    fun aFailedRenameIsAnError() {
+        val s = store()
+        File(s.dir, "ble_hr247/$today.json/x").mkdirs()
+        assertThrows(IOException::class.java) { s.put("ble_hr247", "$today", "test", hr(today, 1)) }
+        assertEquals(listOf("$today.json"), File(s.dir, "ble_hr247").list()!!.toList()) // no half file
+    }
+
     /** The caller of [LocalStore.put] in a read: the day stays open, the read goes on, and the next one gets it. */
     @Test
     fun aRecordThatDoesNotFitKeepsTheDayOpen() {
@@ -382,7 +391,10 @@ class ArchiveTest {
         val b = rows(without)
         assertEquals(b.all(), a.all())
         assertTrue(a.all().size > 25)
-        assertEquals("${TodayData.load(without, b, day)}", "${TodayData.load(with, a, day)}")
+        // As JSON: not each class has a text with its values.
+        fun today(s: LocalStore, scores: ScoreStore) = Records.gson.toJson(TodayData.load(s, scores, day))
+        assertTrue(today(with, a).length > 10_000)
+        assertEquals(today(without, b), today(with, a))
         assertNull(with.data("ble_sleep", "$old"))
         assertNull(with.reader("ble_ppi247", "$old"))
         assertEquals(without.isEmpty(), with.isEmpty())
