@@ -686,6 +686,25 @@ The rules are in `BandRead.kt`. The unit tests are in `BandReadTest.kt` and `Ban
 The counts are in `files/retries.json`. The SDK log text belongs to version 9.0.0. After an SDK update,
 examine the text again (`SdkFaults`). SDK 9.1.0 has `getSleepResults`, which gives the cause.
 
+### Too little memory
+
+A record can be 10 to 20 MB. When the app has too little memory to read its own copy, the copy is not absent and
+not damaged. Without a special rule, a shorter new read could replace a full day. The code is in `Memory.kt`. The unit
+tests are in `NoMemoryTest.kt`.
+
+1. Too little memory is an error of that day (`NoMemory`). The file on the phone does not change. The day stays open,
+   and the next read gets it again. The other days go on.
+2. A damaged file keeps its own rule: it goes to the archive, and the new read takes its place.
+3. The merge of two reads hides each error and then keeps the larger one. Thus the app examines the result of a sample
+   series: when it does not hold all of the other read, the day is an error.
+4. A score row that cannot be calculated for this reason does not change. This also applies to a row that the app cannot
+   write. The other rows go on, and the days stay open. The app log shows `Scores berekenen mislukt: ScoresOpen`.
+5. A damaged file in the outbox stays there when the copy of the phone does not fit in the memory. The next upload tries
+   again, and the other files go up.
+
+The app writes a score row in the same way as a record: a new file, `fsync`, the new name, and `fsync` of the folder. Thus
+an error or a power loss never leaves half a row.
+
 ### A crash when the connection drops (version 0.16.0)
 
 Version 0.13.1 could stop with an uncaught `BleDisconnected`. The cause is in the SDK. After each
@@ -1044,6 +1063,7 @@ Code, in `android/app/src/main/java/nl/neverhealth/loop/`:
 |---|---|
 | `Local.kt` | The local copy: the last 30 days, and older days through `Archive.kt` |
 | `Archive.kt` | The packed history of the older days |
+| `Memory.kt` | Too little memory for a record is an error of that day |
 | `Pb.kt` | A small protobuf decoder for the training files. The app does not use the Polar SDK classes for this, so the unit tests can run on the laptop. |
 | `Days.kt` | Makes the night and the day from the local copy. Calculates the normal range. |
 | `Scores.kt` | The formulas of the scores. A copy of `scores.py` on the laptop. See [scores.md](scores.md). |

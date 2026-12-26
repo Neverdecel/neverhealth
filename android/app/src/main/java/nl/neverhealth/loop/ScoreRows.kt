@@ -6,6 +6,7 @@ import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonObject
 import java.io.File
+import java.io.IOException
 import java.time.LocalDate
 
 /**
@@ -80,20 +81,23 @@ data class ScoreRow(
  * The score rows of all dates. They stay for all time: the local band copy keeps only 30 days, and the
  * arc and the trends need the history of the scores.
  */
-class ScoreStore(private val dir: File) {
+class ScoreStore(private val dir: File, private val disk: Disk = Disk()) {
     private val gson: Gson = GsonBuilder().setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES).create()
 
+    /** All rows, without a damaged one. Throws [NoMemory]: a row that is there never looks absent. */
     fun all(): Map<LocalDate, ScoreRow> =
         dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty().mapNotNull { f ->
-            runCatching { gson.fromJson(f.readText(), ScoreRow::class.java) }.getOrNull()
+            readOrDamaged { disk.read(f).bufferedReader().use { gson.fromJson(it, ScoreRow::class.java) } }.getOrNull()
         }.associateBy { LocalDate.parse(it.date) }
 
+    /** Store a row. It is on the disk when this returns; an error is an exception, and a complete row stays. */
     @Synchronized
-    fun put(row: ScoreRow) {
+    fun put(row: ScoreRow) = write("${row.date}.json", gson.toJson(row))
+
+    private fun write(name: String, text: String) {
         dir.mkdirs()
-        val tmp = File(dir, "${row.date}.json.tmp")
-        tmp.writeText(gson.toJson(row))
-        tmp.renameTo(File(dir, "${row.date}.json"))
+        disk.replace(File(dir, name)) { it.write(text.toByteArray()) }
+        disk.syncDir(dir)
     }
 
     /** The JSON tree with the column names, for the outbox. */
@@ -105,16 +109,14 @@ class ScoreStore(private val dir: File) {
     var bodyKey: List<String>
         get() = File(dir, "body").takeIf { it.exists() }?.readLines()?.filter { it.isNotBlank() }.orEmpty()
         set(v) {
-            dir.mkdirs()
-            File(dir, "body").writeText(v.joinToString("\n"))
+            if (v != bodyKey) write("body", v.joinToString("\n"))
         }
 
     /** The method version of the last calculation of all rows. Rows from before this marker have version 1. */
     var method: Int
         get() = File(dir, "method").takeIf { it.exists() }?.readText()?.trim()?.toIntOrNull() ?: 1
         set(v) {
-            dir.mkdirs()
-            File(dir, "method").writeText(v.toString())
+            if (v != method) write("method", v.toString())
         }
 }
 
@@ -126,6 +128,9 @@ object SharedScores {
         instance ?: ScoreStore(File(ctx.applicationContext.filesDir, "scores")).also { instance = it }
     }
 }
+
+/** Some score rows are not calculated or not stored: the read must keep its days open ([SyncSummary.scores]). */
+class ScoresOpen(why: String) : IOException(why)
 
 /** From the local band copy to score rows, with the same rules as `scores.compute` on the laptop. */
 object ScoreRows {
@@ -283,6 +288,9 @@ object ScoreRows {
      * get TRIMP, Load and Energy again, also before [from]. Without this, the days between the command on the laptop
      * and the install of the new app keep the old values. Only dates with their full history in the local copy: 22 days back.
      *
+     * A day with too little memory, or with a row that the disk refuses, keeps its row, and the other days go on. At the
+     * end this gives a [ScoresOpen], and the body key and the method version do not change.
+     *
      * One update at a time: it reads all rows and writes them later, and the screen and the sync worker can call it
      * at the same time. It waits, thus do not call it on the main thread.
      */
@@ -293,18 +301,34 @@ object ScoreRows {
         body: BodyData,
         from: LocalDate,
         today: LocalDate = LocalDate.now(),
-    ): Int = synchronized(scores) {
+    ): Int = alone(scores) {
         val rows = scores.all().toMutableMap()
         val all = rows.isEmpty() || scores.method < Scores.METHOD_VERSION
         val start = if (all) minOf(oldest(store) ?: from, from) else from
         val energy = Energy.inputs(store)
         val peaks = peaks(store)
         var changed = 0
-        fun save(d: LocalDate, row: ScoreRow?) {
+        var open: ScoresOpen? = null
+        fun failed(d: LocalDate, e: IOException) {
+            if (open == null) open = ScoresOpen("$d: ${e.javaClass.simpleName} ${e.message}")
+        }
+        fun save(d: LocalDate, make: () -> ScoreRow?) {
+            val row = try {
+                orNoMemory(make)
+            } catch (e: NoMemory) {
+                return failed(d, e)
+            }
             if (row == null || row == rows[d]) return
+            try {
+                orNoMemory {
+                    // The outbox first: after an error in [ScoreStore.put], the next update does both again.
+                    outbox?.record(KIND, row.date, SOURCE, scores.tree(row))
+                    scores.put(row)
+                }
+            } catch (e: IOException) {
+                return failed(d, e)
+            }
             rows[d] = row
-            scores.put(row)
-            outbox?.record(KIND, row.date, SOURCE, scores.tree(row))
             changed++
         }
         val redo = Body.changedFrom(scores.bodyKey, body.scoreKey)
@@ -313,23 +337,27 @@ object ScoreRows {
             var d = maxOf(redo, today.minusDays(LocalStore.KEEP_DAYS - REDO_HISTORY_DAYS))
             while (d.isBefore(start) && !d.isAfter(today)) {
                 rows[d]?.let { old ->
-                    var row = redoBody(store, d, old, body, rows, stored, peaks)
-                    Scores.scoreRange(Scores.window(rows, d).map { it.load })
-                        ?.let { row = row.copy(loadLow = it.first, loadHigh = it.second) }
-                    save(d, row)
+                    save(d) {
+                        val row = redoBody(store, d, old, body, rows, stored, peaks)
+                        Scores.scoreRange(Scores.window(rows, d).map { it.load })
+                            ?.let { row.copy(loadLow = it.first, loadHigh = it.second) } ?: row
+                    }
                 }
                 d = d.plusDays(1)
             }
         }
         var d = start
         while (!d.isAfter(today)) {
-            save(d, row(store, d, body, rows, energy, peaks))
+            save(d) { row(store, d, body, rows, energy, peaks) }
             d = d.plusDays(1)
         }
+        open?.let { throw it }
         scores.bodyKey = body.scoreKey
         if (all) scores.method = Scores.METHOD_VERSION
         changed
     }
+
+    private inline fun <T> alone(scores: ScoreStore, block: () -> T): T = synchronized(scores) { orNoMemory(block) }
 
     private fun oldest(store: LocalStore): LocalDate? =
         listOf("ble_sleep", "ble_hr247").flatMap(store::keys).mapNotNull { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }.minOrNull()

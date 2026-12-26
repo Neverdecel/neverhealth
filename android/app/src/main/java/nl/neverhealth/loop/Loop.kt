@@ -690,7 +690,7 @@ data class SyncSummary(
     var queued: Int = 0,
     var unchanged: Int = 0,
     var errors: Int = 0,
-    /** Kinds of a finished day that are empty while the user wore the band ([BandRead.checkDay]). */
+    /** Kinds of a finished day that are empty while the user wore the band ([BandRead.checkDay]), or scores that failed ([scores]). */
     var open: Int = 0,
     var freeBytes: Long? = null,
     var totalBytes: Long? = null,
@@ -710,6 +710,11 @@ data class SyncSummary(
 
     /** The read gave data, or had nothing to give. A read in which every data type failed gave nothing. */
     val read: Boolean get() = errors == 0 || queued + unchanged > 0
+
+    /** The scores of this read failed with [error]. When a later try can correct it, the days stay open. */
+    fun scores(error: Throwable?) {
+        if (error is ScoresOpen || error is NoMemory) open++
+    }
 
     override fun toString() = "$queued nieuw/gewijzigd, $unchanged ongewijzigd, $errors fouten"
 }
