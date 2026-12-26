@@ -91,7 +91,6 @@ Open work:
 7. A limit for reads that fail on the same day each time. A read with an error does not move the start
    of the next read (`lastCompleteRead`). Thus each read can go back up to 60 days. Only the errors that
    the SDK hides have a limit (docs/phone-app.md, "Hidden read errors").
-8. Fonts and a light mode for the screens of the phone app.
 
 ## Rules for agents
 
@@ -154,11 +153,18 @@ Open work:
   without a new decision of the user.
 - The body settings are records `body_settings` with a start date (`body.py`, `Body.kt`). Keep the two
   rules the same. A new value must not change a score of an earlier date.
+- A Polar snapshot (`physical_info`) applies from its own date. Only the very first one also applies to the days
+  before it (`body.base_on`, `Body.baseOn` on the phone, docs/scores.md, "The Polar snapshots"). Keep the two rules
+  the same.
 - `merge_sources` in `build.py` merges the two sources. Keep its rules in the comment above it.
 - A later read of the band can hold less than an earlier read, for example after a reset of the
   band. `records.py` (laptop) and `BandMerge.kt` (phone) combine the two versions of a `ble_*`
   record. No read replaces a record. Keep the two copies the same. Both run the test cases in
   `tests/fixtures/merge/`. The order in which the versions come must not change the result.
+- The phone never deletes a band record. After 30 days, `LocalStore.prune` moves it to the archive (`Archive.kt`).
+  An unpacked file goes away only after the app read the packed file back and compared all bytes. The screens, the
+  scores and the band cleanup do not see the archive. `LocalStore.put` merges a later read with it. Each step has a
+  test in `ArchiveTest.kt` that stops it. Keep this so.
 - The scores Sleep and Readiness are in `scores.py` (table `scores`) and in `Scores.kt` on the
   phone. Load and Energy are in `energy.py` and `Energy.kt`, with their columns in the same table.
   The stress while still is in `stress.py` and `Stress.kt` (method version 6). The phone reads the

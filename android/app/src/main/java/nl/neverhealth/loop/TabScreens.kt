@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -114,14 +115,14 @@ private fun Kicker(text: String, modifier: Modifier = Modifier) =
 
 enum class TrendRange(val label: String) { WEEK("Week"), MONTH("Month"), HALF_YEAR("6 months") }
 
-private class Series(val label: String, val color: Color, val unit: String, val floor: Double, val get: (ScoreRow) -> Double?)
+private class Series(val label: String, val tint: () -> Color, val unit: String, val floor: Double, val get: (ScoreRow) -> Double?)
 
 private val SERIES = listOf(
-    Series("Sleep", Dk.sleep, "", 2.0) { it.sleep?.toDouble() },
-    Series("Readiness", Dk.ready, "", 2.0) { it.readiness?.toDouble() },
-    Series("Load", Dk.load, "", 2.0) { it.load?.toDouble() },
-    Series("HRV", Dk.label, "ms", 3.0) { it.hrvMs },
-    Series("RHR", Dk.label, "bpm", 1.5) { it.rhrBpm },
+    Series("Sleep", { Dk.sleep }, "", 2.0) { it.sleep?.toDouble() },
+    Series("Readiness", { Dk.ready }, "", 2.0) { it.readiness?.toDouble() },
+    Series("Load", { Dk.load }, "", 2.0) { it.load?.toDouble() },
+    Series("HRV", { Dk.label }, "ms", 3.0) { it.hrvMs },
+    Series("RHR", { Dk.label }, "bpm", 1.5) { it.rhrBpm },
 )
 
 /** The score rows; Trends needs nothing else. */
@@ -130,16 +131,18 @@ data class TrendsState(val today: LocalDate, val rows: Map<LocalDate, ScoreRow>?
 @Composable
 fun TrendsScreen(state: TrendsState) {
     var span by remember { mutableStateOf(TrendRange.MONTH) }
-    Column(Modifier.fillMaxSize().background(Dk.bg).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+    val grown = grownText()
+    GrownText { Column(Modifier.fillMaxSize().background(Dk.bg).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
         Title("Trends")
-        Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Dk.card).padding(4.dp)) {
+        Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp).fillMaxWidth().panel(14.dp).padding(4.dp)) {
             for (s in TrendRange.entries) {
                 val on = s == span
                 Box(
-                    Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(10.dp)).background(if (on) Dk.empty else Color.Transparent)
+                    // With grown text, a longer name gets more room.
+                    Modifier.weight(if (grown) s.label.length + 3f else 1f).then(if (grown) Modifier.heightIn(min = 36.dp) else Modifier.height(36.dp)).clip(RoundedCornerShape(10.dp)).background(if (on) Dk.now.chosen else Color.Transparent)
                         .clickable(role = Role.Tab) { span = s }.semantics { selected = on },
                     contentAlignment = Alignment.Center,
-                ) { Text(s.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (on) Dk.ink else Dk.ink2) }
+                ) { Text(s.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (on) Dk.now.chosenInk else Dk.ink2) }
             }
         }
         val rows = state.rows ?: return@Column
@@ -153,7 +156,7 @@ fun TrendsScreen(state: TrendsState) {
             Text(buckets.first().first.format(SHORT), fontSize = 10.sp, color = Dk.ink2)
             Text(if (span == TrendRange.HALF_YEAR) "This week" else "Today", fontSize = 10.sp, color = Dk.ink2)
         }
-    }
+    } }
 }
 
 /** The periods of a span, oldest first: days, or weeks (Monday to Sunday) for 6 months. */
@@ -182,7 +185,7 @@ private fun SeriesCard(s: Series, buckets: List<Pair<LocalDate, LocalDate>>, row
             contentDescription = "${s.label}, average $avgText ${s.unit}".trim() + (normal?.let { ", normal range ${it.low.roundToInt()} to ${it.high.roundToInt()}" } ?: "")
         }, verticalAlignment = Alignment.Bottom) {
             Text(s.label.uppercase(EN), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp,
-                color = if (s.unit.isEmpty()) s.color else Dk.ink2, modifier = Modifier.weight(1f))
+                color = if (s.unit.isEmpty()) s.tint() else Dk.ink2, modifier = Modifier.weight(1f))
             Text(avgText, style = figure, fontSize = 16.sp, color = Dk.ink)
             if (s.unit.isNotEmpty()) Text(" ${s.unit}", fontSize = 11.sp, color = Dk.ink2)
         }
@@ -192,15 +195,15 @@ private fun SeriesCard(s: Series, buckets: List<Pair<LocalDate, LocalDate>>, row
                 if (all.isEmpty()) 0.0 to 1.0 else (all.min() - (all.max() - all.min()) * 0.4 - 1) to (all.max() + 1)
             }
             fun y(v: Double) = (size.height - ((v - lo) / (hi - lo)).coerceIn(0.0, 1.0) * size.height).toFloat()
-            normal?.let { drawRoundRect(Dk.ink.copy(alpha = 0.06f), Offset(0f, y(it.high)), Size(size.width, y(it.low) - y(it.high)), CornerRadius(4.dp.toPx())) }
+            normal?.let { normalBand(y(it.high), y(it.low), 0.06f) }
             val gap = (if (values.size <= 7) 10 else 3).dp.toPx()
             val w = (size.width - gap * (values.size - 1)) / values.size
             values.forEachIndexed { i, v ->
                 val h = if (v == null) 2.dp.toPx() else maxOf(2.dp.toPx(), size.height - y(v))
                 val c = when {
                     v == null -> Dk.empty
-                    i == values.lastIndex -> s.color
-                    else -> s.color.copy(alpha = 0.35f)
+                    i == values.lastIndex -> s.tint()
+                    else -> Dk.past(s.tint(), 0.35f)
                 }
                 drawRoundRect(c, Offset(i * (w + gap), size.height - h), Size(w, h), CornerRadius(2.dp.toPx()))
             }
@@ -219,7 +222,8 @@ data class LoopState(
     /** Percent; known only after a connection in this session of the app. */
     val battery: Int?,
     val syncsToday: List<SyncMark>,
-    val localDays: Int,
+    /** Null: not counted yet. */
+    val localDays: Int?,
     val pending: Int,
     /** Free and total bytes on the band at the last read. */
     val storage: Pair<Long, Long>?,
@@ -230,6 +234,8 @@ data class LoopState(
     val cleanup: String? = null,
     /** The last firmware version that the band gave; null: not read yet. */
     val firmware: BandFirmware? = null,
+    /** All that the phone holds; null: not counted yet. */
+    val history: Stored? = null,
 ) {
     companion object {
         private val SYNC = Regex("""^(\d{2}:\d{2}):\d{2} (Sync vanaf .*: \d+ nieuw.*?(\d+) fouten|Uitlezen mislukt)""")
@@ -248,7 +254,7 @@ data class LoopState(
 
 @Composable
 fun LoopScreen(state: LoopState, onFix: () -> Unit) {
-    Column(Modifier.fillMaxSize().background(Dk.bg).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+    GrownText { Column(Modifier.fillMaxSize().background(Dk.bg).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
         Title("Loop")
         Card(top = 8) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -298,33 +304,50 @@ fun LoopScreen(state: LoopState, onFix: () -> Unit) {
         }
         Card {
             Kicker("Where your data goes", Modifier.padding(bottom = 12.dp))
-            Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
-                contentDescription = "From the Loop to this phone, ${state.localDays} days. Then encrypted to your bucket, all data."
-            }, verticalAlignment = Alignment.CenterVertically) {
+            val way = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
+                contentDescription = "From the Loop to this phone${state.localDays?.let { ", ${dayCount(it)}" }.orEmpty()}. Then encrypted to your bucket, all data."
+            }
+            // With large text, the three places do not fit next to each other: they go under each other.
+            if (largeText()) Column(way, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                StopRow("Loop", "band") {}
+                StopRow("Phone", state.localDays?.let(::dayCount) ?: "…") { Arrow() }
+                StopRow("Bucket", "all") { Arrow(lock = true) }
+            } else Row(way, verticalAlignment = Alignment.CenterVertically) {
                 Stop("Loop", "band", Modifier.weight(1f))
                 Arrow()
-                Stop("Phone", "${state.localDays} days", Modifier.weight(1f))
+                Stop("Phone", state.localDays?.let(::dayCount) ?: "…", Modifier.weight(1f))
                 Arrow(lock = true)
                 Stop("Bucket", "all", Modifier.weight(1f))
             }
             Row(Modifier.fillMaxWidth().padding(top = 14.dp)) {
                 Text("Waiting to upload", fontSize = 13.sp, color = Dk.ink2, modifier = Modifier.weight(1f))
-                Text(if (state.pending == 0) "nothing" else "${state.pending} files", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Dk.ink)
+                Text(if (state.pending == 0) "nothing" else "${state.pending} files", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Dk.ink,
+                    modifier = Modifier.padding(start = 10.dp))
             }
+            state.history?.let { HistoryLine(it) }
             state.storage?.let { (free, total) ->
                 val used = (total - free).coerceAtLeast(0)
                 val frac = if (total > 0) used.toFloat() / total else 0f
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp).semantics(mergeDescendants = true) {
+                val grown = grownText()
+                val line = Modifier.fillMaxWidth().padding(top = 8.dp).semantics(mergeDescendants = true) {
                     contentDescription = "Storage on the Loop: ${mb(used)} of ${mb(total)} megabytes used"
-                }, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Storage on the Loop", fontSize = 13.sp, color = Dk.ink2, modifier = Modifier.weight(1f))
-                    Canvas(Modifier.width(56.dp).height(5.dp)) {
+                }
+                val name: @Composable (Modifier) -> Unit = { Text("Storage on the Loop", fontSize = 13.sp, color = Dk.ink2, modifier = it) }
+                val value: @Composable (Modifier) -> Unit = { modifier ->
+                    Canvas(modifier.height(5.dp)) {
                         drawRoundRect(Dk.track, cornerRadius = CornerRadius(size.height / 2))
                         drawRoundRect(if (frac >= 0.8f) Dk.amber else Dk.ink2, size = Size(size.width * frac.coerceIn(0f, 1f), size.height),
                             cornerRadius = CornerRadius(size.height / 2))
                     }
                     Text("${mb(used)} / ${mb(total)} MB", fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                         color = if (frac >= 0.8f) Dk.amber else Dk.ink, modifier = Modifier.padding(start = 10.dp))
+                }
+                if (grown) Column(line) {
+                    name(Modifier)
+                    Row(verticalAlignment = Alignment.CenterVertically) { value(Modifier.weight(1f)) }
+                } else Row(line, verticalAlignment = Alignment.CenterVertically) {
+                    name(Modifier.weight(1f))
+                    value(Modifier.width(56.dp))
                 }
             }
         }
@@ -349,7 +372,7 @@ fun LoopScreen(state: LoopState, onFix: () -> Unit) {
             }
         }
         Note(state.footer)
-    }
+    } }
 }
 
 private fun mb(bytes: Long) = String.format(EN, "%.1f", bytes / 1_000_000.0)
@@ -358,6 +381,14 @@ private fun mb(bytes: Long) = String.format(EN, "%.1f", bytes / 1_000_000.0)
 private fun Stop(name: String, sub: String, modifier: Modifier) = Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
     Text(name.uppercase(EN), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = Dk.ink)
     Text(sub, fontSize = 11.sp, color = Dk.ink2, modifier = Modifier.padding(top = 3.dp))
+}
+
+/** A place with large text: the arrow to it, its name and what it holds, in one row. */
+@Composable
+private fun StopRow(name: String, sub: String, arrow: @Composable () -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
+    Box(Modifier.width(40.dp).height(32.dp)) { arrow() }
+    Text(name.uppercase(EN), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = Dk.ink, modifier = Modifier.weight(1f))
+    Text(sub, fontSize = 11.sp, color = Dk.ink2)
 }
 
 @Composable

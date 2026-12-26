@@ -6,8 +6,8 @@ itself (mDNS) whenever wireless debugging is on.
 
 The configuration holds the phone's own R2 token (NEVERHEALTH_PHONE_S3_* in .env, so it can be revoked
 on its own), the public key (never the secret key), the band's device id, and the physical data for the
-band's first-time setup after a factory reset (from Polar's last physical_info, with the settings of
-`neverhealth body`).
+band's first-time setup after a factory reset (from Polar's last complete physical_info, with the settings of
+`neverhealth body`), and the values of Polar that the scores use, each with its start date.
 """
 
 from __future__ import annotations
@@ -45,11 +45,6 @@ class PhoneSetupError(Exception):
     pass
 
 
-def _latest(store: RawStore, kind: str) -> dict[str, Any] | None:
-    items = list(store.iter_data(kind))
-    return items[-1][1] if items else None
-
-
 def device_id(store: RawStore) -> str | None:
     """The band's id as Polar reported it with the last night or workout."""
     for kind in ("sleep", "exercises"):
@@ -75,6 +70,17 @@ def ftu_from_physical_info(info: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _setup_data(store: RawStore) -> dict[str, Any] | None:
+    """The data for the setup of the band: from the newest snapshot that has each necessary value. None: no such
+    snapshot. Then the app cannot set up a band after a factory reset."""
+    for _, info in reversed(list(store.iter_data("physical_info"))):
+        try:
+            return ftu_from_physical_info(info)
+        except (AttributeError, KeyError, TypeError, ValueError):
+            continue
+    return None
+
+
 def build_config(settings: Settings, device: str | None = None) -> dict[str, Any]:
     key_id = os.environ.get("NEVERHEALTH_PHONE_S3_ACCESS_KEY_ID")
     secret = os.environ.get("NEVERHEALTH_PHONE_S3_SECRET_ACCESS_KEY")
@@ -88,7 +94,12 @@ def build_config(settings: Settings, device: str | None = None) -> dict[str, Any
     device = device or device_id(store)
     if not device:
         raise PhoneSetupError("Geen device-id van de Loop gevonden; geef hem mee met --device-id.")
-    info = _latest(store, "physical_info")
+    ftu = _setup_data(store)
+    polar = body.bases(body.polar(store))
+    given = any(info for _, info in store.iter_data("physical_info"))
+    if given and ftu is None and all(b["restingHr"] is None and b["vo2Max"] is None for b in polar):
+        raise PhoneSetupError("De lichaamsgegevens van Polar (physical_info) hebben geen waarde die de app kan gebruiken. "
+                              "Vul ze aan in Polar Flow en draai daarna: uv run neverhealth sync --polar")
     return {
         "endpoint": settings.s3_endpoint,
         "bucket": settings.s3_bucket,
@@ -96,8 +107,10 @@ def build_config(settings: Settings, device: str | None = None) -> dict[str, Any
         "secretAccessKey": secret,
         "publicKey": Crypto.from_key_file(settings.storage_key_path).public_b64,
         "deviceId": device,
-        "ftu": ftu_from_physical_info(info) if info else None,
-        # The settings of `neverhealth body`, each with its start date. The app applies them on [ftu].
+        "ftu": ftu,
+        # The values of Polar for the scores, each with its start date.
+        "polar": polar,
+        # The settings of `neverhealth body`, each with its start date. They come after [ftu] and [polar].
         "body": body.load(store),
     }
 

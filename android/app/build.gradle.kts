@@ -15,9 +15,9 @@ android {
         applicationId = "nl.neverhealth.loop"
         minSdk = 33 // Polar BLE SDK requirement
         targetSdk = 35
-        versionCode = 25
+        versionCode = 26
         // The build time in the name: the phone's state snapshot then tells which APK is installed.
-        versionName = "0.18.1+" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd.HHmm"))
+        versionName = "0.19.0+" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd.HHmm"))
     }
 
     buildTypes {
@@ -50,6 +50,9 @@ android {
             // Optional real data for them: -Psample=/path/to/data/raw (never committed).
             if (project.hasProperty("screenshots")) {
                 it.systemProperty("roborazzi.test.record", "true")
+                // One JVM for each class: a test that changes the palette invalidates the old screens of the other classes, and
+                // ShowcaseTest then never gets idle.
+                it.setForkEvery(1)
                 it.systemProperty("nh.screenshots", project.layout.buildDirectory.dir("screenshots").get().asFile.path)
                 project.findProperty("sample")?.let { dir -> it.systemProperty("nh.sample", dir.toString()) }
                 project.findProperty("sampleNow")?.let { t -> it.systemProperty("nh.sampleNow", t.toString()) }
@@ -71,6 +74,13 @@ android {
                 it.exclude("**/*ParityTest*")
             }
         }
+    }
+}
+
+// A release has a fixed version name, the same as its tag. Only the debug build keeps the build time in the name.
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.outputs.forEach { it.versionName.set(it.versionName.get().substringBefore("+")) }
     }
 }
 

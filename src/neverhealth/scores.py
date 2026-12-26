@@ -327,22 +327,12 @@ def _nights(con: Any) -> dict[date, Night]:
     return {r[0]: Night(*r) for r in rows}
 
 
-def _physical(con: Any) -> tuple[float, float, bool] | None:
-    """Resting heart rate, maximum heart rate and female, from Polar. The body settings replace the last two."""
-    row = con.execute("""
-        SELECT resting_hr, max_hr, gender FROM physical_info
-        WHERE resting_hr IS NOT NULL AND max_hr IS NOT NULL
-        ORDER BY snapshot_date DESC, modified DESC NULLS LAST LIMIT 1""").fetchone()
-    if row is None:
-        return None
-    return float(row[0]), float(row[1]), str(row[2] or "").upper().startswith("F")
-
-
-def _vo2max(con: Any) -> float | None:
-    row = con.execute("""
-        SELECT vo2_max FROM physical_info WHERE vo2_max IS NOT NULL
-        ORDER BY snapshot_date DESC, modified DESC NULLS LAST LIMIT 1""").fetchall()
-    return float(row[0][0]) if row else None
+def _snapshots(con: Any) -> list[dict[str, Any]]:
+    """The Polar snapshots for body.base_on(). Of two on one date, the last change comes last."""
+    return [body.snapshot(d.isoformat(), sex=sex, resting_hr=rest, max_hr=hr_max, vo2max=vo2max)
+            for d, sex, rest, hr_max, vo2max in con.execute("""
+                SELECT snapshot_date, gender, resting_hr, max_hr, vo2_max FROM physical_info
+                ORDER BY snapshot_date, modified NULLS FIRST""").fetchall()]
 
 
 def _met(con: Any) -> list[Sample]:
@@ -395,7 +385,7 @@ def _activity(con: Any) -> list[tuple[datetime, datetime, str]]:
 def compute(con: Any, settings: Sequence[Mapping[str, Any]] = ()) -> list[dict[str, Any]]:
     """One score row per date, from the tables of the database (read-only). [settings]: body.load()."""
     nights = _nights(con)
-    phys = _physical(con)
+    snapshots = _snapshots(con)
     hr = _hr_by_day(con)
     trainings = _trainings(con)
     # The Readiness value R of each night sets the fill factor of Energy (method version 3).
@@ -407,7 +397,6 @@ def compute(con: Any, settings: Sequence[Mapping[str, Any]] = ()) -> list[dict[s
         _energy_nights(con), _activity(con),
         day_samples((s for day in hr.values() for s in day), (t for t, _ in trainings)),
         [(t.start, t.end) for t, _ in trainings], ready_r, _met(con))
-    vo2max = _vo2max(con)
     # The still periods of each date with a row, for the calm level of the stress while still (method version 6).
     still: dict[date, list[stress.Period]] = {}
     rows: list[dict[str, Any]] = []
@@ -431,18 +420,20 @@ def compute(con: Any, settings: Sequence[Mapping[str, Any]] = ()) -> list[dict[s
                        skin_temp_c=night.skin_temp_c, asleep_s=night.asleep_s)
             for inp in r.inputs:
                 row[f"{inp.name}_z"] = inp.z
-        if phys is not None and d in hr:
+        # The Polar values of the date: a later snapshot does not change an earlier date.
+        base = body.base_on(snapshots, d)
+        if base["restingHr"] is not None and d in hr:
             # The max rises when a training up to this day showed a higher heart rate.
             day_end = datetime.combine(d + timedelta(days=1), time())
             seen = [m for t, m in trainings if t.start < day_end and m]
             # The body settings of the date: a new value does not change an earlier date.
-            now = body.on({"maxHr": phys[1], "sex": "FEMALE" if phys[2] else "MALE"}, settings, d)
+            now = body.on(base, settings, d)
             hr_max = max([float(now["maxHr"]), *seen])
-            p = Physical(phys[0], hr_max, now["sex"] == "FEMALE")
+            p = Physical(float(base["restingHr"]), hr_max, now["sex"] == "FEMALE")
             day_tr = [t for t, _ in trainings if t.start.date() <= d <= t.end.date()]
             t_val = trimp(day_samples(hr[d], day_tr), d, p)
             row.update(trimp=t_val, hr_rest=p.rest, hr_max=p.max)
-        e = energy.energy_day(d, e_inputs, row["hr_max"], vo2max=vo2max)
+        e = energy.energy_day(d, e_inputs, row["hr_max"], vo2max=base["vo2Max"])
         row.update(energy=e.energy, energy_low=e.energy_low, physical_load=e.physical_load,
                    raised_hr_min=e.raised_hr_min, rest_day_hr=e.rest_day_hr, hr_raised_limit=e.hr_raised_limit,
                    load=e.load, active_met_h=e.active_met_h, hr_met_h=e.hr_met_h)

@@ -17,7 +17,7 @@ export ANDROID_HOME=~/Android/Sdk
 ```
 
 This APK has no settings in it. The app then shows "This build has no settings". To make an APK for your
-own phone, see "Install and configure".
+own phone, see "Install and configure". For the APK of the release page, see [../docs/release.md](../docs/release.md).
 
 The unit tests check these items:
 
@@ -43,7 +43,8 @@ does not make images.
    today, building (5 nights), night not ready, empty, blocked, the four detail screens, the Energy
    screen on synthetic days and states (`energy-*`, 360 dp wide, the days also with a large font), trends,
    loop, four setup steps, and the training screens (the tab, a ride, a ride that waits for the Loop
-   and GPS, and a workout).
+   and GPS, and a workout). The directory `look/` has each screen on 360 dp in dark (`-10`, and `-13` and `-20` for the
+   text sizes 1.3 and 2.0) and in light (`-light`), also the empty, blocked and fault states.
 3. To render the screens with your own data, give a directory that has the `ble_*` directories in
    it, and a time for "now":
 
@@ -55,11 +56,19 @@ does not make images.
 > **Caution:** Images and sample directories with your own data stay outside the repository. Use a
 > temporary directory. The synthetic person is in `app/src/test/java/nl/neverhealth/loop/Fixtures.kt`.
 
+## Colors
+
+The app is dark or light, as the setting of the phone. `Palette.kt` is the only source of the colors. The first window that
+Android shows takes its color from `res/values/themes.xml` and `res/values-night/themes.xml`: when you change `bg` of a
+palette, change it there too. `AppLookTest` compares the two. `PaletteTest` calculates the contrast of the light colors: at
+least 4.5:1 for text and 3:1 for the marks of a graph.
+
 ## Images for the documentation
 
 The README and [../docs/features.md](../docs/features.md) show the images in `docs/images/`. `ShowcaseTest` makes them
 from the real screen code. The data is an invented person (`Demo.kt`). The app code calculates the scores from this
-data, thus the values agree between the screens. The test never uses `-Psample`.
+data, thus the values agree between the screens. The test never uses `-Psample`. The images are dark. Only
+`today-light.png` shows the light mode.
 
 After a change to a screen, a score or `Demo.kt`:
 
@@ -156,7 +165,7 @@ For each update:
 ## Use
 
 After the first read, the app shows last night and today, from a copy of 30 days on the phone.
-Design: [../docs/phone-app.md](../docs/phone-app.md), "Phone screen". You do not have to do anything:
+The app packs older days and keeps them on the phone (`Archive.kt`). Design: [../docs/phone-app.md](../docs/phone-app.md), "Phone screen". You do not have to do anything:
 
 - The app syncs when the Loop comes near the phone, and every 2 hours. The sync when the Loop comes
   near occurs not more than one time in 30 minutes.
@@ -209,6 +218,7 @@ uv run neverhealth phone-log --date 2026-11-10 --lines 0  # all lines of one day
 
 ## License
 
-The code of this app has the license of the repository: [../LICENSE](../LICENSE). The app uses the Polar
+The code of this app has the license of the repository: [../LICENSE](../LICENSE). `app/src/main/assets/licenses.txt` has
+the texts of the licenses of all libraries, and each APK holds it. When you add a library, add its license there. The app uses the Polar
 BLE SDK, © Polar Electro Oy, under the Polar SDK license. See
 [../THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).

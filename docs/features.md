@@ -1,6 +1,6 @@
 # What the app does
 
-This document shows each feature of the neverhealth phone app (version 0.18.1). For each feature, it tells what you
+This document shows each feature of the neverhealth phone app (version 0.19.0). For each feature, it tells what you
 see, which question it answers, and what its limits are.
 
 All images show one invented person on one invented day. The screens are the real screens of the app. A test makes the
@@ -32,7 +32,20 @@ Contents: [Today](#today) · [The day](#the-day) · [Sleep](#sleep) · [Readines
 
 - Your normal range needs 14 days of data. Before that, Readiness gives an early score after 3 nights.
 - The live values use more battery of the band while the app is open.
-- The app has only a dark mode.
+
+<br clear="all">
+
+### Dark and light
+
+<img src="images/today-light.png" width="300" align="right" alt="The Today screen in the light mode: dark text on white cards">
+
+The app is dark or light, as the setting of your phone. When the setting changes, the open screen changes too. A ride
+continues, and the chosen day stays. The app has no setting of its own for this.
+
+The screens also follow the text size of your phone. With large text, values that do not fit next to each other go under
+each other. During a training, the *Stop* button is always visible.
+
+The other images in this document show the dark mode.
 
 <br clear="all">
 
@@ -229,12 +242,18 @@ ride.
 - The reads of today. The app reads the band when it comes near, and every 2 hours. You do not have to start a read.
 - The way of your data: from the band to the phone, and encrypted to your own bucket.
 - What waits for upload, and the storage on the band.
+- The history on this phone: the number of days with data from the band, and their size. After 30 days, the app packs a
+  day and keeps it. It does not delete it.
 
 The app shows a button only when it needs you, for example when Bluetooth is off.
 
 **Limits:**
 
 - The app does not update the firmware of the band. Polar Flow does this.
+- The older days are not on a screen yet. The trends use the scores, and the app also keeps these for all time.
+- An app before this function deleted its days after 30 days. The history on the phone does not get these days back.
+- With less than 1 GB of free space on the phone, the app shows a line. It continues to pack, because this gives space.
+  When a day does not fit for the packing, it stays as it is. The app deletes nothing.
 - Without Polar Flow, the app deletes old files from the band after the upload. This part has no test with a real band
   yet. See [phone-app.md](phone-app.md), "Clean the band".
 - Polar Flow on the same phone deletes data from the band after it reads it. Then this app does not get everything.

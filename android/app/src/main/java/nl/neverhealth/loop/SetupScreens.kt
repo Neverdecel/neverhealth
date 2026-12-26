@@ -24,6 +24,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -88,7 +89,7 @@ private val TITLES = mapOf(
 
 @Composable
 fun SetupScreen(s: WizardState, a: WizardActions) {
-    Column(Modifier.fillMaxSize().background(Dk.bg).verticalScroll(rememberScrollState()).padding(bottom = 20.dp)) {
+    GrownText { Column(Modifier.fillMaxSize().background(Dk.bg).verticalScroll(rememberScrollState()).padding(bottom = 20.dp)) {
         Text("Set up your Loop", style = figure, fontSize = 24.sp, color = Dk.ink,
             modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp).semantics { heading() })
         val index = s.steps.indexOf(s.current)
@@ -107,7 +108,7 @@ fun SetupScreen(s: WizardState, a: WizardActions) {
             }
         }
         Note("Uses the Polar BLE SDK, © Polar Electro Oy, under the Polar SDK license.")
-    }
+    } }
 }
 
 private fun summary(step: Step, s: WizardState): String? = when (step) {
@@ -227,6 +228,8 @@ private fun Working() =
 
 @Composable
 private fun StepCard(number: Int, title: String, done: Boolean, active: Boolean, summary: String?, content: @Composable ColumnScope.() -> Unit) {
+    // The circle grows with the number in it.
+    val circle = with(LocalDensity.current) { maxOf(28.dp, 14.sp.toDp() * 1.5f) }
     Column(
         Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp))
             .background(if (active) Dk.card else Dk.bg).padding(14.dp),
@@ -234,7 +237,7 @@ private fun StepCard(number: Int, title: String, done: Boolean, active: Boolean,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(
-                Modifier.size(28.dp).clip(CircleShape).background(when {
+                Modifier.size(circle).clip(CircleShape).background(when {
                     done -> Dk.ready
                     active -> Dk.ink
                     else -> Dk.track
@@ -246,7 +249,7 @@ private fun StepCard(number: Int, title: String, done: Boolean, active: Boolean,
             Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = if (done || active) Dk.ink else Dk.ink2)
         }
         if (active) content()
-        else if (done && summary != null) Text(summary, fontSize = 12.sp, color = Dk.ink2, modifier = Modifier.padding(start = 40.dp))
+        else if (done && summary != null) Text(summary, fontSize = 12.sp, color = Dk.ink2, modifier = Modifier.padding(start = circle + 12.dp))
     }
 }
 

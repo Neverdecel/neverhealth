@@ -16,7 +16,6 @@ different firmware can operate differently.
 - The day totals can be too low after a reset of the band (see "Day totals after a reset").
 - The app gets the body data for the setup of the band from Polar (`physical_info`). Without this data,
   the app cannot set up a band after a factory reset (see "Settings").
-- The app has only a dark mode.
 
 ## Why, and what it costs
 
@@ -180,7 +179,9 @@ settings are:
 - the phone token (never `storage.key`),
 - the public key,
 - the device ID of the Loop,
-- the physical data for first use after a factory reset (from the last `physical_info`),
+- the physical data for first use after a factory reset (from the last `physical_info` that has all these values),
+- the values of Polar that the scores use, each with its start date (see [scores.md](scores.md),
+  "The Polar snapshots"),
 - the body settings of `neverhealth body`, each with its start date (see [scores.md](scores.md),
   "Body settings").
 
@@ -316,8 +317,10 @@ type that it does not know, but the SDK deletion deletes it. The cleanup stops w
 - the folder has a file with a different name.
 
 **A day that is different.** The band file and the phone copy can differ: other values, a field that the app
-does not know (at any level of the file), a wrong date, or no copy on the phone. The phone keeps its copy for
-30 days (`LocalStore.KEEP_DAYS`), thus an older day has no copy. For such a day:
+does not know (at any level of the file), a wrong date, or no copy on the phone. The cleanup compares only with
+the unpacked copy (`LocalStore`). It does not read the packed history. Thus a day older than 30 days
+(`LocalStore.KEEP_DAYS`) counts as a day without a copy, unless the same sync read that day again. For such a
+day:
 
 1. The app puts the raw file in the outbox, as the kind `ble_auto_raw`. The key is
    `<date in the file>_<SHA-256 of the file>`. The record holds the exact bytes (base64). It goes to R2
@@ -762,8 +765,8 @@ For the newest data on the laptop: open the app, wait 1 minute, then run `uv run
 
 Decisions:
 
-- The app keeps the band data of the last 30 days in its private storage. Older data is in R2 and on
-  the laptop.
+- The app keeps all band data in its private storage. The screens use the last 30 days. Older days are
+  packed. The data is also in R2 and on the laptop.
 - When you open the app, it shows the local data at once. Then it syncs in the background. The data
   of today comes first. The screen updates when new data arrives.
 - The phone calculates the scores (see "Where the scores come from").
@@ -771,11 +774,12 @@ Decisions:
 ### The screen (version 0.4.0)
 
 Each sync writes each band record to two locations: the outbox (for R2) and the local copy in the
-private storage of the app (`files/local/<kind>/<key>.json`). After each sync, the app deletes local
-records that are older than 30 days. If the local copy is empty, the next sync reads the last 7 days
-of the band. This occurs at the first start and after an update from version 0.2.
+private storage of the app (`files/local/<kind>/<key>.json`). After each sync, the app packs local
+records that are older than 30 days and keeps them (`files/archive`). Before version 0.19.0, it deleted
+them. If the local copy is empty, the next sync reads the last 7 days of the band. This occurs at the
+first start and after an update from version 0.2.
 
-The home screen has these parts since version 0.4.0. The text is in English. The screen is dark.
+The home screen has these parts since version 0.4.0. The text is in English.
 
 - **Top bar**: the date, and the time of the last read with a colored dot. The dot is amber when the
   app needs help or did not read the band for 6 hours.
@@ -796,8 +800,8 @@ The home screen has these parts since version 0.4.0. The text is in English. The
 
 The button *Fix* shows only when Bluetooth is off or not allowed.
 
-Version 0.5.0 adds the detail screens and the bottom menu. The whole app is dark, the setup steps
-too. Version 0.5.2 gives the setup steps English text and makes them work without Polar Flow (see
+Version 0.5.0 adds the detail screens and the bottom menu.
+Version 0.5.2 gives the setup steps English text and makes them work without Polar Flow (see
 [android/README.md](../android/README.md), "Install and configure").
 
 - **Details**: a tap on a dial opens its detail screen. Each screen shows its score with the parts or
@@ -1038,7 +1042,8 @@ Code, in `android/app/src/main/java/nl/neverhealth/loop/`:
 
 | File | Content |
 |---|---|
-| `Local.kt` | The local copy of 30 days |
+| `Local.kt` | The local copy: the last 30 days, and older days through `Archive.kt` |
+| `Archive.kt` | The packed history of the older days |
 | `Pb.kt` | A small protobuf decoder for the training files. The app does not use the Polar SDK classes for this, so the unit tests can run on the laptop. |
 | `Days.kt` | Makes the night and the day from the local copy. Calculates the normal range. |
 | `Scores.kt` | The formulas of the scores. A copy of `scores.py` on the laptop. See [scores.md](scores.md). |
@@ -1314,6 +1319,6 @@ The phone has only the public key, thus it cannot read the bucket. There are thr
    laptop sync.
 3. **Give the phone the storage key.** Cost: a lost phone exposes the full history.
 
-Decision: option 1. The phone keeps the band data of 30 days and calculates the scores. The laptop has a
-Python copy of each formula and compares its result with the phone. The methods are in
+Decision: option 1. The phone keeps the band data and calculates the scores. The laptop has a Python
+copy of each formula and compares its result with the phone. The methods are in
 [scores.md](scores.md).

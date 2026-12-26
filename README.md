@@ -19,7 +19,7 @@ database of your full history.
 > **Not affiliated with, or endorsed by, Polar or WHOOP.** Their names describe the band and other products
 > only.
 
-This is a personal project for technical users. You build the app yourself. Read ["Status and
+This is a personal project for technical users. To start, you build the app yourself. Read ["Status and
 limits"](#status-and-limits) first.
 
 ## What the app shows
@@ -63,7 +63,7 @@ notes, and notebooks. See [docs/laptop.md](docs/laptop.md).
 - **Your own normal.** The normal range comes from your last 28 days, not from a population average.
 - **Open methods.** [docs/scores.md](docs/scores.md) has the calculation of each score. The app shows the inputs.
 - **No vendor cloud and no subscription.** The data goes only to storage that you control.
-- **Full history.** Your bucket and your laptop keep all data. You can always go back to Polar Flow.
+- **Full history.** Your phone, your bucket and your laptop keep all data. You can always go back to Polar Flow.
 
 ## How the data flows
 
@@ -87,6 +87,8 @@ one Android phone.
 
 - You build the phone app yourself. It needs Android 13 or later. There is no app in a store, no service and no
   iPhone app.
+- An APK on the [release page](https://github.com/Neverdecel/neverhealth/releases) is only an update for an app that is
+  already set up and has the same key. **A new user cannot start with it yet.** See [docs/release.md](docs/release.md).
 - Development and use are on Linux. The tool does not run on Windows. macOS is not tested.
 - The messages of the command line are in Dutch. The phone app and the documentation are in English.
 - The first setup needs a Polar account one time, for your body data.
@@ -121,8 +123,8 @@ laptop with the Android build tools. Follow [docs/setup.md](docs/setup.md).
 
 - **No service of this project.** The project has no server, no account, no analytics and no advertising. The
   author gets no data from you.
-- **On the phone:** the app keeps the band data of the last 30 days and all its score rows in its private
-  storage.
+- **On the phone:** the app keeps the band data and all its score rows in its private storage. It packs days that
+  are older than 30 days. It does not delete them.
 - **In your bucket:** only encrypted data. The phone and the laptop encrypt each record with your public key
   before the upload. The storage provider sees no health values. It sees the names, sizes and times of the
   objects. A name holds the kind of the data and a date.
@@ -145,6 +147,7 @@ To delete all data: uninstall the app on the phone, delete the bucket and its to
 |---|---|
 | [docs/features.md](docs/features.md) | Each feature of the app, with an image and its limits |
 | [docs/setup.md](docs/setup.md) | How to set up your own band, and how to update |
+| [docs/release.md](docs/release.md) | How to install an APK of the release page, and how to make a release |
 | [docs/laptop.md](docs/laptop.md) | The command line, the notes, the database and the project structure |
 | [docs/scores.md](docs/scores.md) | The method of each score |
 | [docs/phone-app.md](docs/phone-app.md) | The design of the phone app |

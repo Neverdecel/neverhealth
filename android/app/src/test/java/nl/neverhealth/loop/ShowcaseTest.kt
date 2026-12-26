@@ -24,6 +24,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.After
 import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
@@ -78,6 +79,12 @@ class ShowcaseTest {
         BottomBar(tab) {}
     }
 
+    /** The colors are global: the next test starts dark. */
+    @After
+    fun dark() {
+        Dk.now = DarkPalette
+    }
+
     @Test
     fun images() {
         val day = LocalDate.of(2026, 11, 10)
@@ -94,7 +101,7 @@ class ShowcaseTest {
 
         compose.setContent {
             CompositionLocalProvider(LocalStill provides true) {
-                NhTheme(dark = true) {
+                NhTheme {
                     // The room of the status bar.
                     Box(Modifier.fillMaxSize().background(Dk.bg).padding(top = 20.dp)) { screen?.let { (name, content) -> key(name) { content() } } }
                 }
@@ -116,12 +123,15 @@ class ShowcaseTest {
             "loop" to shot("loop") {
                 WithTabs(Tab.LOOP) {
                     LoopScreen(LoopState("DEMO", sync, 72, listOf("07:20", "09:24", "11:26", "13:31", "15:33", "17:10", demo.time(now.minusMinutes(4)))
-                        .map { SyncMark(java.time.LocalTime.parse(it), ok = true) }, 30, 0, storage = 11_600_000L to 15_000_000L, flowInstalled = false,
+                        .map { SyncMark(java.time.LocalTime.parse(it), ok = true) }, 412, 0, storage = 11_600_000L to 15_000_000L, flowInstalled = false,
                         footer = "Loop DEMO. The app reads the Loop by itself when the Loop is near, and every 2 hours.\n" +
-                            "Uses the Polar BLE SDK, © Polar Electro Oy, under the Polar SDK license.", firmware = BandFirmware("1.2.3", now))) {}
+                            "Uses the Polar BLE SDK, © Polar Electro Oy, under the Polar SDK license.", firmware = BandFirmware("1.2.3", now), history = Stored(412, 214_000_000))) {}
                 }
             },
         )
+        // The light mode: one screen, so that CI also compares its colors.
+        Dk.now = LightPalette
+        shots["today-light"] = shot("today-light") { WithTabs(Tab.TODAY) { TodayScreen(today, onFix = {}) } }
         val images = shots.mapValues { Frame.phone(it.value, shrink = 2) } +
             ("hero" to Frame.row(listOf("today", "sleep", "energy", "trends").map { Frame.phone(shots.getValue(it), shrink = 3) }))
 

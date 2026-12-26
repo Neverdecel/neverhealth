@@ -8,6 +8,8 @@ import android.bluetooth.le.ScanFilter
 import android.companion.AssociationRequest
 import android.companion.BluetoothLeDeviceFilter
 import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
@@ -20,7 +22,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,6 +59,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -153,18 +155,34 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Android 15+ draws every app edge to edge. The app is dark (the redesign), so the system bar icons are light.
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-        )
+        followPhone(resources.configuration)
         setContent {
-            NhTheme(dark = true) {
+            NhTheme {
                 Surface(Modifier.fillMaxSize(), color = Dk.bg) {
                     Box(Modifier.safeDrawingPadding()) { Root() }
                 }
             }
         }
+    }
+
+    /**
+     * The user changes the dark or light setting while the app is open. The manifest has `configChanges="uiMode"`: Android
+     * does not start the activity again. Thus all state stays, and the live connection to the Loop too.
+     */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        followPhone(newConfig)
+    }
+
+    /** Take the dark or light setting of the phone for the screens, the system bars and the window behind the screens. */
+    private fun followPhone(config: Configuration) {
+        val dark = config.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        Dk.now = if (dark) DarkPalette else LightPalette
+        // Android 15+ draws every app edge to edge. The icons of the bars are light on the dark screens and dark on the light ones.
+        val clear = android.graphics.Color.TRANSPARENT
+        val bars = if (dark) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, clear)
+        enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+        window.setBackgroundDrawable(ColorDrawable(Dk.bg.toArgb()))
     }
 
     // ── Actions ─────────────────────────────────────────────────────────────
@@ -415,6 +433,7 @@ class MainActivity : ComponentActivity() {
         val blocked = remember(tick) { !setup.bluetoothPermission() || !setup.bluetoothOn() }
         val associated = remember(tick) { setup.associated() }
         val flow = remember(tick / 60) { setup.flowInstalled() }
+        val body = remember(cfg) { cfg.scoreBody() }
         val last = remember(tick) { status.lastLoopSync }
         val failure = remember(tick) { status.lastFailure }
         val now = remember(tick / 60) { LocalDateTime.now() }
@@ -434,10 +453,10 @@ class MainActivity : ComponentActivity() {
                     val scores = SharedScores.get(this@MainActivity)
                     // The first start after an update: the score rows come before the first sync. After a new
                     // method version, the rows of the local copy are calculated again.
-                    if (scores.isEmpty() || scores.method < Scores.METHOD_VERSION || scores.bodyKey != Body.scoreKey(cfg.body.orEmpty())) {
-                        ScoreRows.update(local, scores, SharedOutbox.get(this@MainActivity, cfg), cfg.ftu, now.toLocalDate(), settings = cfg.body.orEmpty())
+                    if (ScoreRows.due(scores, body)) {
+                        ScoreRows.update(local, scores, SharedOutbox.get(this@MainActivity, cfg), body, now.toLocalDate())
                     }
-                    TodayData.load(local, scores, now.toLocalDate(), ScoreRows.vo2max(cfg.ftu))
+                    TodayData.load(local, scores, now.toLocalDate(), body)
                 }.onFailure { status.log("Scherm laden mislukt: ${it.javaClass.simpleName} ${it.message}") }
                     .getOrDefault(emptyList())
             }
@@ -465,7 +484,7 @@ class MainActivity : ComponentActivity() {
             BackHandler { open = null }
             val detail by produceState<Detail?>(null, score, date, last, running) {
                 value = withContext(Dispatchers.IO) {
-                    runCatching { Detail.load(SharedLocal.get(this@MainActivity), SharedScores.get(this@MainActivity), date, cfg.ftuOn(date), now.toLocalDate()) }
+                    runCatching { Detail.load(SharedLocal.get(this@MainActivity), SharedScores.get(this@MainActivity), date, body, now.toLocalDate()) }
                         .onFailure { status.log("Details laden mislukt: ${it.javaClass.simpleName} ${it.message}") }
                         .getOrNull()
                 }
@@ -474,7 +493,7 @@ class MainActivity : ComponentActivity() {
             // sets the time of the read before it writes the score rows, thus read again after its end.
             val usual by produceState<EnergyUsual.Days?>(null, score, date, last, running) {
                 if (score == Score.ENERGY) value = withContext(Dispatchers.IO) {
-                    runCatching { EnergyUsual.load(SharedLocal.get(this@MainActivity), SharedScores.get(this@MainActivity), date, cfg.ftuOn(date)) }
+                    runCatching { EnergyUsual.load(SharedLocal.get(this@MainActivity), SharedScores.get(this@MainActivity), date, body) }
                         .onFailure { status.log("Vergelijking van Energy mislukt: ${it.javaClass.simpleName} ${it.message}") }
                         .getOrDefault(EnergyUsual.Days(null, emptyList()))
                 }
@@ -504,12 +523,12 @@ class MainActivity : ComponentActivity() {
                                     runCatching {
                                         val local = SharedLocal.get(this@MainActivity)
                                         val newest = local.keys(PhoneTraining.KIND).lastOrNull()
-                                        Zones.of(SharedScores.get(this@MainActivity).all(), cfg.ftuOn(LocalDate.now()), cfg.ftu?.maxHr) to
+                                        Zones.of(SharedScores.get(this@MainActivity).all(), body.on(LocalDate.now()), body.highestMax) to
                                             newest?.let { PhoneTraining.parse(local.data(PhoneTraining.KIND, it)) }
-                                    }.getOrDefault(Zones.of(emptyMap(), cfg.ftuOn(LocalDate.now())) to null)
+                                    }.getOrDefault(Zones.of(emptyMap(), body.on(LocalDate.now())) to null)
                                 }
                             }
-                            val s = start ?: (Zones.of(emptyMap(), cfg.ftuOn(LocalDate.now())) to null)
+                            val s = start ?: (Zones.of(emptyMap(), body.on(LocalDate.now())) to null)
                             var placement by remember { mutableStateOf(status.trainingPlacement) }
                             TrainingScreen(
                                 TrainingStart(s.first, sync, s.second, saving = training, placement = placement),
@@ -522,18 +541,19 @@ class MainActivity : ComponentActivity() {
                             val battery = live ?: remember(tick / 10) { status.bandBattery }
                             val storage = remember(last, tick / 10) { status.bandStorage }
                             val firmware = remember(last, tick / 10) { status.bandFirmware }
-                            val files by produceState(Triple(emptyList<SyncMark>(), 0, 0), last, running, tick / 10) {
+                            // It looks at each file of the history, thus only after a read.
+                            val history by produceState<Stored?>(null, last, running) {
+                                value = withContext(Dispatchers.IO) { runCatching { SharedLocal.get(this@MainActivity).stored() }.getOrNull() }
+                            }
+                            val files by produceState(emptyList<SyncMark>() to 0, last, running, tick / 10) {
                                 value = withContext(Dispatchers.IO) {
                                     runCatching {
-                                        val local = SharedLocal.get(this@MainActivity)
-                                        val days = listOf("ble_sleep", "ble_hr247", "ble_daily_summary").flatMap(local::keys).map { it.take(10) }.distinct().size
-                                        Triple(LoopState.syncs(Logs.day.lines(Logs.APP, now.toLocalDate())), days,
-                                            SharedOutbox.get(this@MainActivity, cfg).pending().size)
-                                    }.getOrDefault(Triple(emptyList(), 0, 0))
+                                        LoopState.syncs(Logs.day.lines(Logs.APP, now.toLocalDate())) to SharedOutbox.get(this@MainActivity, cfg).pending().size
+                                    }.getOrDefault(emptyList<SyncMark>() to 0)
                                 }
                             }
                             val cleanup = remember(last, tick / 10) { BandCleanup.notice(CleanupState.get(this@MainActivity).data) }
-                            LoopScreen(LoopState(cfg.deviceId, sync, battery, files.first, files.second, files.third, storage, flow, footer, cleanup, firmware)) { fixBluetooth() }
+                            LoopScreen(LoopState(cfg.deviceId, sync, battery, files.first, history?.days, files.second, storage, flow, footer, cleanup, firmware, history)) { fixBluetooth() }
                         }
                     }
                 }

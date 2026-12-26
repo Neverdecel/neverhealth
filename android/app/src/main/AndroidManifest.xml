@@ -31,10 +31,12 @@
         android:allowBackup="false"
         android:label="neverhealth"
         android:icon="@android:drawable/ic_menu_rotate"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@style/Theme.Neverhealth">
 
+        <!-- uiMode: MainActivity changes the colors itself when the dark or light setting of the phone changes. -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="uiMode"
             android:exported="true"
             android:launchMode="singleTop">
             <intent-filter>

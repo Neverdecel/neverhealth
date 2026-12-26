@@ -232,7 +232,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                     if (stored) return
                     stored = true
                     val begin = SystemClock.elapsedRealtime()
-                    runCatching { ScoreRows.update(local, SharedScores.get(ctx), outbox, cfg.ftu, from, settings = cfg.body.orEmpty()) }
+                    runCatching { ScoreRows.update(local, SharedScores.get(ctx), outbox, cfg.scoreBody(), from) }
                         .onSuccess { status.log("Scores bijgewerkt: $it dag(en), ${SystemClock.elapsedRealtime() - begin} ms") }
                         .onFailure { status.log("Scores berekenen mislukt: ${it.javaClass.simpleName} ${it.message}") }
                     nightPlanned = runCatching { planNightRead(status, local) }
