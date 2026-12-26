@@ -12,8 +12,8 @@ Dutch.
 
 - Install only with `uv run neverhealth phone-setup`. An APK from `./gradlew assembleDebug` has no
   settings in it. The app then shows "This build has no settings".
-- An APK of the GitHub release page (docs/release.md) has no settings. It can update an app that is already set up. After
-  it, `phone-setup` operates only when the `versionCode` here is the same or higher, and with the same debug key.
+- An APK of the GitHub release page (docs/release.md) has no settings. It has another key than the app of
+  `phone-setup`, thus the one cannot update the other. Never uninstall the app to change between them: this deletes its data.
 - The APK of `phone-setup` holds the phone token. Never commit the APK. Never send it to an external service.
 - Never copy `.secrets/storage.key` to the phone.
 - Do not commit or push without the approval of the user.

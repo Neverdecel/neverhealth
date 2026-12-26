@@ -102,20 +102,24 @@ jobs:
         with:
           name: unsigned-apk
           path: unsigned
-      # The key file is the secret. Its alias and its password "android" are the same for each debug key of Android.
+      # The key file and its password are secrets. apksigner reads the password from the environment ("env:"), thus it is
+      # not on a command line and not in a file.
       - name: Sign
         env:
           KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
         run: |
           if [ -z "$KEYSTORE_B64" ]; then echo "::error::The environment release has no secret RELEASE_KEYSTORE_B64"; exit 1; fi
+          if [ -z "$RELEASE_KEYSTORE_PASSWORD" ]; then echo "::error::The environment release has no secret RELEASE_KEYSTORE_PASSWORD"; exit 1; fi
           umask 077
           key="$RUNNER_TEMP/release.keystore"
           trap 'rm -f "$key"' EXIT
           base64 -d <<< "$KEYSTORE_B64" > "$key"
           unset KEYSTORE_B64
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$key" --ks-key-alias androiddebugkey \
-            --ks-pass pass:android --key-pass pass:android --v4-signing-enabled false \
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$key" --ks-key-alias neverhealth \
+            --ks-pass env:RELEASE_KEYSTORE_PASSWORD --key-pass env:RELEASE_KEYSTORE_PASSWORD --v4-signing-enabled false \
             --out "$RUNNER_TEMP/signed.apk" unsigned/app-release-unsigned.apk
+          unset RELEASE_KEYSTORE_PASSWORD
       - name: Check the signed APK and make the draft
         env:
           GH_TOKEN: ${{ github.token }}

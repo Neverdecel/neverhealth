@@ -87,8 +87,8 @@ one Android phone.
 
 - You build the phone app yourself. It needs Android 13 or later. There is no app in a store, no service and no
   iPhone app.
-- An APK on the [release page](https://github.com/Neverdecel/neverhealth/releases) is only an update for an app that is
-  already set up and has the same key. **A new user cannot start with it yet.** See [docs/release.md](docs/release.md).
+- An APK on the [release page](https://github.com/Neverdecel/neverhealth/releases) is a new install. It cannot update the
+  app that you build yourself, and it has no settings yet. **A new user cannot start with it yet.** See [docs/release.md](docs/release.md).
 - Development and use are on Linux. The tool does not run on Windows. macOS is not tested.
 - The messages of the command line are in Dutch. The phone app and the documentation are in English.
 - The first setup needs a Polar account one time, for your body data.
