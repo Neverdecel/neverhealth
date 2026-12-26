@@ -156,6 +156,9 @@ class SyncLoopTest {
 
     @After
     fun stop() {
+        // A read can still be on its way to the foreground when its test ends. Robolectric gives its intent to the test
+        // that runs at that moment, thus the next test counts it. WorkManager refuses the foreground to a cancelled job.
+        wm.cancelAllWork().result.get()
         end()
         db.shutdown()
     }
