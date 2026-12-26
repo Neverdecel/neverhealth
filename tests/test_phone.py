@@ -41,4 +41,12 @@ def test_phone_config_with_the_polar_values(tmp_path, monkeypatch, capsys):
     cfg = build_config(settings, "X")
     assert cfg["polar"] == [base, base | {"from": "2026-11-10", "vo2Max": 42.0}, base | {"from": "2026-11-20", "vo2Max": 44.0}]
     assert cfg["ftu"]["weightKg"] == 76.0 and cfg["ftu"]["vo2Max"] == 42
+    # Two complete snapshots: the newest one goes to the band, also with an incomplete one after it.
+    put("2026-11-15", weight=79.0, vo2_max=43, resting_heart_rate=57)
+    ftu = build_config(settings, "X")["ftu"]
+    assert (ftu["weightKg"], ftu["vo2Max"], ftu["restingHr"]) == (79.0, 43, 57)
+    # The changes of the app come back with a new phone-setup: a new phone does not lose them.
+    change = {"from": "2026-11-21", "written": "2026-11-21T08:00:00Z", "maxHr": 185, "estimated": ["maxHr"]}
+    store.put("_phone_body", "2026-11-21T08-00-00Z", change, source="neverhealth-app")
+    assert build_config(settings, "X")["changes"] == [change]
     assert capsys.readouterr() == ("", "")

@@ -191,7 +191,12 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
 
     private suspend fun work(ctx: Context, mode: String): Result {
         val status = Status(ctx)
-        val cfg = Config.load(ctx) ?: return Result.failure().also { status.log("Geen configuratie") }
+        val cfg = try {
+            Config.load(ctx) ?: return Result.failure().also { status.log("Geen configuratie") }
+        } catch (e: NoMemory) {
+            status.log("Taak $mode niet gestart: ${e.message}")
+            return if (runAttemptCount < BAND_RETRIES) Result.retry() else Result.failure()
+        }
         val setup = Setup(ctx)
         val uploadOnly = mode == MODE_UPLOAD
         val skip = if (uploadOnly) null else skipReason(status, mode)

@@ -135,7 +135,7 @@ src/neverhealth/
   store.py      raw JSON store (envelope with fetched_at)
   remote.py     encrypted copy of data/ in your own bucket (R2)
   phone.py      build, configure and install the phone app (`phone-setup`, `phone-pair`)
-  body.py       body settings: height, weight, birth date, sex, maximum heart rate (`body`)
+  body.py       body settings: height, weight, birth date, sex, heart rates, VO2max (`body`); joins the changes of the app
   build.py      normalisation to DuckDB (schemas at the top)
   timeutil.py   time conventions
   notes.py      read and write data/notes.txt

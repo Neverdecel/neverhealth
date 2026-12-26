@@ -105,6 +105,94 @@ class ConfigUpdateTest {
         assertEquals(second, Config.load(apk(null)))
     }
 
+    /** The values of "About you" stay after an app update, a new `phone-setup`, and an APK without settings. */
+    @Test
+    fun theValuesOfTheAppStay() {
+        val first = Config.load(apk(settings()))!!
+        val prefs = stored()
+        val today = LocalDate.of(2026, 11, 10)
+        BodyStore.of(app).save(first, BodySetting("", maxHr = 181, restingHr = 52, estimated = listOf("maxHr")), today,
+            java.time.Instant.parse("2026-11-10T09:00:00Z")) { throw java.io.IOException("no outbox here") }
+        assertEquals(prefs, stored()) // apart from the configuration
+        val polar = """[{"from":"0001-01-01","sex":"MALE","restingHr":60.0,"maxHr":190.0,"vo2Max":45.0},
+            {"from":"2026-11-20","sex":"MALE","restingHr":55.0,"maxHr":188.0,"vo2Max":47.0}]"""
+        for (config in listOf(settings(), null, settings(bucket = "other-bucket"), settings(polar = polar), null)) {
+            val cfg = Config.load(apk(config))!!
+            assertEquals(BodyValues("MALE", 52.0, 181.0, 45.0), cfg.scoreBody().on(today))
+            assertEquals(190.0, cfg.scoreBody().on(today.minusDays(1)).maxHr!!, 0.0)
+            assertEquals(setOf("maxHr"), cfg.scoreBody().estimatedOn(today))
+            assertEquals(181, cfg.ftuOn(today)!!.maxHr)
+            assertEquals(78.5f, cfg.bodyNow(today).weightKg) // the setting of the laptop
+        }
+        // A later snapshot of Polar gives only the value that the user never set.
+        assertEquals(BodyValues("MALE", 52.0, 181.0, 47.0), Config.load(apk(null))!!.scoreBody().on(LocalDate.of(2026, 11, 20)))
+    }
+
+    /** The list with the write times comes first; the same change from the bucket and from the app counts one time. */
+    @Test
+    fun aPhoneSetupWithTheChangesOfTheApp() {
+        val change = """{"from":"2026-11-10","maxHr":181,"written":"2026-11-10T09:00:00Z"}"""
+        val json = settings().dropLast(1) + ""","changes":[{"from":"2026-11-10","maxHr":170,"written":"2026-11-10T08:00:00+00:00"},$change]}"""
+        val cfg = Config.load(apk(json))!!
+        assertEquals(181.0, cfg.scoreBody().on(LocalDate.of(2026, 11, 10)).maxHr!!, 0.0)
+        val own = Records.gson.fromJson(change, BodySetting::class.java)
+        assertEquals(cfg.settings(), cfg.copy(app = listOf(own)).settings())
+    }
+
+    /** Only an unreadable change in the app: the configuration says so. */
+    @Test
+    fun anUnreadableChangeOfTheApp() {
+        java.io.File(app.filesDir, "body").mkdirs()
+        val file = java.io.File(app.filesDir, "body/2026-11-09T00-00-00Z.json").apply { writeText("{") }
+        val cfg = Config.load(apk(settings()))!!
+        assertTrue(cfg.damaged && cfg.unseen)
+        BodyStore.of(app).seen()
+        assertTrue(Config.load(apk(null))!!.run { damaged && !unseen })
+        java.io.File(file.path + ".damaged").delete()
+        assertTrue(!Config.load(apk(null))!!.damaged)
+    }
+
+    /** Too little memory is not "no settings", and not a configuration without the change. Only a training goes on without it. */
+    @Test
+    fun tooLittleMemoryIsNotAnEmptyConfiguration() {
+        val ctx = apk(settings())
+        BodyStore.of(app).save(Config.load(ctx)!!, BodySetting("", maxHr = 181), LocalDate.of(2026, 11, 10),
+            java.time.Instant.parse("2026-11-10T09:00:00Z")) { throw java.io.IOException("full") }
+        val poor = NoMemoryTest.Poor { true }
+        assertThrows(NoMemory::class.java) { Config.load(ctx, poor) }
+        val training = Config.loadForTraining(ctx, poor)!!
+        assertEquals("00000000", training.deviceId)
+        assertNull(training.app)
+        assertEquals(181, Config.load(ctx)!!.bodyNow(LocalDate.of(2026, 11, 10)).maxHr)
+        assertEquals(Config.load(ctx), Config.loadForTraining(ctx))
+    }
+
+    /**
+     * A change that did not get to the outbox: the next start of the app queues it. The Polar SDK and WorkManager do not
+     * start here, thus onCreate can stop after the queue started. No encryption here: CryptoTest checks it.
+     */
+    @Test
+    fun theStartOfTheAppQueuesTheChanges() {
+        val ctx = apk(settings())
+        BodyStore.of(app).save(Config.load(ctx)!!, BodySetting("", maxHr = 181), LocalDate.of(2026, 11, 10),
+            java.time.Instant.parse("2026-11-10T09:00:00Z")) { throw java.io.IOException("full") }
+        val outbox = Outbox(tmp.newFolder(), Sealer(ByteArray(32)) { m, _ -> m }) { "2026-11-10T10:00:00Z" }
+        val shared = SharedOutbox::class.java.getDeclaredField("instance").apply { isAccessible = true }
+        val handler = Thread.getDefaultUncaughtExceptionHandler()
+        shared.set(null, outbox)
+        try {
+            val start = App()
+            ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java).apply { isAccessible = true }.invoke(start, ctx)
+            try { start.onCreate() } catch (_: Throwable) {}
+            val until = System.nanoTime() + 20_000_000_000
+            while (outbox.pending().isEmpty() && System.nanoTime() < until) Thread.sleep(20)
+            assertEquals(listOf("raw/_phone_body/2026-11-10T09-00-00Z.json.nh"), outbox.pending().map { it.first })
+        } finally {
+            shared.set(null, null)
+            Thread.setDefaultUncaughtExceptionHandler(handler)
+        }
+    }
+
     /** A new user: no settings, thus the app stops at its first screen. */
     @Test
     fun aNewInstallOfAReleaseHasNoSettings() {

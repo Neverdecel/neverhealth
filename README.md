@@ -91,7 +91,7 @@ one Android phone.
   app that you build yourself, and it has no settings yet. **A new user cannot start with it yet.** See [docs/release.md](docs/release.md).
 - Development and use are on Linux. The tool does not run on Windows. macOS is not tested.
 - The messages of the command line are in Dutch. The phone app and the documentation are in English.
-- The first setup needs a Polar account one time, for your body data.
+- You give your body values in the app. A Polar account is not necessary.
 - The scores are not validated. Some constants are provisional. [docs/scores.md](docs/scores.md) names them.
 - Without Polar Flow, the app deletes old files from the band after the upload. This part has no test with a real
   band yet. See [docs/phone-app.md](docs/phone-app.md), "Clean the band".

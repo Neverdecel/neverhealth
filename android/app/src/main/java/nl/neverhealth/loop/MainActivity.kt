@@ -55,6 +55,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -76,6 +77,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
 
 class App : Application() {
     override fun onCreate() {
@@ -84,12 +86,18 @@ class App : Application() {
         // A crash ends up in the app log, which goes to the bucket with the next run.
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler(SdkCrash.handler(previous, Logs::app))
+        // The changes of "About you" that did not get to the outbox.
+        Thread { runCatching { BodyStore.queueAtStart(this) } }.start()
         Loop.init(this)
         // A training that Android stopped: save what its journal holds.
         Thread { TrainingState.recover(this) }.start()
         // Background sync only once the wizard is done; before that it would race the wizard's steps.
-        if (Config.load(this) != null && Setup(this).finished) SyncWorker.schedule(this)
-        else WorkManager.getInstance(this).cancelUniqueWork("periodic")
+        try {
+            if (Config.load(this) != null && Setup(this).finished) SyncWorker.schedule(this)
+            else WorkManager.getInstance(this).cancelUniqueWork("periodic")
+        } catch (e: NoMemory) { // not "no settings": the planned sync stays as it is
+            Logs.app("Start: ${e.message}, de geplande sync blijft staan")
+        }
     }
 }
 
@@ -121,6 +129,8 @@ class MainActivity : ComponentActivity() {
     private var associationMessage by mutableStateOf<String?>(null)
     /** Counts each time the app comes to the front, so a return to the app also starts a sync. */
     private var resumes by mutableIntStateOf(0)
+    /** Counts each change of "About you": the screens then load the configuration again. */
+    private var bodyChanges by mutableIntStateOf(0)
 
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         permissionsAsked = true
@@ -210,6 +220,42 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Store a change of "About you" and send it to the bucket. The screens calculate the scores of today again. */
+    private fun saveBody(cfg: Config, change: BodySetting): Boolean {
+        val status = Status(this)
+        return runCatching {
+            BodyStore.of(this).save(cfg, change) { SharedOutbox.get(this, cfg) }
+            bodyChanges++
+            SyncWorker.sendLogs(this)
+        }.onFailure { status.log("Lichaamsgegevens opslaan mislukt: ${it.javaClass.simpleName}") }.isSuccess
+    }
+
+    /** The screen "About you" with its state: the typed values stay when Android recreates the activity. */
+    @Composable
+    private fun AboutYou(cfg: Config, close: () -> Unit) {
+        val today = LocalDate.now()
+        val peak by produceState<Int?>(null, cfg) {
+            value = withContext(Dispatchers.IO) { runCatching { SharedScores.get(this@MainActivity).all().values.mapNotNull { it.peakHr }.maxOrNull() }.getOrNull() }
+                ?.takeIf { it > 0 }?.roundToInt()
+        }
+        val now = remember(cfg, peak, today) { cfg.bodyNow(today, peak) }
+        var form by rememberSaveable(stateSaver = listSaver<BodyForm, String>({ it.toList() }, { BodyForm.of(it) })) { mutableStateOf(BodyForm.of(now)) }
+        var failed by remember { mutableStateOf(false) }
+        BackHandler { close() }
+        BodyScreen(now, form, today, failed, onForm = { form = it; failed = false }, onBack = close, onSave = {
+            val c = form.check(now, today)
+            when {
+                c.errors.isNotEmpty() -> form = form.copy(tried = true)
+                c.change == null -> {
+                    val done = !now.unseen || runCatching { BodyStore.of(this).seen(); bodyChanges++ }.isSuccess
+                    if (done) close() else failed = true
+                }
+                saveBody(cfg, c.change) -> close()
+                else -> failed = true
+            }
+        })
+    }
+
     private fun enableBluetoothIfOff() {
         if (!Setup(this).bluetoothOn()) enableBluetooth.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
     }
@@ -263,11 +309,19 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Root() {
-        val cfg = remember { Config.load(this) }
+        var tries by remember { mutableIntStateOf(0) }
+        val held = remember { arrayOfNulls<Config>(1) }
+        // Too little memory is not "no settings": the last configuration stays, and the app tries again.
+        val noMemory = remember(bodyChanges, tries) {
+            try { held[0] = Config.load(this); false } catch (e: NoMemory) { true }
+        }
+        if (noMemory) LaunchedEffect(bodyChanges, tries) { delay(5_000); tries++ }
+        val cfg = held[0]
         if (cfg == null) {
             Column(Modifier.padding(24.dp)) {
                 Text("neverhealth", style = MaterialTheme.typography.headlineMedium, color = Dk.ink)
-                Text("This build has no settings. Build the app on the laptop with: uv run neverhealth phone-setup", color = Dk.label)
+                if (noMemory) Text("Your phone has too little free memory at this moment. The app tries again by itself.", color = Dk.label)
+                else Text("This build has no settings. Build the app on the laptop with: uv run neverhealth phone-setup", color = Dk.label)
             }
             return
         }
@@ -342,10 +396,12 @@ class MainActivity : ComponentActivity() {
         var ftuBusy by remember { mutableStateOf(false) }
         var ftuFailure by remember { mutableStateOf<String?>(null) }
         var ftuRound by remember { mutableIntStateOf(0) }
-        if (current == Step.FTU && cfg.ftu != null) LaunchedEffect(ftuRound) {
+        val ftu = remember(cfg) { cfg.ftuOn(LocalDate.now()) }
+        var about by rememberSaveable { mutableStateOf(false) }
+        if (current == Step.FTU && ftu != null) LaunchedEffect(ftuRound) {
             ftuBusy = true
             ftuFailure = null
-            runCatching { Loop.firstTimeUse(cfg.deviceId, cfg.ftuOn(LocalDate.now())!!) }
+            runCatching { Loop.firstTimeUse(cfg.deviceId, ftu) }
                 .onSuccess {
                     setup.ftuNeeded = false
                     CleanupState.get(this@MainActivity).reset(AutoIndex.get(this@MainActivity, cfg.deviceId)) // a band without setup had a factory reset
@@ -367,6 +423,10 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        if (about) {
+            AboutYou(cfg) { about = false }
+            return
+        }
         SetupScreen(
             WizardState(
                 deviceId = cfg.deviceId,
@@ -379,7 +439,7 @@ class MainActivity : ComponentActivity() {
                 permissionsAsked = permissionsAsked,
                 find = FindView(paired?.name, findBusy, progress, findFailure, gaveUp = attempts >= MAX_PROBES && !findBusy),
                 probeSummary = setup.probeSummary,
-                ftu = cfg.ftuOn(LocalDate.now()),
+                ftu = ftu,
                 ftuBusy = ftuBusy,
                 ftuFailure = ftuFailure,
                 associated = state.associated,
@@ -387,6 +447,7 @@ class MainActivity : ComponentActivity() {
                 reading = running,
                 readProgress = progress,
                 readFailure = remember(tick) { status.lastFailure?.let(::readableFailure) },
+                estimated = remember(cfg) { cfg.scoreBody().estimatedOn(LocalDate.now()) },
             ),
             WizardActions(
                 start = { setup.introSeen = true },
@@ -397,6 +458,7 @@ class MainActivity : ComponentActivity() {
                 retryFtu = { ftuRound++ },
                 associate = { associate(setup, status) },
                 skipBackground = { setup.backgroundSkipped = true },
+                aboutYou = { about = true },
             ),
         )
     }
@@ -446,16 +508,19 @@ class MainActivity : ComponentActivity() {
         val liveRaw by LiveBand.raw.collectAsState()
         val liveNow = remember(liveRaw, tick) { LiveNow.of(liveRaw, SystemClock.elapsedRealtime()) }
         // Read again after each sync and at midnight; the old picture stays until the new one is ready.
-        val week by produceState<List<DayView>?>(null, last, running, now.toLocalDate()) {
+        val week by produceState<List<DayView>?>(null, last, running, now.toLocalDate(), body) {
             value = withContext(Dispatchers.IO) {
                 runCatching {
                     val local = SharedLocal.get(this@MainActivity)
                     val scores = SharedScores.get(this@MainActivity)
                     // The first start after an update: the score rows come before the first sync. After a new
                     // method version, the rows of the local copy are calculated again.
-                    if (ScoreRows.due(scores, body)) {
-                        ScoreRows.update(local, scores, SharedOutbox.get(this@MainActivity, cfg), body, now.toLocalDate())
-                    }
+                    // An error here does not take the days off the screen: they show with the rows that are there.
+                    runCatching {
+                        if (ScoreRows.due(scores, body)) {
+                            ScoreRows.update(local, scores, SharedOutbox.get(this@MainActivity, cfg), body, now.toLocalDate())
+                        }
+                    }.onFailure { status.log("Scores bijwerken mislukt: ${it.javaClass.simpleName} ${it.message}") }
                     TodayData.load(local, scores, now.toLocalDate(), body)
                 }.onFailure { status.log("Scherm laden mislukt: ${it.javaClass.simpleName} ${it.message}") }
                     .getOrDefault(emptyList())
@@ -478,11 +543,12 @@ class MainActivity : ComponentActivity() {
         // The chosen day and the open detail screen stay when Android recreates the activity.
         var day by rememberSaveable { mutableStateOf<String?>(null) }
         var open by rememberSaveable { mutableStateOf<String?>(null) }
+        var about by rememberSaveable { mutableStateOf(false) }
         val score = open?.let { runCatching { Score.valueOf(it) }.getOrNull() }
         if (score != null) {
             val date = day?.let(LocalDate::parse) ?: now.toLocalDate()
             BackHandler { open = null }
-            val detail by produceState<Detail?>(null, score, date, last, running) {
+            val detail by produceState<Detail?>(null, score, date, last, running, body) {
                 value = withContext(Dispatchers.IO) {
                     runCatching { Detail.load(SharedLocal.get(this@MainActivity), SharedScores.get(this@MainActivity), date, body, now.toLocalDate()) }
                         .onFailure { status.log("Details laden mislukt: ${it.javaClass.simpleName} ${it.message}") }
@@ -491,7 +557,7 @@ class MainActivity : ComponentActivity() {
             }
             // The comparison reads up to 28 earlier days. The screen does not wait for it. [running]: the sync worker
             // sets the time of the read before it writes the score rows, thus read again after its end.
-            val usual by produceState<EnergyUsual.Days?>(null, score, date, last, running) {
+            val usual by produceState<EnergyUsual.Days?>(null, score, date, last, running, body) {
                 if (score == Score.ENERGY) value = withContext(Dispatchers.IO) {
                     runCatching { EnergyUsual.load(SharedLocal.get(this@MainActivity), SharedScores.get(this@MainActivity), date, body) }
                         .onFailure { status.log("Vergelijking van Energy mislukt: ${it.javaClass.simpleName} ${it.message}") }
@@ -499,6 +565,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
             DetailScreen(score, detail, now, usual = usual) { open = null }
+        } else if (about) {
+            AboutYou(cfg) { about = false }
         } else {
             var tab by rememberSaveable { mutableStateOf(Tab.TODAY.name) }
             val current = runCatching { Tab.valueOf(tab) }.getOrDefault(Tab.TODAY)
@@ -518,7 +586,7 @@ class MainActivity : ComponentActivity() {
                             TrendsScreen(TrendsState(now.toLocalDate(), rows))
                         }
                         Tab.TRAINING -> {
-                            val start by produceState<Pair<Zones, PhoneTraining?>?>(null, last, training) {
+                            val start by produceState<Pair<Zones, PhoneTraining?>?>(null, last, training, body) {
                                 value = withContext(Dispatchers.IO) {
                                     runCatching {
                                         val local = SharedLocal.get(this@MainActivity)
@@ -531,7 +599,9 @@ class MainActivity : ComponentActivity() {
                             val s = start ?: (Zones.of(emptyMap(), body.on(LocalDate.now())) to null)
                             var placement by remember { mutableStateOf(status.trainingPlacement) }
                             TrainingScreen(
-                                TrainingStart(s.first, sync, s.second, saving = training, placement = placement),
+                                TrainingStart(s.first, sync, s.second, saving = training, placement = placement,
+                                    // A training that showed a higher heart rate replaces the estimate.
+                                    estimated = body.estimatedOn(LocalDate.now()).filter { it != "maxHr" || s.first.max <= (body.on(LocalDate.now()).maxHr ?: 0.0) }.toSet()),
                                 onStart = ::startTraining, onFix = { fixBluetooth() },
                                 onPlacement = { placement = it; status.trainingPlacement = it },
                             )
@@ -553,7 +623,8 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                             val cleanup = remember(last, tick / 10) { BandCleanup.notice(CleanupState.get(this@MainActivity).data) }
-                            LoopScreen(LoopState(cfg.deviceId, sync, battery, files.first, history?.days, files.second, storage, flow, footer, cleanup, firmware, history)) { fixBluetooth() }
+                            LoopScreen(LoopState(cfg.deviceId, sync, battery, files.first, history?.days, files.second, storage, flow, footer, cleanup, firmware, history,
+                                about = aboutLine(cfg.bodyNow(LocalDate.now()))), onAbout = { about = true }) { fixBluetooth() }
                         }
                     }
                 }

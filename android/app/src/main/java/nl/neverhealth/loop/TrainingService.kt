@@ -73,7 +73,7 @@ object TrainingState {
 
     /** The record goes to the local copy (for the screens and the scores) and to the outbox (for R2). */
     fun save(ctx: Context, rec: Recorder) {
-        val cfg = Config.load(ctx) ?: return
+        val cfg = Config.loadForTraining(ctx) ?: return
         val data = rec.record(BuildConfig.VERSION_NAME)
         val key = PhoneTraining.key(rec.start)
         SharedLocal.get(ctx).put(PhoneTraining.KIND, key, PhoneTraining.SOURCE, data)
@@ -83,7 +83,8 @@ object TrainingState {
         // the phone scores of a recovered training of an older day can stay without it (the laptop has it). A later
         // delete is not safe here: begin() writes the next journal to the same file. To correct: rename the journal
         // before the save, and delete that file after the score update.
-        thread { runCatching { ScoreRows.update(SharedLocal.get(ctx), SharedScores.get(ctx), SharedOutbox.get(ctx, cfg), cfg.scoreBody(), rec.start.toLocalDate()) } }
+        // The scores load the configuration again: they never run without the body changes of the app.
+        thread { runCatching { ScoreRows.update(SharedLocal.get(ctx), SharedScores.get(ctx), SharedOutbox.get(ctx, cfg), Config.load(ctx)!!.scoreBody(), rec.start.toLocalDate()) } }
     }
 }
 
@@ -138,7 +139,7 @@ class TrainingService : Service() {
 
     private fun begin(sport: Sport, placement: Placement) {
         if (recorder != null) return
-        val cfg = Config.load(this)
+        val cfg = runCatching { Config.loadForTraining(this) }.onFailure { status.log("Training: ${it.message}") }.getOrNull()
         gpsAllowed = sport.gps && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         val type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
             (if (gpsAllowed) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0)

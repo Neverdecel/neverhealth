@@ -75,9 +75,11 @@ score.
 
 ## Body settings
 
-The user sets height, weight, birth date, sex and maximum heart rate on the
-laptop. A new value applies from the day on which the user sets it. Earlier days keep their scores.
-This is not a change of a score method.
+The user gives height, weight, birth date, sex, maximum heart rate, resting heart rate and VO2max in the
+app, on the screen *About you* of the Loop tab. A new value applies from the day on which the user sets
+it. Earlier days keep their scores. This is not a change of a score method.
+
+The laptop can also set the first five values:
 
 ```bash
 uv run neverhealth body                          # show the values of today
@@ -88,22 +90,86 @@ uv run neverhealth body --sex man --birth-date 1990-05-01 --height 182
 ### Source of the values
 
 1. The base comes from the snapshots of Polar (`physical_info`). See "The Polar snapshots".
-2. Each command writes a record `raw/body_settings/<date>.json` with the field `from`. A second command
-   on the same date keeps the fields of the first. `neverhealth sync` sends the record to the bucket,
-   encrypted, as each raw record.
-3. The value of a date is the base, then each record with `from` on or before the date, in the order
-   of `from`. A field that was never set keeps the value of Polar.
-4. `neverhealth phone-setup` writes the base and all records into the app. `body.py` and `Body.kt`
-   have the same rules for the base and for the records. Both run `tests/fixtures/body/cases.json`.
+2. Each change in the app writes a record with the field `from`, the time `written`, and only the values that
+   changed. The app keeps the records in `files/body/`, apart from its configuration. Thus they stay after an app
+   update and after a new `phone-setup`. A copy of each record goes to the bucket as its own object
+   `raw/_phone_body/<time>.json`. No change replaces an object of a different change.
+3. Each command on the laptop writes a record `raw/body_settings/<date>.json` with the field `from`. A second
+   command on the same date keeps the fields of the first. `written` holds the time of each field.
+   `neverhealth sync` sends the record to the bucket, encrypted, as each raw record.
+4. The value of a date is the base, then each change of the app and of the laptop with `from` on or before the date.
+   The later `from` wins. For an equal `from`, the last written value wins, for each field. A field that was never
+   set keeps the value of Polar.
+5. `neverhealth phone-setup` writes the base and all records of the laptop and of the bucket into the app. `body.py`
+   and `Body.kt` have the same rules for the base and for the records. Both run `tests/fixtures/body/cases.json`.
 
-A damaged record stops each command that reads it, with the name of the file.
+### Bad records
+
+The app and the laptop count only a record that they can have written: dates as `YYYY-MM-DD`, a time with a time zone,
+the values within the limits of the app, and whole numbers for the heart rates and the VO2max. The rules are in
+`body.py` and `BodyReader` (`Body.kt`). Both read the records of `hostile` in the shared cases.
+
+- **On the laptop**, a bad record does not count, and each command that reads it prints the name of the file. It does
+  not stop the command. A bad object in the bucket comes back with each `sync`, thus a stop would block the scores for
+  ever.
+- No command deletes or replaces a bad record. `neverhealth body` stops when the record of the same date is damaged.
+- `phone-setup` does not write a bad record into the app. The app also ignores one in its configuration.
+- **In the app**, an unreadable file stays, and *About you* shows a line until the next tap on Save. While such a file
+  exists, the app never asks for first values again.
+- Without the bad record, a score can differ. After you repair or replace the file, the next `build` gives the scores
+  with it.
+
+### The first values
+
+When there is no value of Polar, of the laptop or of the app, the first values of the app apply to all days: `from`
+is `0001-01-01`. The app then asks for all seven values. The app calculates the last 22 days again. The laptop
+calculates all days. A correction on the same day replaces the first values for all days: it is a new record, also with
+`from` `0001-01-01`. From the next day on, a change applies from its own day.
+
+The day of the first values is the local date of the oldest `written`. When the laptop set a value after the first
+values, a correction applies from its own day. A snapshot of Polar and a value of the laptop are never first values.
+
+These values stay above a later snapshot of Polar.
+
+**A second set of first values.** A new phone or an erased app does not always know the first values, and can ask for them
+again. Only the oldest set applies to all days. A record with `from` `0001-01-01` that was written more than 48 hours
+after the oldest such record applies from its own date (UTC). Thus the earlier scores do not change.
+
+**Limit: time zones.** The app uses the time zone of the moment, thus after a flight the change of a day can start one
+day earlier or later.
+
+**Limit: first values with a wrong clock, or without the data of the laptop.** When the clock of the phone is far wrong at
+the first values, their `written` is also wrong, and the 48-hour rule can then use the wrong set for all days. When only the
+laptop has data of Polar and the app does not know it, the app asks for first values, and on the laptop these come above
+the values of Polar for all days: earlier scores can change.
+
+### Estimated values
+
+A user can choose "I don't know" for three values. The app then calculates an estimate one time and stores it as the
+value. A birthday or a later weight does not change it. When the user corrects the birth date or the sex, the app
+calculates the estimates from it again, and on the day of the first values also after a new weight. "I don't know" after
+an empty field also gives a new estimate. The new estimate applies from the same day as each other change. The field `estimated` of the record holds the names. The app
+shows the word "estimated" on *About you*, and with Load, Energy and the heart rate zones that use the value.
+
+| Value | Estimate | Source |
+|---|---|---|
+| Maximum heart rate | 208 − 0.7 × age | Tanaka et al. 2001 |
+| VO2max | 79.9 − 0.39 × age − 13.7 (female) − 0.28 × weight in kg | Myers et al. 2017 |
+| Resting heart rate | 60 | The start value of the zones |
+
+- The estimate is a whole number. The first two are for the ages 20 to 79. For a different age, the app asks for the
+  value. It also asks when the VO2max is not from 10 to 95, the limits of the Loop.
+- An estimate can be far from the real value.
+- When a training showed a heart rate above an estimated maximum, the app uses the measured value, and the word
+  "estimated" does not show for it.
 
 **Limit: two laptops.** When two laptops set a value on the same date, `sync` keeps only the record
 that was written last. The fields that only the other record had are lost. Set body values on one
 laptop.
 
-Without `physical_info`, the settings have no effect. There is no command for a start date in the past.
-The record holds `from`, thus such a command stays possible.
+Without a resting and a maximum heart rate for a date, from Polar or from the user, the heart rate has no effect on
+its scores. There is no start date in the past, apart from the first values. The record holds `from`, thus it stays
+possible.
 
 ### The Polar snapshots
 
@@ -144,8 +210,8 @@ the 28 days before a date.
 - An app from before this rule does not know which base its rows used. At the first start after the update, an app
   with one base calculates nothing again. An app with more bases calculates the last 22 days again.
 - Older days on the phone keep their values. Thus they can differ from the laptop after a change of an old base.
-- Without a snapshot that has all values for the setup of the band, the app cannot set up a band after a factory
-  reset. The scores still use the values that Polar gave.
+- The setup of the band after a factory reset needs a snapshot with all values, or all seven values of the user. If
+  not, the app opens *About you* first. The scores still use the values that Polar gave.
 
 ### Effect of each value
 
@@ -153,7 +219,9 @@ the 28 days before a date.
 |---|---|
 | Maximum heart rate | TRIMP, Load, the physical load of Energy and the training zones, from `from` |
 | Sex | TRIMP (information) from `from`, and the setup of the band |
-| Birth date, height, weight | No effect on a score. The band gets them only at its setup, after a factory reset. |
+| Resting heart rate | TRIMP (information) and the training zones, from `from`. Load and Energy use the measured daytime value. |
+| VO2max | Load and the physical load of Energy, from `from` |
+| Birth date, height, weight | No direct effect on a score. The app uses birth date and weight for an estimate. The band gets them only at its setup, after a factory reset. |
 
 A change of birth date does not change the maximum heart rate.
 
@@ -174,7 +242,7 @@ with a peak below the value of Polar and above a new, lower setting.
 
 ### Days between the command and the install
 
-The phone gets a new value only with the next `phone-setup`. At its first start, the app calculates
+A change in the app applies at once. The phone gets a new value of the laptop only with the next `phone-setup`. At its first start, the app calculates
 TRIMP, Load and Energy again for the days from `from`, and the arc of Load. It takes the daytime resting heart
 rate, the raised limit and the Readiness values from the stored rows. Thus no other value changes.
 
@@ -355,7 +423,7 @@ explain it. The cause does not matter. The research is in
 |---|---|---|
 | 33.6 MET-hours (Load 100) | (2.4 − 1) × 24: a PAL of 2.4 | FAO/WHO/UNU (2004): a PAL of 2.40 or more is difficult to keep for a long period |
 | MET_hr | The percent heart rate reserve is equal to the percent oxygen uptake reserve | Swain and Leutholtz (1997) |
-| VO2max | `physical_info.vo2_max` of the date, see "The Polar snapshots" | |
+| VO2max | The value of the date, see "Body settings" | |
 
 The method assumes that the MET of the band is equal to the activity cost of FAO/WHO/UNU (a multiple
 of the basal metabolic rate). Then PAL ≈ 1 + A / 24. Load 50 is PAL 1.7 and Load 71 is PAL 2.0.
@@ -394,7 +462,7 @@ The column `trimp` keeps the TRIMP of Banister (method version 1). It does not c
 |---|---|
 | a, b (male) | 0.64, 1.92 |
 | a, b (female) | 0.86, 1.67 |
-| rest, max | Rest: `physical_info.resting_hr` of the date, see "The Polar snapshots". Max: see "Body settings". |
+| rest, max | The values of the date, see "Body settings" |
 
 The training mode uses the same rest and max for its zones. When a training shows a heart rate above
 max, the app uses that heart rate as the new max (see "Body settings", "A measured peak").

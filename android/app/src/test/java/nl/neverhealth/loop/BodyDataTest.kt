@@ -177,6 +177,154 @@ class BodyDataTest {
             body(first, later).on(start), 205.0))
     }
 
+    // ── Changes in the app ──────────────────────────────────────────────────
+
+    /**
+     * "A change applies from today": each earlier row stays equal, also with more than one snapshot of Polar, and with
+     * days that are in the archive. The row of today is equal to that of an app with the change from the start.
+     */
+    @Test
+    fun aChangeInTheAppChangesNoEarlierRow() {
+        for (polar in listOf(listOf(first), listOf(first, later), listOf(first, later, first.copy(from = "${day.minusDays(2)}", vo2Max = 60.0)))) {
+            var clock = day.minusDays(20)
+            val local = LocalStore(tmp.newFolder()) { clock }.apply { energyDay(EnergyDay.WALK, day, day.atTime(20, 0), history = 45) }
+            val scores = ScoreStore(tmp.newFolder())
+            ScoreRows.update(local, scores, null, BodyData(polar), clock, clock)
+            // 20 days later: the older days go to the archive, and their rows stay.
+            clock = day
+            local.prune()
+            ScoreRows.update(local, scores, null, BodyData(polar), day.minusDays(20), day)
+            assertTrue(local.archive.files().any())
+            val before = scores.all()
+            assertTrue("${before.size}", before.keys.min() < day.minusDays(40))
+            for (change in listOf(BodySetting("$day", maxHr = 215), BodySetting("$day", vo2Max = 30), BodySetting("$day", restingHr = 45, sex = "FEMALE", maxHr = 170))) {
+                val body = BodyData(polar, listOf(change.copy(written = "2026-11-10T09:00:00Z")))
+                assertTrue(ScoreRows.due(scores, body))
+                // As the sync does it: it also calculates yesterday again.
+                ScoreRows.update(local, scores, null, body, day.minusDays(1), day)
+                val after = scores.all()
+                assertEquals(before - day, after - day)
+                assertNotEquals("$change", before[day], after[day])
+                assertFalse(ScoreRows.due(scores, body))
+                // Back to the values before it, on the same day.
+                ScoreRows.update(local, scores, null, BodyData(polar), day, day)
+                assertEquals(before, scores.all())
+            }
+        }
+    }
+
+    /** 200, then 210, then 200 again: the rows follow each step. */
+    @Test
+    fun aValueThatComesBackOnTheSameDay() {
+        val scores = fresh(body(first))
+        val steps = mutableListOf<BodySetting>()
+        for ((i, max) in listOf(200, 210, 200).withIndex()) {
+            steps += BodySetting("$day", maxHr = max, written = "2026-11-10T09:0$i:00Z")
+            val b = BodyData(listOf(first), steps.toList())
+            assertTrue("step $i", ScoreRows.due(scores, b))
+            update(scores, b)
+            assertEquals(max.toDouble(), scores.all().getValue(day).hrMax)
+        }
+        // Also the two values that an earlier app did not have.
+        for ((i, change) in listOf(BodySetting("$day", restingHr = 50), BodySetting("$day", restingHr = 55), BodySetting("$day", vo2Max = 40),
+            BodySetting("$day", vo2Max = 50)).withIndex()) {
+            steps += change.copy(written = "2026-11-10T09:1$i:00Z")
+            assertTrue("$change", ScoreRows.due(scores, BodyData(listOf(first), steps.toList())))
+            update(scores, BodyData(listOf(first), steps.toList()))
+        }
+    }
+
+    /** Without any body data, the first base also gives the earlier days their heart rate part. */
+    @Test
+    fun theFirstBaseGivesTheEarlierDaysTheirValues() {
+        val scores = fresh(BodyData(emptyList()))
+        assertNull(scores.all().getValue(day.minusDays(4)).hrMax)
+        val base = BodySetting(Body.OLDEST, "FEMALE", "1990-01-01", 172f, 66f, 183, 60, 34, listOf("maxHr"), "2026-11-10T08:00:00Z")
+        val one = BodyData(emptyList(), listOf(base))
+        assertTrue(ScoreRows.due(scores, one))
+        update(scores, one)
+        val want = fresh(one).all()
+        for (i in 0L..22L) assertEquals("day $i", want[day.minusDays(i)], scores.all()[day.minusDays(i)])
+        assertEquals(183.0, scores.all().getValue(day.minusDays(4)).hrMax)
+        // A correction on the same day: the earlier days follow it.
+        val fixed = BodyData(emptyList(), listOf(base, BodySetting(Body.OLDEST, maxHr = 195, written = "2026-11-10T08:30:00Z")))
+        assertTrue(ScoreRows.due(scores, fixed))
+        update(scores, fixed)
+        val right = fresh(fixed).all()
+        for (i in 0L..22L) assertEquals("day $i", right[day.minusDays(i)], scores.all()[day.minusDays(i)])
+        assertEquals(195.0, scores.all().getValue(day.minusDays(4)).hrMax)
+        update(scores, one)
+        val before = scores.all()
+        update(scores, BodyData(emptyList(), listOf(base, BodySetting("$day", maxHr = 200, written = "2026-11-10T09:00:00Z"))))
+        assertEquals(before - day, scores.all() - day)
+        assertEquals(200.0, scores.all().getValue(day).hrMax)
+    }
+
+    /** The line of an app from before the two new values stays the same: no row starts again after the update. */
+    @Test
+    fun theKeyOfThePresentSettingsStays() {
+        assertEquals(listOf("2026-11-05 null 180", "2026-11-08 FEMALE null"),
+            Body.scoreKey(listOf(BodySetting("2026-11-08", sex = "FEMALE", weightKg = 80f), BodySetting("2026-11-05", maxHr = 180), BodySetting("2026-11-06", weightKg = 81f))))
+    }
+
+    /** The word "estimated" on the screens of Load and Energy, and not when a training showed a higher heart rate. */
+    @Test
+    fun theDetailOfADateKnowsItsEstimates() {
+        val b = BodyData(listOf(first), listOf(BodySetting("$start", maxHr = 183, vo2Max = 34, estimated = listOf("maxHr", "vo2Max"))))
+        val scores = fresh(b)
+        assertEquals(emptySet<String>(), Detail.load(store, scores, start.minusDays(1), b, day).estimated)
+        assertEquals(setOf("maxHr", "vo2Max"), Detail.load(store, scores, day, b, day).estimated)
+        scores.put(scores.all().getValue(day).copy(hrMax = 191.0))
+        assertEquals(setOf("vo2Max"), Detail.load(store, scores, day, b, day).estimated)
+    }
+
+    /** test_body.py on the laptop reads the same records. A bad one does not count, and the configuration stays readable. */
+    @Test
+    fun hostileRecords() {
+        val file = JsonParser.parseString(File(System.getProperty("nh.scoreCases"), "../body/cases.json").readText()).asJsonObject
+        val hostile = file["hostile"].asJsonArray.map { it.asString }
+        assertTrue(hostile.size > 50)
+        val good = """{"from":"2026-12-01","maxHr":185,"written":"2026-12-01T08:00:00Z"}"""
+        for (text in hostile) {
+            // Text that is not JSON at all cannot be a part of the configuration.
+            val json = runCatching { JsonParser.parseString(text) }.getOrNull() ?: continue
+            assertNull(text, BodyReader.read(json))
+            val cfg = Gson().fromJson("""{"deviceId":"X","body":[$text],"changes":[$text,$good,null]}""", Config::class.java)
+            assertEquals(text, listOf(185), cfg.settings().map { it.maxHr })
+            // As Config.load stores it.
+            assertEquals(cfg.settings(), Gson().fromJson(Gson().toJson(cfg), Config::class.java).settings())
+        }
+        // The score update runs with all of them together.
+        val all = hostile.filter { runCatching { JsonParser.parseString(it) }.isSuccess && it != "{" }.joinToString(",")
+        val base = """{"from":"2026-11-05","maxHr":205,"written":"2026-11-05T08:00:00Z"}"""
+        val settings = Gson().fromJson("""{"changes":[$all,$base]}""", Config::class.java).settings()
+        assertEquals(fresh(BodyData(listOf(first), Gson().fromJson("[$base]", Array<BodySetting>::class.java).toList())).all(), fresh(BodyData(listOf(first), settings)).all())
+        val correct = file["correct"].asJsonArray.map { Gson().fromJson(it.asString, BodySetting::class.java) }
+        assertEquals(listOf(100, 230, null), correct.map { it!!.maxHr })
+        assertEquals(listOf(30f, 299.9f, null), correct.map { it.weightKg })
+    }
+
+    /** test_body.py on the laptop runs the same cases. */
+    @Test
+    fun sharedChanges() {
+        val gson = Gson()
+        val cases = JsonParser.parseString(File(System.getProperty("nh.scoreCases"), "../body/cases.json").readText()).asJsonObject["changes"].asJsonArray
+        assertTrue(cases.size() >= 5)
+        for (c in cases.map { it.asJsonObject }) {
+            val polar = c["snapshots"].asJsonArray.map { gson.fromJson(it, PolarBase::class.java) }
+            val settings = c["settings"].asJsonArray.map { gson.fromJson(it, BodySetting::class.java) }
+            for (order in listOf(settings, settings.reversed())) {
+                val data = BodyData(polar, order)
+                for ((date, want) in c["expect"].asJsonObject.entrySet()) {
+                    assertEquals("${c["name"]} $date", gson.fromJson(want, BodyValues::class.java), data.on(LocalDate.parse(date)))
+                }
+                for ((date, want) in c["estimated"].asJsonObject.entrySet()) {
+                    assertEquals("${c["name"]} $date", want.asJsonArray.map { it.asString }.toSet(), data.estimatedOn(LocalDate.parse(date)))
+                }
+            }
+        }
+    }
+
     /** test_body.py on the laptop runs the same cases. */
     @Test
     fun sharedPolarCases() {
