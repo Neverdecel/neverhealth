@@ -1,6 +1,6 @@
 # What the app does
 
-This document shows each feature of the neverhealth phone app (version 0.19.0). For each feature, it tells what you
+This document shows each feature of the neverhealth phone app (version 0.20.0). For each feature, it tells what you
 see, which question it answers, and what its limits are.
 
 All images show one invented person on one invented day. The screens are the real screens of the app. A test makes the
@@ -199,7 +199,7 @@ range. For 6 months, each bar is one week.
 
 **The question:** Which nights were not normal for me, and what happened then?
 
-This screen is new after version 0.19.0. Open it with the card *Unusual periods* at the end of the Trends tab.
+Open this screen with the card *Unusual periods* at the end of the Trends tab.
 
 **What you see:**
 
@@ -276,6 +276,9 @@ ride.
 
 The app shows a button only when it needs you, for example when Bluetooth is off.
 
+Without a bucket, all data stays on the phone. The tab then shows only the way from the band to the phone, a warning that there
+is no backup, and *Share the app log*. The shared log holds no device ID, no Bluetooth address and no measured value.
+
 **Limits:**
 
 - The app does not update the firmware of the band. Polar Flow does this.
@@ -283,6 +286,7 @@ The app shows a button only when it needs you, for example when Bluetooth is off
 - An app before this function deleted its days after 30 days. The history on the phone does not get these days back.
 - With less than 1 GB of free space on the phone, the app shows a line. It continues to pack, because this gives space.
   When a day does not fit for the packing, it stays as it is. The app deletes nothing.
+- Without a bucket, the app deletes nothing from the band. The band can become full after some weeks.
 - Without Polar Flow, the app deletes old files from the band after the upload. This part has no test with a real band
   yet. See [phone-app.md](phone-app.md), "Clean the band".
 - Polar Flow on the same phone deletes data from the band after it reads it. Then this app does not get everything.

@@ -58,8 +58,13 @@ object Records {
  * A pending file is the sealed object and then [END] and the SHA-256 of the object. Only the phone uses this end: the
  * upload checks it and removes it ([sealed]). The phone cannot decrypt the object, thus this is the only proof that the
  * file is complete. It is in the file itself, because a power loss can also damage the index.
+ *
+ * [sealer] null: there is no storage. Then no file waits: only the index remembers what changed, for the count of a read.
  */
-class Outbox(private val dir: File, private val sealer: Sealer, private val now: () -> String = { Instant.now().toString() }) {
+class Outbox(private val dir: File, private val sealer: Sealer?, private val now: () -> String = { Instant.now().toString() }) {
+    /** Records go to a storage. */
+    val uploads: Boolean get() = sealer != null
+
     /** [name] and [etag]: the object that this phone wrote last, and that the next version may replace. */
     private data class Entry(val sha256: String, val first: String, val name: String? = null, val etag: String? = null)
 
@@ -96,13 +101,15 @@ class Outbox(private val dir: File, private val sealer: Sealer, private val now:
         val prev = index[id]
         if (prev?.sha256 == sha) return false
         val fetched = now()
-        val sealed = sealer.seal(Records.envelope(kind, safe, source, prev?.first ?: fetched, fetched, tree))
-        // The file first, then the index: after a crash between the two, the next read queues the record again.
-        val file = File(pendingDir, "$kind~$safe.json.nh")
-        if (!based && isHealth(kind)) sealed(file)?.let { old ->
-            store(File(pendingDir, partName(kind, safe, old).removePrefix("raw/").replaceFirst("/", "~")), old)
+        if (sealer != null) {
+            val sealed = sealer.seal(Records.envelope(kind, safe, source, prev?.first ?: fetched, fetched, tree))
+            // The file first, then the index: after a crash between the two, the next read queues the record again.
+            val file = File(pendingDir, "$kind~$safe.json.nh")
+            if (!based && isHealth(kind)) sealed(file)?.let { old ->
+                store(File(pendingDir, partName(kind, safe, old).removePrefix("raw/").replaceFirst("/", "~")), old)
+            }
+            store(file, sealed)
         }
-        store(file, sealed)
         index[id] = Entry(sha, prev?.first ?: fetched, prev?.name.takeIf { based }, prev?.etag.takeIf { based })
         saveIndex()
         return true
@@ -204,7 +211,9 @@ object SharedOutbox {
     private var instance: Outbox? = null
 
     fun get(ctx: Context, cfg: Config): Outbox = instance ?: synchronized(this) {
-        instance ?: Outbox(File(ctx.filesDir, "outbox"), Sealer.fromBase64(cfg.publicKey, Sodium::seal)).also { instance = it }
+        // Its own directory without storage: when a storage comes later, its index is empty and each record goes up.
+        instance ?: (if (cfg.hasStorage) Outbox(File(ctx.filesDir, "outbox"), Sealer.fromBase64(cfg.publicKey, Sodium::seal))
+        else Outbox(File(ctx.filesDir, "outbox-local"), null)).also { instance = it }
     }
 }
 

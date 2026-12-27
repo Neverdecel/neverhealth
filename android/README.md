@@ -16,8 +16,8 @@ export ANDROID_HOME=~/Android/Sdk
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
-This APK has no settings in it. The app then shows "This build has no settings". To make an APK for your
-own phone, see "Install and configure". For the APK of the release page, see [../docs/release.md](../docs/release.md).
+This APK has no settings in it. The app then finds the Loop itself and keeps all data on the phone. To make an APK with your
+own storage in it, see "Install and configure". For the APK of the release page, see [../docs/release.md](../docs/release.md).
 
 The unit tests check these items:
 

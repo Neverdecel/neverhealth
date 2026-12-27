@@ -393,6 +393,8 @@ class BandCleaner(
     }
 
     private suspend fun clean(started: LocalDateTime, today: LocalDate, read: SyncSummary) {
+        // The phone would have the only copy of a deleted day.
+        if (!outbox.uploads) return say(today, "Opruimen staat uit: er is geen opslag, de Loop houdt zijn gegevens")
         state.data.stopped?.let { return say(today, "Automatisch opruimen staat uit: $it") }
         val open = state.data.open
         // Nothing to do: no count of the band, thus no longer read.

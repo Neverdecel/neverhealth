@@ -70,6 +70,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -347,11 +348,10 @@ class MainActivity : ComponentActivity() {
         }
         if (notRead) LaunchedEffect(bodyChanges, tries) { delay(5_000); tries++ }
         val cfg = held[0]
-        if (cfg == null) {
+        if (cfg == null && notRead) {
             Column(Modifier.padding(24.dp)) {
                 Text("neverhealth", style = MaterialTheme.typography.headlineMedium, color = Dk.ink)
-                if (notRead) Text("The app cannot read its settings at this moment. It tries again by itself.", color = Dk.label)
-                else Text("This build has no settings. Build the app on the laptop with: uv run neverhealth phone-setup", color = Dk.label)
+                Text("The app cannot read its settings at this moment. It tries again by itself.", color = Dk.label)
             }
             return
         }
@@ -365,27 +365,43 @@ class MainActivity : ComponentActivity() {
             }
         }
         val finished = remember(tick) { setup.finished }
-        if (finished) {
+        if (finished && cfg != null) {
             HomeScreen(cfg, setup, status, tick)
             return
         }
         Wizard(cfg, setup, status, tick)
     }
 
-    /** The setup wizard: the steps run here, the screen is [SetupScreen]. */
+    /** Let the user send the app log with an app of their choice ([LogShare]). */
+    private fun shareLog(deviceId: String?) {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, Logs.share(BuildConfig.VERSION_NAME, deviceId))
+        startActivity(Intent.createChooser(send, "Share the app log"))
+    }
+
+    /** Store the band that the user chose. The screens load the configuration again. */
+    private fun chooseBand(band: FoundBand, status: Status) {
+        runCatching { Config.choose(this, band.id) }
+            .onSuccess { status.log("Loop gekozen op de telefoon${if (band.paired) " (al gekoppeld)" else ""}"); bodyChanges++ }
+            .onFailure { status.log("Loop kiezen mislukt: ${it.javaClass.simpleName} ${it.message}") }
+    }
+
+    /** The setup wizard: the steps run here, the screen is [SetupScreen]. [cfg] null: the user did not choose a band yet. */
     @Composable
-    private fun Wizard(cfg: Config, setup: Setup, status: Status, tick: Int) {
-        val state = remember(tick) { setup.state(status) }
+    private fun Wizard(cfg: Config?, setup: Setup, status: Status, tick: Int) {
+        val state = remember(tick, cfg) { setup.state(status).let { if (cfg == null) it.copy(probeOk = false) else it } }
         val steps = visibleSteps(state).filter { it != Step.DONE }
         val current = currentStep(state)
         val flow = remember(tick / 5) { setup.flowInstalled() }
-        val paired = remember(tick) { setup.pairedLoop(cfg.deviceId) }
-        val progress by Loop.progress.collectAsState()
+        val paired = remember(tick) { cfg?.let { setup.pairedLoop(it.deviceId) } }
+        // Without a band there is nothing to follow, and the first steps do not need the Polar SDK.
+        val progress = if (cfg == null) null else Loop.progress.collectAsState().value
         val running by SyncWorker.running.collectAsState()
         val scope = rememberCoroutineScope()
         // The first read is the last step: once it is done, the wizard closes by itself.
-        LaunchedEffect(current) {
-            if (current == Step.DONE) {
+        var about by rememberSaveable { mutableStateOf(false) }
+        // Not while the user types their body values: the wizard would take the screen away.
+        LaunchedEffect(current, about) {
+            if (current == Step.DONE && !about) {
                 setup.finished = true
                 SyncWorker.schedule(this@MainActivity)
             }
@@ -397,7 +413,30 @@ class MainActivity : ComponentActivity() {
         var findFailure by remember { mutableStateOf<String?>(null) }
         var attempts by remember { mutableIntStateOf(0) }
         var round by remember { mutableIntStateOf(0) }
-        if (current == Step.FIND) LaunchedEffect(round) {
+        // No band yet: show the Polar devices. The only Loop in the pairings of this phone needs no question.
+        var near by remember { mutableStateOf(emptyList<FoundBand>()) }
+        var searched by remember { mutableStateOf(false) }
+        var ask by rememberSaveable { mutableStateOf(false) }
+        val known = remember(tick, cfg) { if (cfg == null) setup.pairedBands() else emptyList() }
+        if (current == Step.FIND && cfg == null) LaunchedEffect(round) {
+            searched = false
+            findFailure = null
+            val sure = FoundBand.certain(setup.pairedBands())
+            if (sure != null && !ask) {
+                chooseBand(sure, status)
+                return@LaunchedEffect
+            }
+            try {
+                withTimeoutOrNull(SEARCH_MS) { Loop.search { b -> if (near.none { it.id == b.id }) near = near + b } }
+            } catch (e: Exception) {
+                rethrowIfStopped(e)
+                findFailure = readable(e)
+                status.log("Zoeken naar de Loop mislukt: ${e.javaClass.simpleName} ${e.message}")
+            }
+            status.log("Zoeken naar de Loop: ${near.size} Polar-apparaten in de buurt")
+            searched = true
+        }
+        if (current == Step.FIND && cfg != null) LaunchedEffect(cfg.deviceId, round) {
             attempts = 0
             repeat(MAX_PROBES) {
                 findBusy = true
@@ -426,9 +465,8 @@ class MainActivity : ComponentActivity() {
         var ftuBusy by remember { mutableStateOf(false) }
         var ftuFailure by remember { mutableStateOf<String?>(null) }
         var ftuRound by remember { mutableIntStateOf(0) }
-        val ftu = remember(cfg) { cfg.ftuOn(LocalDate.now()) }
-        var about by rememberSaveable { mutableStateOf(false) }
-        if (current == Step.FTU && ftu != null) LaunchedEffect(ftuRound) {
+        val ftu = remember(cfg) { cfg?.ftuOn(LocalDate.now()) }
+        if (current == Step.FTU && cfg != null && ftu != null) LaunchedEffect(ftuRound) {
             ftuBusy = true
             ftuFailure = null
             runCatching {
@@ -455,13 +493,13 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        if (about) {
+        if (about && cfg != null) {
             AboutYou(cfg) { about = false }
             return
         }
         SetupScreen(
             WizardState(
-                deviceId = cfg.deviceId,
+                deviceId = cfg?.deviceId,
                 steps = steps,
                 current = current,
                 flowInstalled = flow,
@@ -469,7 +507,8 @@ class MainActivity : ComponentActivity() {
                 notifyPermission = remember(tick) { setup.notificationPermission() },
                 btOn = state.bluetoothOn,
                 permissionsAsked = permissionsAsked,
-                find = FindView(paired?.name, findBusy, progress, findFailure, gaveUp = attempts >= MAX_PROBES && !findBusy),
+                find = if (cfg == null) FindView(null, !searched, null, findFailure, gaveUp = searched, choices = FoundBand.list(known, near))
+                else FindView(paired?.name, findBusy, progress, findFailure, gaveUp = attempts >= MAX_PROBES && !findBusy),
                 probeSummary = setup.probeSummary,
                 ftu = ftu,
                 ftuBusy = ftuBusy,
@@ -479,7 +518,9 @@ class MainActivity : ComponentActivity() {
                 reading = running,
                 readProgress = progress,
                 readFailure = remember(tick) { status.lastFailure?.let(::readableFailure) },
-                estimated = remember(cfg) { cfg.scoreBody().estimatedOn(LocalDate.now()) },
+                estimated = remember(cfg) { cfg?.scoreBody()?.estimatedOn(LocalDate.now()).orEmpty() },
+                storage = cfg?.hasStorage == true,
+                noBody = remember(cfg) { cfg?.bodyNow(LocalDate.now())?.first == true },
             ),
             WizardActions(
                 start = { setup.introSeen = true },
@@ -491,6 +532,16 @@ class MainActivity : ComponentActivity() {
                 associate = { associate(setup, status) },
                 skipBackground = { setup.backgroundSkipped = true },
                 aboutYou = { about = true },
+                choose = { chooseBand(it, status) },
+                chooseAgain = {
+                    Config.forgetChoice(this)
+                    setup.address = null
+                    ask = true
+                    findFailure = null
+                    bodyChanges++
+                    round++
+                },
+                shareLog = { shareLog(cfg?.deviceId) },
             ),
         )
     }
@@ -667,7 +718,7 @@ class MainActivity : ComponentActivity() {
                             }
                             val cleanup = remember(last, tick / 10) { runCatching { BandCleanup.notice(CleanupState.get(this@MainActivity).data) }.getOrNull() }
                             LoopScreen(LoopState(cfg.deviceId, sync, battery, files.first, history?.days, files.second, storage, flow, footer, cleanup, firmware, history,
-                                about = aboutLine(cfg.bodyNow(LocalDate.now()))), onAbout = { about = true }) { fixBluetooth() }
+                                about = aboutLine(cfg.bodyNow(LocalDate.now())), bucket = cfg.hasStorage), onAbout = { about = true }, onShareLog = { shareLog(cfg.deviceId) }) { fixBluetooth() }
                         }
                     }
                 }
@@ -678,5 +729,6 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val MAX_PROBES = 12 // about five minutes of trying
+        const val SEARCH_MS = 120_000L
     }
 }

@@ -3,7 +3,10 @@
 This document tells how to install neverhealth for your own Polar Loop, and how to update it. To see what the
 app does first, read [features.md](features.md).
 
-You need:
+> **You can use the app without a laptop.** Install the APK of the release page: [release.md](release.md). Then all data stays
+> on the phone, and you do not need this document.
+
+This document is for the setup with your own encrypted storage and a laptop. You need:
 
 - a Polar Loop, and an Android phone (Android 13 or later),
 - a Polar account, for the first setup only,

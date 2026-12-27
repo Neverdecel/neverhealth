@@ -1,6 +1,7 @@
 package nl.neverhealth.loop
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -43,10 +45,13 @@ data class FindView(
     val progress: String?,
     val failure: String?,
     val gaveUp: Boolean,
+    /** The devices to choose from, while the app has no band yet. */
+    val choices: List<FoundBand> = emptyList(),
 )
 
 data class WizardState(
-    val deviceId: String,
+    /** Null: the user did not choose a band yet. */
+    val deviceId: String?,
     val steps: List<Step>,
     val current: Step,
     val flowInstalled: Boolean,
@@ -66,6 +71,10 @@ data class WizardState(
     val readFailure: String?,
     /** The values of [ftu] that the app estimated. */
     val estimated: Set<String> = emptySet(),
+    /** False: the data stays on this phone. */
+    val storage: Boolean = true,
+    /** The app has no body value yet. */
+    val noBody: Boolean = false,
 )
 
 class WizardActions(
@@ -78,6 +87,9 @@ class WizardActions(
     val associate: () -> Unit = {},
     val skipBackground: () -> Unit = {},
     val aboutYou: () -> Unit = {},
+    val choose: (FoundBand) -> Unit = {},
+    val chooseAgain: () -> Unit = {},
+    val shareLog: () -> Unit = {},
 )
 
 private val TITLES = mapOf(
@@ -122,7 +134,11 @@ private fun summary(step: Step, s: WizardState): String? = when (step) {
 
 @Composable
 private fun Intro(s: WizardState, a: WizardActions) {
-    Para("neverhealth reads your Loop directly and keeps the data encrypted in your own storage. Only your laptop can read it.")
+    if (s.storage) Para("neverhealth reads your Loop directly and keeps the data encrypted in your own storage. Only your laptop can read it.")
+    else {
+        Para("neverhealth reads your Loop directly and keeps all data on this phone. You need no account and no computer.")
+        Warning("There is no backup yet. If you uninstall the app or lose the phone, the data is gone.")
+    }
     Para("The app looks after the Loop by itself. It reads the Loop, sets its clock, and sets it up again after a reset. You do not need Polar Flow.")
     if (s.flowInstalled) FlowWarning(a)
     Warning("Never remove the Loop from the Bluetooth settings of Android. The Loop can then need a factory reset, and a reset deletes the data on the Loop.")
@@ -146,6 +162,7 @@ private fun Permissions(s: WizardState, a: WizardActions) {
 @Composable
 private fun Find(s: WizardState, a: WizardActions) {
     val f = s.find
+    if (s.deviceId == null) return Choose(s, a)
     if (f.pairedName != null) {
         Check("${f.pairedName} is paired with this phone", null, true)
     } else {
@@ -159,7 +176,42 @@ private fun Find(s: WizardState, a: WizardActions) {
         Para(if (f.gaveUp) "It did not work: $it." else "Not yet: $it. The app tries again in a moment.")
         Para("Put the Loop directly next to the phone.")
         if (s.flowInstalled) FlowWarning(a)
-        if (f.gaveUp) Primary("Try again", a.retryFind)
+        if (f.gaveUp) {
+            Primary("Try again", a.retryFind)
+            if (!s.storage) {
+                Secondary("Choose a different Loop", a.chooseAgain)
+                Secondary("Share the app log", a.shareLog)
+            }
+        }
+    }
+}
+
+/** No band yet: the user taps their own one, because the Loop of a neighbour can also be near. */
+@Composable
+private fun Choose(s: WizardState, a: WizardActions) {
+    val f = s.find
+    if (f.choices.isNotEmpty()) {
+        Para("Tap your Loop. The last 8 characters are its device ID.")
+        for (b in f.choices) {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Dk.track)
+                    .clickable(role = Role.Button) { a.choose(b) }.padding(horizontal = 14.dp, vertical = 12.dp),
+            ) {
+                Text(b.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Dk.ink)
+                if (b.paired) Text("Paired with this phone", fontSize = 12.sp, color = Dk.ink2)
+                else if (!b.isLoop) Text("Not a Loop", fontSize = 12.sp, color = Dk.ink2)
+            }
+        }
+    }
+    if (f.gaveUp) {
+        if (f.choices.isEmpty()) Para("The app did not find a Loop. Charge the Loop for some minutes, and put it directly next to the phone.")
+        f.failure?.let { Para("The search stopped: $it.") }
+        if (s.flowInstalled) FlowWarning(a)
+        Primary("Search again", a.retryFind)
+        Secondary("Share the app log", a.shareLog)
+    } else {
+        Working()
+        Para(if (f.choices.isEmpty()) "Looking for your Loop. Put it next to the phone." else "Still looking for other devices.")
     }
 }
 
@@ -200,7 +252,11 @@ private fun Background(s: WizardState, a: WizardActions) {
 
 @Composable
 private fun FirstRead(s: WizardState, a: WizardActions) {
-    Para("The app now reads the last 7 days from the Loop. This takes a few minutes. You can close the app.")
+    Para("The app now reads what the Loop still has of the last 30 days. This takes a few minutes. You can close the app.")
+    if (s.noBody) {
+        Para("Load and Energy need your body values. You can give them now, or later in the Loop tab.")
+        Secondary("About you", a.aboutYou)
+    }
     if (s.reading || s.readFailure == null) {
         Working()
         Para(s.readProgress ?: "Reading…")

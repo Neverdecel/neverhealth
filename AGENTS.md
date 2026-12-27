@@ -31,6 +31,9 @@ Polar Loop ──BLE──► neverhealth app (phone) ──encrypted──► R
                                data/raw/ ──► data/neverhealth.duckdb ──► Claude Code, notebooks, UI
 ```
 
+The phone app must operate fully without a laptop: install, setup and daily use. The bucket and the laptop are optional.
+Without them, all data stays on the phone.
+
 ### What the app gives
 
 - Daily scores from the data of the band.
@@ -90,6 +93,8 @@ Open work:
 6. A limit for reads that fail on the same day each time. A read with an error does not move the start
    of the next read (`lastCompleteRead`). Thus each read can go back up to 60 days. Only the errors that
    the SDK hides have a limit (docs/phone-app.md, "Hidden read errors").
+7. A backup and a restore for the app without a bucket, and an import of an earlier history. Until then, the band cleanup is
+   off for this app, and the band can become full (docs/phone-app.md, "Without a laptop").
 
 ## Rules for agents
 
@@ -229,5 +234,6 @@ Open work:
   the repository.
 - To debug the phone app, run `uv run neverhealth phone-log`. It shows the state of the phone and the
   app log. Add `--sdk` for the Bluetooth log of the Polar SDK.
+- Never make a laptop step the only way to do something in the phone app.
 - Phone app UX: keep it carefree. Automate each step that can run without the user. Show a button
   only where Android needs the user or where something needs a fix.

@@ -1,9 +1,9 @@
 <!-- Copy this file to docs/releases/<version>.md and replace VERSION. Do not change the block "Use at your own risk" without the approval of the maintainer. -->
 
-This is a **pre-release**, only for a phone that already has the app of an earlier release.
+This is a **pre-release**. You need only an Android phone (Android 13 or later) and a Polar Loop.
 
-> **A new user cannot start with this APK yet.** It has no settings. As a new install, it
-> shows only "This build has no settings", and it reads nothing.
+> **There is no backup yet.** On a new install, only the phone has your data. If you uninstall the app or lose the phone, the
+> data is gone.
 
 > **Never uninstall the app to update it.** This deletes the data on the phone. If Android refuses the update, stop. A
 > refused update changes nothing. Your app has another key, or it is newer than this APK. The app from
@@ -15,7 +15,7 @@ This is a **pre-release**, only for a phone that already has the app of an earli
 
 1. On the phone, tap `neverhealth-VERSION.apk` under *Assets*, and open the file.
 2. Allow the browser to install apps, if Android asks.
-3. Android asks if you want to *update* the app. Tap *Update*. Your settings, days and scores stay.
+3. Tap *Install*, or *Update* when the app is already on the phone. After an update, your settings, days and scores stay.
 
 All steps: [docs/release.md](https://github.com/Neverdecel/neverhealth/blob/main/docs/release.md)
 

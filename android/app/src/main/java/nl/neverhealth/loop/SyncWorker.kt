@@ -199,6 +199,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         }
         val setup = Setup(ctx)
         val uploadOnly = mode == MODE_UPLOAD
+        if (uploadOnly && !cfg.hasStorage) return Result.success()
         val skip = if (uploadOnly) null else skipReason(status, mode)
         if (skip != null) status.log(skip)
         // Allowed once the band is associated. Never for a job with a constraint, thus not for an upload: see [read].
@@ -296,10 +297,10 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                 afterData()
             }
             // State and logs go along with every run; a failed run is exactly when they are needed.
-            runCatching { Diagnostics.record(ctx, outbox, cfg) }
+            if (cfg.hasStorage) runCatching { Diagnostics.record(ctx, outbox, cfg) }
                 .onFailure { status.log("Diagnose vastleggen mislukt: ${it.javaClass.simpleName} ${it.message}") }
             val uploadStart = SystemClock.elapsedRealtime()
-            val uploaded = try {
+            val uploaded = if (!cfg.hasStorage) null else try {
                 uploadLock.withLock { uploadPending(outbox, R2Client(cfg), phoneCopy(status), status::log) }
             } catch (e: Exception) {
                 rethrowIfStopped(e) // the files stay in the outbox for the next job
@@ -310,8 +311,8 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             // The files stay in the outbox. A separate job uploads them when there is a network: it does not read
             // the band again.
             if (uploadFailed && !uploadOnly) enqueueUpload(ctx)
-            if (reading) status.log("Upload: ${uploaded ?: 0} bestand(en), ${SystemClock.elapsedRealtime() - uploadStart} ms")
-            val upload = uploaded?.let { "$it geüpload" } ?: "upload wacht"
+            if (reading && cfg.hasStorage) status.log("Upload: ${uploaded ?: 0} bestand(en), ${SystemClock.elapsedRealtime() - uploadStart} ms")
+            val upload = uploaded?.let { "$it geüpload" } ?: if (cfg.hasStorage) "upload wacht" else "alleen op deze telefoon"
             // An upload-only run (logs, test) leaves the sync result alone unless the upload failed.
             if (reading || uploadFailed) status.lastResult = "${now()}: ${failure ?: "ok"}, $upload"
             if (reading) status.lastFailure = failure
