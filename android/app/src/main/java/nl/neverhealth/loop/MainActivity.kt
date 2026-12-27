@@ -393,7 +393,8 @@ class MainActivity : ComponentActivity() {
         val current = currentStep(state)
         val flow = remember(tick / 5) { setup.flowInstalled() }
         val paired = remember(tick) { cfg?.let { setup.pairedLoop(it.deviceId) } }
-        val progress by Loop.progress.collectAsState()
+        // Without a band there is nothing to follow, and the first steps do not need the Polar SDK.
+        val progress = if (cfg == null) null else Loop.progress.collectAsState().value
         val running by SyncWorker.running.collectAsState()
         val scope = rememberCoroutineScope()
         // The first read is the last step: once it is done, the wizard closes by itself.
