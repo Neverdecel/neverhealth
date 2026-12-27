@@ -26,6 +26,17 @@ class OutboxTest {
         assertEquals(emptyList<String>(), tmp.root.walk().filter { it.name.endsWith(".tmp") }.map { it.name }.toList())
     }
 
+    /** Without a storage, nothing waits, but a read still counts what changed. */
+    @Test
+    fun withoutAStorageNothingWaits() {
+        val box = Outbox(tmp.root, null)
+        assertTrue(box.record("ble_sleep", "2026-11-11", "test", mapOf("v" to 1)))
+        assertFalse(Outbox(tmp.root, null).record("ble_sleep", "2026-11-11", "test", mapOf("v" to 1)))
+        assertTrue(box.record("ble_sleep", "2026-11-11", "test", mapOf("v" to 2)))
+        assertEquals(0, box.pending().size)
+        assertFalse(box.uploads || box.uploaded("ble_sleep", "2026-11-11"))
+    }
+
     @Test
     fun aNewerVersionDuringTheUploadStays() {
         val box = outbox()

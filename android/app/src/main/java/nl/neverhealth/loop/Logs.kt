@@ -94,6 +94,22 @@ class Repeats(private val clock: () -> LocalDateTime = LocalDateTime::now) {
     }
 }
 
+/** The app log as a text that the user can send: without the device ID, a Bluetooth address or a measured value. */
+object LogShare {
+    const val LINES = 600
+    /** Android refuses a share of approximately 1 MB. */
+    private const val MAX_CHARS = 100_000
+    private val ADDRESS = Regex("""\b[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}\b""")
+    /** The live data test writes heart rates and skin temperatures. */
+    private const val MEASURED = "Live-test"
+
+    fun text(head: String, lines: List<String>, deviceId: String?): String {
+        val body = lines.filter { MEASURED !in it }.joinToString("\n").takeLast(MAX_CHARS)
+        val clean = ADDRESS.replace(body, "<address>")
+        return head + "\n" + if (deviceId.isNullOrBlank()) clean else clean.replace(deviceId, "<device>", ignoreCase = true)
+    }
+}
+
 /**
  * The app's logs, under filesDir/logs, kept [KEEP_DAYS] days. `app`: what the app did (the live data test also writes heart rate and skin temperature).
  * `sdk`: the Polar SDK's own log, Bluetooth details. Both go to the bucket encrypted, for debugging on the
@@ -120,6 +136,10 @@ object Logs {
             old.delete()
         }
     }
+
+    /** The app log of the last two days, for a user without a storage: they choose where it goes ([LogShare]). */
+    fun share(version: String, deviceId: String?): String =
+        LogShare.text("neverhealth $version, Android ${android.os.Build.VERSION.RELEASE}, ${android.os.Build.MODEL}", day.tail(APP, LogShare.LINES).reversed(), deviceId)
 
     private val repeats = Repeats()
 

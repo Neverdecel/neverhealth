@@ -184,6 +184,11 @@ object Loop {
     private fun pairingRemoved(deviceId: String): Boolean =
         runCatching { api.checkIfDeviceDisconnectedDueRemovedPairing(deviceId) }.getOrNull()?.first == true
 
+    /** The Polar devices near the phone, until cancelled. It connects to none of them. */
+    suspend fun search(onFound: (FoundBand) -> Unit) = api.searchForDevice().collect { d ->
+        (FoundBand.of(d.name) ?: d.deviceId.takeIf { it.isNotBlank() }?.let { FoundBand(it, d.name.ifBlank { "Polar $it" }) })?.let(onFound)
+    }
+
     /** Read-only connection test: changes nothing on the band. */
     suspend fun probe(deviceId: String): Probe = session(deviceId) {
         progress.value = "Connected. Reading the Loop…"

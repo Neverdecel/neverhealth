@@ -75,6 +75,15 @@ class Setup(private val ctx: Context) {
         }.getOrNull()
     }
 
+    /** The Polar devices in this phone's Bluetooth pairings. The pairing stays when the user installs the app again. */
+    @SuppressLint("MissingPermission")
+    fun pairedBands(): List<FoundBand> {
+        if (!bluetoothPermission()) return emptyList()
+        return runCatching {
+            ctx.getSystemService(BluetoothManager::class.java).adapter.bondedDevices.mapNotNull { FoundBand.of(it.name, paired = true) }
+        }.getOrDefault(emptyList())
+    }
+
     fun associated(): Boolean = runCatching {
         val known = address
         if (known != null) Loop.api.isAssociated(known) else Loop.api.getAssociatedDeviceAddresses().isNotEmpty()
@@ -100,6 +109,28 @@ class Setup(private val ctx: Context) {
 
     companion object {
         const val FLOW_PACKAGE = "fi.polar.polarflow"
+    }
+}
+
+/** A Polar device that the user can choose in the wizard. [id]: the device ID, the last part of its Bluetooth name. */
+data class FoundBand(val id: String, val name: String, val paired: Boolean = false) {
+    val isLoop: Boolean get() = name.contains("loop", ignoreCase = true)
+
+    companion object {
+        private val NAME = Regex("""^Polar\s.*\b([0-9A-F]{8})$""", RegexOption.IGNORE_CASE)
+
+        /** Null for a device that is not of Polar, or whose name has no device ID. */
+        fun of(name: String?, paired: Boolean = false): FoundBand? {
+            val text = name?.trim() ?: return null
+            return NAME.find(text)?.let { FoundBand(it.groupValues[1].uppercase(), text, paired) }
+        }
+
+        /** Each device one time: a Loop before a different device, and a paired one before a new one. */
+        fun list(paired: List<FoundBand>, near: List<FoundBand>): List<FoundBand> =
+            (paired + near).distinctBy { it.id }.sortedWith(compareBy({ !it.isLoop }, { !it.paired }))
+
+        /** The band that needs no question: the only Loop that this phone is paired with. A new one can be of a neighbour. */
+        fun certain(paired: List<FoundBand>): FoundBand? = paired.filter { it.isLoop }.distinctBy { it.id }.singleOrNull()
     }
 }
 

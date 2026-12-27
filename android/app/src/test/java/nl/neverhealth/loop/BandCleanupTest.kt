@@ -101,6 +101,21 @@ class BandCleanupTest {
 
     private fun run(band: AutoFiles, read: SyncSummary = SyncSummary(), hour: Int = 12) = runBlocking { clean(band, read, hour) }
 
+    /** Without a storage, the phone would have the only copy of a deleted day. */
+    @Test
+    fun withoutAStorageNothingGoes() {
+        val band = full(10)
+        runBlocking {
+            BandCleaner(band, local, CleanupState(stateFile), { faults }, Outbox(File(tmp.root, "outbox-local"), null), index, { battery }, { busy }, { connected }, log::add)
+                .run(today.atTime(12, 0), SyncSummary())
+        }
+        assertEquals(emptyList<LocalDate>(), band.deletions)
+        assertEquals(0, band.gets)
+        assertTrue(log.single().contains("geen opslag"))
+        run(band) // the same band with a storage
+        assertEquals(listOf(day(10)), band.deletions)
+    }
+
     /** The band and the phone hold [from]..today. */
     private fun full(from: Int): Band {
         val days = (from..today.dayOfMonth).map(::day)

@@ -83,6 +83,12 @@ class LookScreenshotTest {
                 TrainingScreen(TrainingStart(Zones(60, 183), sync, demo.lastTraining(), estimated = DemoBody.estimated.estimated), onStart = {}, onFix = {})
             } },
             Page("loop-first", 860, 1500) { WithTabs(Tab.LOOP) { LoopScreen(loop.copy(about = aboutLine(DemoBody.none))) {} } },
+            Page("loop-phone-only", 900, 1700) { WithTabs(Tab.LOOP) { LoopScreen(loop.copy(bucket = false)) {} } },
+            Page("setup-intro-phone-only", 1000, 2000) { SetupScreen(wizard(Step.INTRO).copy(deviceId = null, storage = false), WizardActions()) },
+            Page("setup-choose", 1000, 2000) { SetupScreen(chooseLoop, WizardActions()) },
+            Page("setup-search", 1000, 2000) { SetupScreen(chooseLoop.copy(find = FindView(null, true, null, null, false)), WizardActions()) },
+            Page("setup-none-found", 1000, 2000) { SetupScreen(chooseLoop.copy(find = FindView(null, false, null, null, true)), WizardActions()) },
+            Page("setup-read-no-body", 1000, 2000) { SetupScreen(wizard(Step.FIRST_READ).copy(storage = false, noBody = true), WizardActions()) },
             Page("setup-no-body", 1000, 2000) { SetupScreen(wizard(Step.FTU).copy(ftu = null, ftuFailure = null), WizardActions()) },
             Page("training", 740, 740) { WithTabs(Tab.TRAINING) { TrainingScreen(TrainingStart(Demo.ZONES, sync, demo.lastTraining()), onStart = {}, onFix = {}) } },
             Page("ride", 740, 740) { TrainingLiveScreen(ride) {} },

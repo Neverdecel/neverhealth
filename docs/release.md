@@ -6,8 +6,11 @@ The [release page](https://github.com/Neverdecel/neverhealth/releases) has an AP
 pre-release. An APK is the install file of an Android app. This document tells how to install it, and how the maintainer
 makes it.
 
-> **You cannot start with this APK yet.** The APK has no settings. When you install it as a new app, it shows only "This
-> build has no settings". It then reads nothing and deletes nothing. For a new phone, follow [setup.md](setup.md).
+You need only an Android phone (Android 13 or later) and a Polar Loop. You need no laptop, no account and no storage. The app
+finds the Loop, and all data stays on the phone.
+
+> **There is no backup yet.** Without a bucket, only the phone has your data. If you uninstall the app or lose the phone, the
+> data is gone. The Loop keeps a part of the last days.
 
 > **It cannot update the app from `neverhealth phone-setup`.** Android permits an update only when the same key signed the
 > two apps. The releases have their own key, and the app of `phone-setup` has another key. Android refuses the release APK
@@ -18,12 +21,20 @@ makes it.
 > history of the band data, the scores, and data that waits for the upload. When Android refuses an update, stop. A refused
 > update changes nothing.
 
-## Install or update on the phone
+## Install on a new phone
 
-The first APK with the key of the releases is a new install. The steps below update an app that came from an earlier
-release.
+1. In the browser of the phone, open the [release page](https://github.com/Neverdecel/neverhealth/releases).
+2. Tap the newest release. Under *Assets*, tap `neverhealth-<version>.apk`.
+3. Open the downloaded file. The first time, Android asks if the browser can install apps. Allow it, and go back.
+4. Tap *Install*. Then open the app.
+5. Do the steps on the screen. At *Find the Loop*, tap your Loop. If the phone is paired with one Loop, the app selects it.
+6. When the app asks for your body values, tap *About you*. You can also do this later, in the tab *Loop*.
 
-1. Open the app. Look at the tab *Loop*. Wait until no data waits for the upload.
+## Update on the phone
+
+These steps update an app that came from an earlier release.
+
+1. Open the app. Look at the tab *Loop*. If the app has a bucket, wait until no data waits for the upload.
 2. In the browser of the phone, open the [release page](https://github.com/Neverdecel/neverhealth/releases).
 3. Tap the newest release. Under *Assets*, tap `neverhealth-<version>.apk`.
 4. Open the downloaded file. The first time, Android asks if the browser can install apps. Allow it, and go back.
@@ -54,15 +65,17 @@ update.
 
 | | App of `phone-setup` | APK of a release |
 |---|---|---|
-| Settings | In the APK | Not in the APK. The app keeps the settings that it has |
+| Settings | In the APK | Not in the APK. The app keeps the settings that it has. A new install gets them in the app |
+| Storage | Your bucket and the phone | A new install: only the phone |
+| Cleanup of the band | Yes, after the upload | Not without a bucket |
 | Share the APK | Never: it holds your token | Permitted |
 | Debug build | Yes | No. A computer cannot read the files of the app through `adb` (`run-as`) |
-| `neverhealth phone-log` | Yes | Yes: the logs come through your bucket |
+| App log | `neverhealth phone-log` | *Share the app log* in the tab *Loop*. With a bucket: `neverhealth phone-log` |
 
 The two apps have different keys. Thus you cannot change from one to the other and keep the data of the app.
 
-You need `phone-setup` for a change of the settings: a new token, another bucket, another Loop or new body data. It can
-change only an app that it installed.
+You need `phone-setup` to use a bucket. It can change only an app that it installed. An app without a bucket cannot change to
+another Loop after the setup yet.
 
 ## Make a release (maintainer)
 

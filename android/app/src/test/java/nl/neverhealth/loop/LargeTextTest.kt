@@ -16,6 +16,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
@@ -402,6 +403,24 @@ class LargeTextTest {
         text("Maximum heart rate 183, estimated").performScrollTo().performClick()
         assertEquals(1, opened)
         assertEquals("Maximum heart rate 186", aboutLine(DemoBody.known.copy(maxHr = 186)))
+    }
+
+    /** The app of a release: tap the band, and share the log from the Loop tab. */
+    @Test
+    fun withoutALaptop() {
+        var chosen: FoundBand? = null
+        show(1f) { SetupScreen(chooseLoop, WizardActions(choose = { chosen = it })) }
+        text("Polar Loop 0A1B2C3E").performScrollTo().performClick()
+        assertEquals("0A1B2C3E", chosen?.id)
+        var shared = 0
+        val state = LoopState("DEMO", sync, 72, emptyList(), 3, 0, null, false, "", bucket = false)
+        for (font in listOf(1f, 2f)) {
+            show(font) { LoopScreen(state, onShareLog = { shared++ }) {} }
+            assertWhole("Share the app log")
+            text("Share the app log").performScrollTo().performClick()
+            compose.onAllNodes(hasText("BUCKET")).assertCountEquals(0)
+        }
+        assertEquals(2, shared)
     }
 
     /** The word "estimated" with Load, Energy and the zones, and nowhere when each value is given. */

@@ -193,7 +193,39 @@ class ConfigUpdateTest {
         }
     }
 
-    /** A new user: no settings, thus the app stops at its first screen. */
+    /** A release without a laptop: the band that the user chose gives a configuration without storage, and it stays. */
+    @Test
+    fun aBandChosenOnThePhone() {
+        Config.choose(app, "0A1B2C3D")
+        repeat(2) {
+            val cfg = Config.load(apk(null))!!
+            assertEquals("0A1B2C3D", cfg.deviceId)
+            assertTrue(!cfg.hasStorage)
+            assertTrue(cfg.settings().isEmpty() && cfg.scoreBody().on(LocalDate.of(2026, 11, 10)) == BodyValues(null, null, null, null))
+        }
+        // The body values of the app operate without `phone-setup`.
+        val today = LocalDate.of(2026, 11, 10)
+        BodyStore.of(app).save(Config.load(apk(null))!!, BodySetting("", sex = "MALE", maxHr = 181), today,
+            java.time.Instant.parse("2026-11-10T09:00:00Z")) { Outbox(tmp.newFolder(), null) }
+        assertEquals(181, Config.load(apk(null))!!.bodyNow(today).maxHr)
+        Config.choose(app, "0A1B2C3E") // a wrong tap: choose again
+        assertEquals("0A1B2C3E", Config.load(apk(null))!!.deviceId)
+        Config.forgetChoice(app)
+        assertNull(Config.load(apk(null)))
+    }
+
+    /** A choice on the phone never replaces or removes the settings of `phone-setup`. A later `phone-setup` replaces the choice. */
+    @Test
+    fun aChoiceDoesNotReplacePhoneSetup() {
+        Config.choose(app, "0A1B2C3D")
+        val cfg = Config.load(apk(settings()))!!
+        assertTrue(cfg.hasStorage)
+        assertThrows(IllegalStateException::class.java) { Config.choose(app, "0A1B2C3D") }
+        Config.forgetChoice(app)
+        assertEquals(cfg, Config.load(apk(null)))
+    }
+
+    /** A new user: no settings, thus the app starts with the wizard. */
     @Test
     fun aNewInstallOfAReleaseHasNoSettings() {
         assertNull(Config.load(apk(null)))
