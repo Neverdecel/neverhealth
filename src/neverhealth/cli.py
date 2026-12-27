@@ -72,7 +72,7 @@ def _open_episodes(settings: Settings, recent_days: int) -> list | None:
             con.close()
     except duckdb.Error:
         return None  # built by an older version: the next build adds day_flags
-    eps = flags.episodes(found, notes.load(settings.notes_path))
+    eps = flags.episodes(found, notes.load_all(settings.notes_path, RawStore(settings.raw_dir)))
     return flags.open_episodes(eps, recent_days=recent_days)
 
 
@@ -370,6 +370,17 @@ def cmd_scores(settings: Settings, args: argparse.Namespace) -> None:
               "AccessLink-data, als je die ophaalde: tot 28 dagen daarna kan de verhoogde hartslag (Load, Energy) verschillen.")
 
 
+def cmd_test_constants(settings: Settings, args: argparse.Namespace) -> None:
+    import duckdb
+
+    from . import body, constants
+
+    if not settings.db_path.exists():
+        raise SystemExit("Nog geen database. Draai eerst: uv run neverhealth sync")
+    con = duckdb.connect(str(settings.db_path), read_only=True)
+    print(constants.report(con, body.load(RawStore(settings.raw_dir))))
+
+
 def cmd_status(settings: Settings, args: argparse.Namespace) -> None:
     from .auth import load_token
 
@@ -448,7 +459,7 @@ def cmd_note(settings: Settings, args: argparse.Namespace) -> None:
     from . import notes
 
     if not args.when:
-        recent = notes.load(settings.notes_path)[-15:]
+        recent = notes.load_all(settings.notes_path, RawStore(settings.raw_dir))[-15:]
         print("\n".join(n.line() for n in recent) if recent else "Nog geen notities.")
         return
     if not args.text:
@@ -602,6 +613,9 @@ def main(argv: list[str] | None = None) -> None:
     p = sub.add_parser("scores", help="toon de eigen scores Sleep, Readiness en Load per dag")
     p.add_argument("--days", type=int, default=14, help="aantal dagen (standaard 14)")
     p.set_defaults(func=cmd_scores)
+
+    p = sub.add_parser("test-constants", help="test de voorlopige constanten van de scores op je eigen data")
+    p.set_defaults(func=cmd_test_constants)
 
     p = sub.add_parser("status", help="toon token, opgeslagen data en laatste sync")
     p.set_defaults(func=cmd_status)

@@ -29,6 +29,24 @@ class SetupTest {
     }
 
     @Test
+    fun theDeviceIdComesFromTheBluetoothName() {
+        assertEquals(FoundBand("0A1B2C3D", "Polar Loop 0A1B2C3D"), FoundBand.of("Polar Loop 0A1B2C3D"))
+        assertEquals("0A1B2C3D", FoundBand.of("Polar Loop Gen 2 0a1b2c3d", paired = true)?.id)
+        for (name in listOf(null, "", "Polar", "Polar Loop", "Polar Loop 1234", "Headphones 0A1B2C3D")) assertEquals(null, FoundBand.of(name))
+    }
+
+    @Test
+    fun theListOfBands() {
+        val h10 = FoundBand("11111111", "Polar H10 11111111", paired = true)
+        val mine = FoundBand("0A1B2C3D", "Polar Loop 0A1B2C3D", paired = true)
+        val other = FoundBand("0A1B2C3E", "Polar Loop 0A1B2C3E")
+        assertEquals(listOf(mine, other, h10), FoundBand.list(listOf(h10, mine), listOf(other, mine.copy(paired = false))))
+        assertEquals("a chest strap is no Loop", mine, FoundBand.certain(listOf(h10, mine)))
+        assertEquals("two Loops need a question", null, FoundBand.certain(listOf(mine, other.copy(paired = true))))
+        assertEquals(null, FoundBand.certain(listOf(h10)))
+    }
+
+    @Test
     fun ftuOnlyForAResetBand() {
         val connected = fresh.copy(introSeen = true, bluetoothPermission = true, bluetoothOn = true, probeOk = true)
         assertFalse(Step.FTU in visibleSteps(connected))

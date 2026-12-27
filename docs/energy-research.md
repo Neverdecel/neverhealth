@@ -223,6 +223,8 @@ that the rule is wrong are in [scores.md](scores.md), "Short wake periods".
 Open item: **the value of D.** D = 10 is provisional. After approximately 6 weeks of data, do this
 test: does a higher L predict a lower HRV in the next night? The test uses only data of the band,
 with the n-of-1 rules of `.claude/skills/health-analysis/SKILL.md`.
+`uv run neverhealth test-constants` does this test ([scores.md](scores.md), "Test the provisional constants"). It shows if the
+effect exists, not which value of D is correct.
 
 Example (invented values): a daytime resting heart rate of 70, a maximum of 190 and a training of 45
 minutes at 142 bpm. Then x = 0.60 and MAWT = 1.46 h. Thus L = 0.51, approximately 5 points. Wu and

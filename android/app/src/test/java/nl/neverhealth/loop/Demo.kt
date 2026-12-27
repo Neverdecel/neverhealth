@@ -291,3 +291,7 @@ internal fun wizard(step: Step) = WizardState(
     ftuFailure = "the connection to the Loop dropped", associated = false, associationMessage = "Not allowed.",
     reading = true, readProgress = "9 Nov · heart rate", readFailure = null,
 )
+
+/** An APK of a release: the user chooses the band. The IDs are invented. */
+internal val chooseLoop = wizard(Step.FIND).copy(deviceId = null, storage = false, flowInstalled = false, find = FindView(null, busy = true, progress = null, failure = null, gaveUp = false,
+    choices = listOf(FoundBand("0A1B2C3D", "Polar Loop 0A1B2C3D", paired = true), FoundBand("0A1B2C3E", "Polar Loop 0A1B2C3E"), FoundBand("11111111", "Polar H10 11111111"))))

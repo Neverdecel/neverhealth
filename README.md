@@ -33,6 +33,7 @@ limits"](#status-and-limits) first.
 | **Energy** | How full is my battery now, and what used it? |
 | **Stress while still** | When was my heart rate high and my HRV low while I sat still? |
 | **Trends** | What changes over a week, a month or 6 months? |
+| **Unusual periods** | Which nights were not normal for me, and what happened then? |
 | **Training** | What are my heart rate, zone and speed during a ride or a workout? |
 | **Loop** | Did the app read the band, and where does my data go? |
 
@@ -67,6 +68,8 @@ notes, and notebooks. See [docs/laptop.md](docs/laptop.md).
 
 ## How the data flows
 
+The bucket and the laptop are optional. Without them, the phone app keeps all data on the phone.
+
 ```
 Polar Loop
     │  Bluetooth
@@ -85,10 +88,10 @@ Your laptop   raw files → DuckDB → notebooks, SQL or an AI agent
 In use by its author. The database and the scores have tests. The app has operated with one Polar Loop and
 one Android phone.
 
-- You build the phone app yourself. It needs Android 13 or later. There is no app in a store, no service and no
-  iPhone app.
-- An APK on the [release page](https://github.com/Neverdecel/neverhealth/releases) is a new install. It cannot update the
-  app that you build yourself, and it has no settings yet. **A new user cannot start with it yet.** See [docs/release.md](docs/release.md).
+- The phone app needs Android 13 or later. There is no app in a store, no service and no iPhone app.
+- An APK on the [release page](https://github.com/Neverdecel/neverhealth/releases) operates without a laptop. All data then
+  stays on the phone, and there is no backup yet. It cannot update the app that you build yourself. See
+  [docs/release.md](docs/release.md).
 - Development and use are on Linux. The tool does not run on Windows. macOS is not tested.
 - The messages of the command line are in Dutch. The phone app and the documentation are in English.
 - You give your body values in the app. A Polar account is not necessary.
@@ -116,7 +119,9 @@ The data is invented. It contains some planted relations, for example a late bed
 
 ## Set up your own band
 
-You need a Polar Loop, an Android phone, a Cloudflare account with R2, a Polar account for the first setup, and a
+**Only a phone:** you need a Polar Loop and an Android phone. Follow [docs/release.md](docs/release.md).
+
+**With your own encrypted storage and a laptop:** you need a Polar Loop, an Android phone, a Cloudflare account with R2, a Polar account for the first setup, and a
 laptop with the Android build tools. Follow [docs/setup.md](docs/setup.md).
 
 ## Privacy

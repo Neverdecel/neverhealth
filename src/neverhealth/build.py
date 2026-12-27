@@ -121,7 +121,7 @@ SCHEMAS: dict[str, list[tuple[str, pa.DataType]]] = {
         ("max_hr", F), ("resting_hr", F), ("aerobic_threshold", F), ("anaerobic_threshold", F), ("vo2_max", F),
         ("weight_source", S), ("training_background", S), ("typical_day", S),
     ],
-    # From data/notes.txt (not the API): one row per date a note covers.
+    # From data/notes.txt and the notes of the phone (not the API): one row per date a note covers.
     "note_days": [("date", D), ("text", S), ("tags", pa.list_(S))],
 }
 
@@ -542,10 +542,8 @@ ORDER BY d.date;
 """
 
 
-def _norm_notes(notes_path: Path | None, out: Rows) -> None:
-    if notes_path is None:
-        return
-    for note in notes.load(notes_path):
+def _norm_notes(notes_path: Path | None, store: RawStore, out: Rows) -> None:
+    for note in notes.load_all(notes_path, store):
         d = note.start
         while d <= note.end:
             out["note_days"].append({"date": d, "text": note.text, "tags": note.tags})
@@ -704,7 +702,7 @@ def compare_sources(store: RawStore) -> list[dict[str, Any]]:
 
 def build_database(store: RawStore, db_path: Path, notes_path: Path | None = None) -> dict[str, int]:
     rows = normalize(store)
-    _norm_notes(notes_path, rows)
+    _norm_notes(notes_path, store, rows)
     db_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = db_path.with_name(db_path.name + ".tmp")
     for stale in (tmp, tmp.with_name(tmp.name + ".wal")):
@@ -722,7 +720,7 @@ def build_database(store: RawStore, db_path: Path, notes_path: Path | None = Non
         counts["ppi_247"] = _insert_ppi(con, store)
         con.execute(VIEWS_SQL)
         scores.create_table(con, body.load(store))
-        con.execute(flags.views_sql())  # after the scores: the Sleep metric is the own Sleep score
+        con.execute(flags.views_sql())  # after the scores: the metrics are its columns
         con.execute("CREATE TABLE _meta AS SELECT now()::TIMESTAMP AS built_at")
         con.execute("CHECKPOINT")
     finally:

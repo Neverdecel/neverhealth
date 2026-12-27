@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -125,11 +126,12 @@ private val SERIES = listOf(
     Series("RHR", { Dk.label }, "bpm", 1.5) { it.rhrBpm },
 )
 
-/** The score rows; Trends needs nothing else. */
+/** The score rows; the graphs need nothing else. */
 data class TrendsState(val today: LocalDate, val rows: Map<LocalDate, ScoreRow>?)
 
+/** [unusual]: the line of the card "Unusual periods" ([periodsLine]); null while loading. */
 @Composable
-fun TrendsScreen(state: TrendsState) {
+fun TrendsScreen(state: TrendsState, unusual: String? = null, onUnusual: () -> Unit = {}) {
     var span by remember { mutableStateOf(TrendRange.MONTH) }
     val grown = grownText()
     GrownText { Column(Modifier.fillMaxSize().background(Dk.bg).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
@@ -156,6 +158,7 @@ fun TrendsScreen(state: TrendsState) {
             Text(buckets.first().first.format(SHORT), fontSize = 10.sp, color = Dk.ink2)
             Text(if (span == TrendRange.HALF_YEAR) "This week" else "Today", fontSize = 10.sp, color = Dk.ink2)
         }
+        unusual?.let { PeriodsCard(it, onUnusual) }
     } }
 }
 
@@ -238,6 +241,8 @@ data class LoopState(
     val history: Stored? = null,
     /** The line of the card "About you" ([aboutLine]). */
     val about: String = "",
+    /** False: the data stays on this phone, and there is no upload. */
+    val bucket: Boolean = true,
 ) {
     companion object {
         private val SYNC = Regex("""^(\d{2}:\d{2}):\d{2} (Sync vanaf .*: \d+ nieuw.*?(\d+) fouten|Uitlezen mislukt)""")
@@ -255,7 +260,7 @@ data class LoopState(
 }
 
 @Composable
-fun LoopScreen(state: LoopState, onAbout: () -> Unit = {}, onFix: () -> Unit) {
+fun LoopScreen(state: LoopState, onAbout: () -> Unit = {}, onShareLog: () -> Unit = {}, onFix: () -> Unit) {
     GrownText { Column(Modifier.fillMaxSize().background(Dk.bg).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
         Title("Loop")
         Card(top = 8) {
@@ -307,21 +312,25 @@ fun LoopScreen(state: LoopState, onAbout: () -> Unit = {}, onFix: () -> Unit) {
         Card {
             Kicker("Where your data goes", Modifier.padding(bottom = 12.dp))
             val way = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
-                contentDescription = "From the Loop to this phone${state.localDays?.let { ", ${dayCount(it)}" }.orEmpty()}. Then encrypted to your bucket, all data."
+                contentDescription = "From the Loop to this phone${state.localDays?.let { ", ${dayCount(it)}" }.orEmpty()}." + if (state.bucket) " Then encrypted to your bucket, all data." else ""
             }
             // With large text, the three places do not fit next to each other: they go under each other.
             if (largeText()) Column(way, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 StopRow("Loop", "band") {}
                 StopRow("Phone", state.localDays?.let(::dayCount) ?: "…") { Arrow() }
-                StopRow("Bucket", "all") { Arrow(lock = true) }
+                if (state.bucket) StopRow("Bucket", "all") { Arrow(lock = true) }
             } else Row(way, verticalAlignment = Alignment.CenterVertically) {
                 Stop("Loop", "band", Modifier.weight(1f))
                 Arrow()
                 Stop("Phone", state.localDays?.let(::dayCount) ?: "…", Modifier.weight(1f))
-                Arrow(lock = true)
-                Stop("Bucket", "all", Modifier.weight(1f))
+                if (state.bucket) {
+                    Arrow(lock = true)
+                    Stop("Bucket", "all", Modifier.weight(1f))
+                }
             }
-            Row(Modifier.fillMaxWidth().padding(top = 14.dp)) {
+            if (!state.bucket) Text("Only this phone has your data. If you uninstall the app or lose the phone, the data is gone.",
+                fontSize = 12.sp, lineHeight = 17.sp, color = Dk.amber, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+            else Row(Modifier.fillMaxWidth().padding(top = 14.dp)) {
                 Text("Waiting to upload", fontSize = 13.sp, color = Dk.ink2, modifier = Modifier.weight(1f))
                 Text(if (state.pending == 0) "nothing" else "${state.pending} files", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Dk.ink,
                     modifier = Modifier.padding(start = 10.dp))
@@ -361,8 +370,9 @@ fun LoopScreen(state: LoopState, onAbout: () -> Unit = {}, onFix: () -> Unit) {
         if (BandCleanup.almostFull(state.storage)) {
             Card {
                 Text("The Loop is almost full", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Dk.amber)
-                Text("A full Loop cannot store new data. The app could not delete enough old data from it. On your laptop, run: " +
-                    "uv run neverhealth phone-log. The lines with \"Opruimen\" give the reason.",
+                Text("A full Loop cannot store new data. " + if (state.bucket) "The app could not delete enough old data from it. On your laptop, run: " +
+                    "uv run neverhealth phone-log. The lines with \"Opruimen\" give the reason."
+                    else "The app deletes nothing from the Loop while there is no backup, because then only this phone has the data.",
                     fontSize = 12.sp, lineHeight = 17.sp, color = Dk.ink2, modifier = Modifier.padding(top = 6.dp))
             }
         }
@@ -375,6 +385,10 @@ fun LoopScreen(state: LoopState, onAbout: () -> Unit = {}, onFix: () -> Unit) {
             }
         }
         Note(state.footer)
+        // With a bucket, `neverhealth phone-log` gives the log.
+        if (!state.bucket) TextButton(onClick = onShareLog, modifier = Modifier.padding(start = 8.dp)) {
+            Text("Share the app log", fontSize = 13.sp, color = Dk.ink2, fontWeight = FontWeight.SemiBold)
+        }
     } }
 }
 

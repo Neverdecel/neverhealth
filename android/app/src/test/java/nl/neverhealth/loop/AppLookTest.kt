@@ -36,7 +36,7 @@ import java.time.LocalDateTime
 
 /**
  * The real activity takes the dark or light setting of the phone, at the start and while it is open. The SDK classes do not load
- * here, thus the activity shows the screen without settings or a ride: these two do not touch the Loop.
+ * here, thus the activity shows the first step of the setup or a ride: these two do not touch the Loop.
  */
 @RunWith(RobolectricTestRunner::class)
 @Sdk(sdk = [35], qualifiers = "w360dp-h800dp-notnight-xhdpi", application = Application::class)

@@ -60,13 +60,17 @@ class LookScreenshotTest {
         val blocked = SyncLine("needs help", blocked = true)
         val stale = SyncLine("9 Nov 22:10", stale = true)
         val empty = (6 downTo 0).map { DayView(day.minusDays(it.toLong()), null, null, null, emptyList(), null) }
+        val periods = DemoPeriods.state(scores.all(), day)
+        val cold = periods.periods.first { periods.notesOf(it).isNotEmpty() }
         return listOf(
+            Page("unusual", 1300, 2600) { PeriodsScreen(periods, null, onDraft = {}, onSave = {}) {} },
+            Page("unusual-note", 1500, 3400) { PeriodsScreen(periods, NoteDraft.of(cold, periods.notesOf(cold)), failed = true, onDraft = {}, onSave = {}) {} },
             Page("today", 1140, 1900) { WithTabs(Tab.TODAY) { TodayScreen(today, onFix = {}) } },
             Page("sleep", 1000, 1500) { DetailScreen(Score.SLEEP, detail, now) {} },
             Page("readiness", 1010, 1400) { DetailScreen(Score.READINESS, detail, now) {} },
             Page("load", 1080, 1700) { DetailScreen(Score.LOAD, detail, now) {} },
             Page("energy", 1720, 3250) { DetailScreen(Score.ENERGY, detail, now, usual = usual) {} },
-            Page("trends", 740, 900) { WithTabs(Tab.TRENDS) { TrendsScreen(TrendsState(day, scores.all())) } },
+            Page("trends", 740, 900) { WithTabs(Tab.TRENDS) { TrendsScreen(TrendsState(day, scores.all()), unusual = periodsLine(periods)) } },
             Page("about", 1180, 2300) { DemoBody.Screen(DemoBody.known) },
             Page("about-estimated", 1180, 2300) { DemoBody.Screen(DemoBody.estimated) },
             Page("about-first", 1180, 2300) { DemoBody.Screen(DemoBody.none) },
@@ -79,6 +83,12 @@ class LookScreenshotTest {
                 TrainingScreen(TrainingStart(Zones(60, 183), sync, demo.lastTraining(), estimated = DemoBody.estimated.estimated), onStart = {}, onFix = {})
             } },
             Page("loop-first", 860, 1500) { WithTabs(Tab.LOOP) { LoopScreen(loop.copy(about = aboutLine(DemoBody.none))) {} } },
+            Page("loop-phone-only", 900, 1700) { WithTabs(Tab.LOOP) { LoopScreen(loop.copy(bucket = false)) {} } },
+            Page("setup-intro-phone-only", 1000, 2000) { SetupScreen(wizard(Step.INTRO).copy(deviceId = null, storage = false), WizardActions()) },
+            Page("setup-choose", 1000, 2000) { SetupScreen(chooseLoop, WizardActions()) },
+            Page("setup-search", 1000, 2000) { SetupScreen(chooseLoop.copy(find = FindView(null, true, null, null, false)), WizardActions()) },
+            Page("setup-none-found", 1000, 2000) { SetupScreen(chooseLoop.copy(find = FindView(null, false, null, null, true)), WizardActions()) },
+            Page("setup-read-no-body", 1000, 2000) { SetupScreen(wizard(Step.FIRST_READ).copy(storage = false, noBody = true), WizardActions()) },
             Page("setup-no-body", 1000, 2000) { SetupScreen(wizard(Step.FTU).copy(ftu = null, ftuFailure = null), WizardActions()) },
             Page("training", 740, 740) { WithTabs(Tab.TRAINING) { TrainingScreen(TrainingStart(Demo.ZONES, sync, demo.lastTraining()), onStart = {}, onFix = {}) } },
             Page("ride", 740, 740) { TrainingLiveScreen(ride) {} },

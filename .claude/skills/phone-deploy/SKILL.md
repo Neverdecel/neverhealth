@@ -10,8 +10,8 @@ Dutch.
 
 ## Rules
 
-- Install only with `uv run neverhealth phone-setup`. An APK from `./gradlew assembleDebug` has no
-  settings in it. The app then shows "This build has no settings".
+- To install an app with a bucket, use only `uv run neverhealth phone-setup`. An APK from `./gradlew assembleDebug` has no
+  settings in it. A new install then keeps all data on the phone, without a backup.
 - An APK of the GitHub release page (docs/release.md) has no settings. It has another key than the app of
   `phone-setup`, thus the one cannot update the other. Never uninstall the app to change between them: this deletes its data.
 - The APK of `phone-setup` holds the phone token. Never commit the APK. Never send it to an external service.

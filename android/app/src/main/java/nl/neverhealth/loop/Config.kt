@@ -1,7 +1,9 @@
 package nl.neverhealth.loop
 
 import android.content.Context
+import android.content.SharedPreferences
 import com.google.gson.Gson
+import java.io.IOException
 import java.time.LocalDate
 import java.util.Base64
 import kotlin.math.roundToInt
@@ -23,6 +25,8 @@ data class Ftu(
 /**
  * Everything the app needs. `neverhealth phone-setup` on the laptop bakes it into the APK as an asset;
  * on start it is copied into app-private storage. A newer APK with a different config replaces it.
+ * An APK of a release has no asset: the setup wizard then finds the band and makes a configuration without
+ * storage ([choose]). All data then stays on this phone (docs/phone-app.md, "Without a laptop").
  */
 data class Config(
     val endpoint: String,
@@ -44,6 +48,9 @@ data class Config(
     @Transient val damaged: Boolean = false,
     @Transient val unseen: Boolean = false,
 ) {
+    /** There is a bucket. Without it, nothing goes to the outbox, no job uploads, and the cleanup deletes nothing from the band. */
+    val hasStorage: Boolean get() = endpoint.isNotEmpty()
+
     /** The changes of the laptop and of the app. A `phone-setup` can also bring back changes of the app: the same one counts once. [BodyReader] gives null for a bad record. */
     fun settings(): List<BodySetting> = ((changes ?: body).orEmpty() + app.orEmpty() as List<BodySetting?>).filterNotNull().distinct()
 
@@ -91,12 +98,31 @@ data class Config(
         private const val ASSET = "neverhealth-config.json"
 
         /**
-         * The configuration with the changes of the app; null: this build has no settings. Throws [NotRead]: that is
+         * The configuration with the changes of the app; null: no settings yet. Throws [NotRead]: that is
          * not "no settings", and the scores must not run without a change of the user.
          */
         fun load(ctx: Context, disk: Disk = Disk()): Config? = stored(ctx)?.let {
             val own = BodyStore.of(ctx, disk)
             it.copy(app = own.all(), damaged = own.damaged(), unseen = own.unseen())
+        }
+
+        /**
+         * The user chose the band [deviceId] on the phone: a configuration without storage. It never replaces one of
+         * `phone-setup`. On the disk when this returns.
+         */
+        fun choose(ctx: Context, deviceId: String) {
+            require(deviceId.isNotBlank())
+            check(stored(ctx)?.hasStorage != true) { "er is al een configuratie" }
+            write(ctx) { putString(KEY, gson.toJson(Config("", "", "", "", "", deviceId))) }
+        }
+
+        /** Forget the band of [choose], so that the user can choose a different one. The data stays. */
+        fun forgetChoice(ctx: Context) {
+            if (stored(ctx)?.hasStorage == false) write(ctx) { remove(KEY) }
+        }
+
+        private fun write(ctx: Context, change: SharedPreferences.Editor.() -> Unit) {
+            if (!ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply(change).commit()) throw IOException("Kan de instellingen niet schrijven")
         }
 
         /** For a training: when the app cannot read its changes, the configuration without them. */

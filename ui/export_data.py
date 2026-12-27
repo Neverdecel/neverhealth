@@ -22,6 +22,7 @@ import duckdb
 
 from neverhealth import flags as fl
 from neverhealth import notes as nt
+from neverhealth.store import RawStore
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "ui" / "mockups" / "data.js"
@@ -118,7 +119,7 @@ def export(data_dir: Path, out: Path) -> dict:
             "SELECT start_time, duration_s, coalesce(detailed_sport_info, sport), hr_avg, training_load FROM exercises ORDER BY start_time")
     ]
 
-    notes = nt.load(data_dir / "notes.txt")
+    notes = nt.load_all(data_dir / "notes.txt", RawStore(data_dir / "raw"))
     episodes = [
         {
             "start": e.start.isoformat(), "end": e.end.isoformat(),

@@ -31,6 +31,9 @@ Polar Loop ──BLE──► neverhealth app (phone) ──encrypted──► R
                                data/raw/ ──► data/neverhealth.duckdb ──► Claude Code, notebooks, UI
 ```
 
+The phone app must operate fully without a laptop: install, setup and daily use. The bucket and the laptop are optional.
+Without them, all data stays on the phone.
+
 ### What the app gives
 
 - Daily scores from the data of the band.
@@ -85,10 +88,13 @@ Open work:
 4. Day totals after a reset of the band (docs/phone-app.md, "Day totals after a reset").
 5. Tests of the provisional constants with sufficient data: D, k and the fill factor 0.5 of Energy, the
    margin of the settle time, the limits of the stress while still, and the 60 seconds of a short wake
-   period (docs/scores.md).
+   period. Run `uv run neverhealth test-constants` on the laptop (docs/scores.md, "Test the provisional constants").
+   Put only the conclusion in the documentation, never an effect or a measured value.
 6. A limit for reads that fail on the same day each time. A read with an error does not move the start
    of the next read (`lastCompleteRead`). Thus each read can go back up to 60 days. Only the errors that
    the SDK hides have a limit (docs/phone-app.md, "Hidden read errors").
+7. A backup and a restore for the app without a bucket, and an import of an earlier history. Until then, the band cleanup is
+   off for this app, and the band can become full (docs/phone-app.md, "Without a laptop").
 
 ## Rules for agents
 
@@ -132,7 +138,10 @@ Open work:
   Polar account, the AccessLink data has no other copy.
 - `neverhealth sync` gets only the data from the own storage. `sync --polar` also calls AccessLink, but
   only with a Polar account. Keep the AccessLink code, for the principle "Always reversible".
-- `data/notes.txt` holds the notes of the user.
+- `data/notes.txt` holds the notes of the user from the laptop. The notes of the phone are the kind `_phone_notes`
+  (`NoteStore.kt`, one record for each change). Read them together with `notes.load_all`. Never write a note of the phone to
+  `notes.txt`, and never write the text of a note to a log. `Notes` in `NoteStore.kt` and `notes.from_phone` have the same
+  rules. Both run `tests/fixtures/notes/cases.json`.
 - `data/neverhealth.duckdb` is disposable. `neverhealth build` makes it again (atomic swap). Open it
   read-only.
 - All timestamps are naive local wall-clock time. See `timeutil.py`.
@@ -180,6 +189,8 @@ Open work:
 - Deviation detection is in `flags.py`. The SQL views `day_baselines` and `day_flags` find the
   deviations. Python applies the alert rule and makes the periods. The metric `sleep` is the own
   Sleep score from the table `scores`. Thus `build.py` makes the views after that table.
+  The phone has the same rules in `Periods.kt` (docs/scores.md, "Unusual periods"). Both run `tests/fixtures/periods/cases.json`.
+  The screen never asks for a note: do not add a reminder, a badge or a notification.
 - The table `ppi_247` has approximately 80 000 rows each day. `build.py` writes it one record at a
   time (`ble.ppi_rows`). Do not return its rows from `normalize`. The rows of one year need more
   than 10 GB of memory.
@@ -223,5 +234,6 @@ Open work:
   the repository.
 - To debug the phone app, run `uv run neverhealth phone-log`. It shows the state of the phone and the
   app log. Add `--sdk` for the Bluetooth log of the Polar SDK.
+- Never make a laptop step the only way to do something in the phone app.
 - Phone app UX: keep it carefree. Automate each step that can run without the user. Show a button
   only where Android needs the user or where something needs a fix.

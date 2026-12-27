@@ -100,4 +100,14 @@ class LogsTest {
             assertEquals(9, LoopState.syncs(written.map { "06:00:00 $it" }).size)
         }
     }
+
+    @Test
+    fun theSharedLogHasNoDeviceAndNoValue() {
+        val text = LogShare.text("neverhealth 1.2.3", listOf(
+            "10:00:00 Gekoppeld als begeleidend apparaat (a0:9E:1a:00:00:01)", "10:00:01 Loop 0a1b2c3d",
+            "10:00:02 Live-test: hartslag 61", "10:00:03 Sync vanaf 2026-11-10",
+        ), "0A1B2C3D")
+        assertEquals("neverhealth 1.2.3\n10:00:00 Gekoppeld als begeleidend apparaat (<address>)\n10:00:01 Loop <device>\n10:00:03 Sync vanaf 2026-11-10", text)
+        assertTrue(LogShare.text("", List(9_000) { "10:00:00 a line of the log" }, null).length < 101_000)
+    }
 }

@@ -170,9 +170,29 @@ again from 0. The total of the old version stays until the new count is bigger. 
 before the reset are not in the total. The activity samples keep all steps. A fix: calculate the day
 totals from the activity samples.
 
+### Without a laptop
+
+Version 0.20.0. An APK of a release has no settings. The setup wizard then makes them on the phone (`Config.choose`): only the
+device ID of the band.
+
+- The step *Find the Loop* shows the Polar devices near the phone and those in the Bluetooth pairings (`FoundBand`). The user
+  taps their own Loop, because the Loop of a neighbour can also be near. When the phone is paired with exactly one Loop, the app
+  selects it without a question.
+- The search stops after 2 minutes. *Search again* starts a new one. When the connection fails, the user can select a
+  different Loop.
+- There is no storage. The outbox keeps only hashes (`outbox-local/`), no job uploads, and the app makes no diagnostic records.
+- The phone has the only copy. Thus the cleanup deletes nothing from the band (see "Clean the band"). The band can become full
+  after some weeks. This needs a backup first: open work.
+- *Share the app log* gives the app log of the last two days to an app that the user selects (`LogShare`). It removes the device
+  ID, each Bluetooth address and the lines of the live data test.
+- The choice never replaces the settings of `phone-setup`. Settings of a later `phone-setup` replace the choice, but Android
+  permits this only for an app with the same key. Then only new and changed records go to the bucket.
+
+This part has no test with a real band yet.
+
 ### Settings
 
-`neverhealth phone-setup` builds the settings into the APK. You type nothing on the phone. The
+With a laptop, `neverhealth phone-setup` builds the settings into the APK. You type nothing on the phone. The
 settings are:
 
 - the R2 endpoint and bucket,
@@ -193,7 +213,8 @@ The app sends its state and its logs with each sync, also when the sync fails. T
 same outbox and encryption as the band data. The kinds are `_phone_state`, `_phone_log` and
 `_phone_sdklog`, with the date as key. `neverhealth phone-log` shows them on the laptop. The score
 rows go the same route, as `_phone_scores` (see [scores.md](scores.md)). Each change of the body values also goes
-this route, as `_phone_body`. The logs never hold a body value. Details:
+this route, as `_phone_body`, and each change of a note, as `_phone_notes`. The logs never hold a body value or the text
+of a note. Details:
 [android/README.md](../android/README.md), "Diagnostics".
 
 - `Logs.kt` writes one file for each day: the app log and the Polar SDK log. It keeps 14 days. It
@@ -290,7 +311,7 @@ Recharge, skin temperature or training files.
 The rules are in `BandCleanup.kt`. The unit tests are in `BandCleanupTest.kt`. `Loop.kt` has only the
 calls of the SDK (`SdkAutoFiles`).
 
-**When.** One time each day, after a read, on the same connection. Polar Flow is not installed. When no
+**When.** One time each day, after a read, on the same connection. The app has a bucket. Polar Flow is not installed. When no
 day is old enough, the app downloads nothing.
 
 **A day can go only when all these conditions are true:**
@@ -848,7 +869,8 @@ Version 0.5.2 gives the setup steps English text and makes them work without Pol
     Since version 0.11.0, the Load comes from the MET of the band (see the paragraph of version
     0.11.0).
 - **Trends**: Sleep, Readiness, Load, HRV and RHR for a week, a month (days) or 6 months (weeks).
-  The data comes from the score rows, thus the trends go back further than 30 days.
+  The data comes from the score rows, thus the trends go back further than 30 days. The card *Unusual periods* at the
+  end opens the periods and their notes ([scores.md](scores.md), "Unusual periods").
 - **Loop**: the band, the battery, the reads of today, where the data goes, the upload queue and
   Polar Flow.
 
@@ -1091,6 +1113,7 @@ Code, in `android/app/src/main/java/nl/neverhealth/loop/`:
 | `TodayScreen.kt` | The home screen and the colors of the redesign |
 | `DetailScreens.kt` | The detail screens of Sleep, Readiness, Load and Energy |
 | `TabScreens.kt` | The bottom menu, Trends and Loop |
+| `Periods.kt`, `PeriodsScreen.kt`, `NoteStore.kt` | The unusual periods, their screen and their notes |
 | `TrainingMode.kt` | The training mode without Android classes: zones, the recording each second, the record |
 | `TrainingService.kt` | The foreground service of a training: the band, GPS, barometer and notification |
 | `TrainingScreens.kt` | The tab *Training* and the live screens |

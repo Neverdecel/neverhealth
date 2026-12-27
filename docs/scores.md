@@ -803,6 +803,139 @@ Each detail screen shows the word and one sentence with the reason:
 - Energy: the battery is calculated and does not know how the user feels. The word "Low" adds: consider
   going to bed. The ranges of the words are in the part "How the battery is calculated".
 
+## Unusual periods
+
+An unusual period is one or more nights that differ from the normal of the user in the unfavourable direction. It is
+not a score. The phone shows the periods on the screen *Unusual periods* (`Periods.kt`). The laptop uses them for
+`neverhealth review` (`flags.py`). The two have the same rules, thus they find the same periods.
+
+### Rules
+
+The inputs are columns of the score row. Each input has one unfavourable direction.
+
+| Input | Column | Unfavourable | Floor of the spread |
+|---|---|---|---|
+| HRV | `hrv_ms` | lower | 3 ms |
+| Resting heart rate | `rhr_bpm` | higher | 1.5 bpm |
+| Breathing rate | `resp_rate` | higher | 0.4 per minute |
+| Sleep score | `sleep` | lower | 4 points |
+| Sleep time | `asleep_s` | lower | 0.4 hours |
+| Skin temperature | `skin_temp_c` | higher | 0.15 °C |
+
+1. Calculate the normal value and the spread of each input, as in "The personal normal". Do not limit z.
+2. An input deviates when z is 2 or more in the unfavourable direction.
+3. A day counts when one input has a z of 3 or more, or when two inputs deviate.
+4. Days that count and that are at most 2 days apart are one period. Thus one usual day in the middle of a cold does not
+   split the period.
+5. A value that is exactly on a limit counts. The two copies permit a difference of 10⁻⁹ for this.
+
+Example: the normal HRV is 50 ms with a spread of 3 ms, and the HRV of the night is 38 ms. Then z = (38 − 50) / 3 = −4.
+This is one strong deviation, thus the day counts.
+
+The skin temperature is the measured value, not the deviation that Polar calculates. The band gives no deviation. Before
+this rule, the laptop used the deviation of Polar, and thus found no skin temperature in the data of the band.
+
+### Where the two can differ
+
+- The laptop can hold more days than the phone, for example after a new phone, or from AccessLink. The normal of the first
+  weeks on the phone can then differ.
+- A score row that is older than the local copy keeps its method version. Its Sleep score can differ from the laptop.
+
+### Notes
+
+- A note is optional. The app never asks for one, and it sends no reminder.
+- The phone keeps each change of a note as one file in `files/notes/` (`NoteStore.kt`). It never replaces a file.
+- Each change goes encrypted to the bucket as `raw/_phone_notes/<time>.json`. It holds the id of the note, the first and the
+  last day, the text, the tags and the time of the change.
+- Of each note, the last written change counts. A change without a text and tags removes the note.
+- The tags are the same as in `neverhealth review`: `ziek`, `alcohol`, `laat`, `stress`, `training`, `reizen`, `eten`.
+  The app shows them in English.
+- `notes.load_all` on the laptop joins these notes and `data/notes.txt`. It never writes a note of the phone to
+  `notes.txt`. It skips a record that the app cannot write, for example one with more than 366 days.
+- The phone cannot read the bucket. Thus it does not show the notes of the laptop, and a new phone starts without notes.
+- The logs never hold the text of a note.
+
+### Test cases of the periods
+
+`tests/fixtures/periods/cases.json` holds the shared cases of the periods, and `tests/fixtures/notes/cases.json` those of
+the notes. `make_cases.py` writes the first file, without the code of `flags.py`.
+
+## Test the provisional constants
+
+Six choices in this document have no published source. The laptop can test them on the data of the user:
+
+```bash
+uv run neverhealth sync
+uv run neverhealth test-constants
+```
+
+The command only reads the database. It changes no score. The report holds counts, standardised effects and changes of
+scores. It holds no measured value. The effects still come from the health data of the user. Do not put them in a public
+file.
+
+### Part 1: evidence
+
+Each test asks if the data shows the effect that a constant assumes. The outcome is a signal that does not use the
+constant.
+
+| Constant | The driver | The outcome | The constant is wrong when |
+|---|---|---|---|
+| D = 10 | The physical load L of the day | HRV of the next night | more L does not give a lower HRV |
+| k = 1/6 | How far Readiness R is below 0 | Heart rate while still, on the day after the night | a lower R does not give a higher heart rate |
+| Fill factor 0.5 | The part of the sleep before the settle point | The same heart rate | more of this sleep does not give a higher heart rate |
+| Short wake period, 60 seconds | Short wake periods for each hour of sleep | The same heart rate | more short wake periods give a higher heart rate |
+| Stress limits, 5 bpm and 0.8 | The part of the still time with stress | HRV of the next night | more stress does not give a lower HRV |
+| Settle margin, 3 bpm | No test | No test | Only part 2 applies |
+
+The rules:
+
+1. The heart rate while still is the median of the samples after the wake-up that `rest_day_hr` can use. A day needs 12
+   samples.
+2. Each test is a linear regression. All tests use the weekend and the trend over time as controls. They also use the
+   sleep time of the night of the outcome, and the outcome signal of one step earlier. The test of the fill factor also
+   uses R. The test of stress also uses L.
+3. The tests do not use a day with the tag `ziek` or `alcohol` on that day or on the next day.
+4. The effect is in standard deviations (SD): the change of the outcome for 1 SD more of the driver.
+5. Consecutive days are not independent. The errors are HAC errors with 3 lags. Holm corrects the p-values for five
+   tests.
+6. With fewer than 42 usable days, a test gives no result.
+7. "Effect aangetoond" needs a corrected p-value below 0.05. "Geen effect van betekenis" needs a 95% interval that stays
+   below 0.2 SD in the expected direction. All other results are "onbeslist".
+
+A test can show that an effect exists. **It cannot give the value of a constant**, because the outcome is not in Energy
+points. Thus D can stay provisional after a positive test. The data is of one person and no one controlled the days. A
+different cause, for example stress on training days, can give the same result.
+
+**The number of days.** A simulation with invented days gave the chance that a test finds a real effect. It used the
+strictest Holm limit:
+
+| Usable days | Effect 0.2 SD | Effect 0.3 SD | Effect 0.5 SD | No effect, but the test reports one |
+|---|---|---|---|---|
+| 42 | 24% | 45% | 86% | 3% |
+| 60 | 28% | 58% | 95% | 3% |
+| 90 | 43% | 76% | 99% | 2% |
+| 180 | 67% | 97% | 100% | 2% |
+
+Thus 6 weeks find only a large effect. "Onbeslist" after 6 weeks is not a reason to change a constant. Repeat the test
+after 90 days and after 180 days. More repeats increase the chance of a false result.
+
+### Part 2: weight
+
+The command calculates the newest 60 days again with a lower and a higher value of each constant. It shows the change of
+the lowest Energy of the day, of Sleep, or of the part of the still time with stress. It also shows on how many days the
+word of Energy changes. A constant that changes almost nothing does not need more tests.
+
+### The decision
+
+1. Keep a constant when its test supports it, or when the weight is small.
+2. Discuss a change with the user when a test speaks against the constant and the weight is not small.
+3. In all other cases, the constant stays provisional.
+4. To change a constant, follow "Change a method".
+
+| Constant | State | Reason |
+|---|---|---|
+| D, k, fill factor 0.5, short wake period, settle margin, stress limits | Provisional | No test with real data yet |
+
 ## Where the calculation runs
 
 The phone calculates the scores. The laptop has a copy of each formula.
