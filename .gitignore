@@ -34,6 +34,7 @@ data-demo/
 *.parquet
 *.tar
 *.nh
+*.nhb
 !tests/fixtures/**
 
 # Python

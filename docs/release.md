@@ -9,8 +9,8 @@ makes it.
 You need only an Android phone (Android 13 or later) and a Polar Loop. You need no laptop, no account and no storage. The app
 finds the Loop, and all data stays on the phone.
 
-> **There is no backup yet.** Without a bucket, only the phone has your data. If you uninstall the app or lose the phone, the
-> data is gone. The Loop keeps a part of the last days.
+> **Set up the backup.** A new install keeps your data only on the phone. If you uninstall the app or lose the phone without a
+> backup, the data is gone. In the tab *Loop*, tap *Backup*. Keep the password in a safe place: nobody can reset it.
 
 > **It cannot update the app from `neverhealth phone-setup`.** Android permits an update only when the same key signed the
 > two apps. The releases have their own key, and the app of `phone-setup` has another key. Android refuses the release APK
@@ -29,6 +29,27 @@ finds the Loop, and all data stays on the phone.
 4. Tap *Install*. Then open the app.
 5. Do the steps on the screen. At *Find the Loop*, tap your Loop. If the phone is paired with one Loop, the app selects it.
 6. When the app asks for your body values, tap *About you*. You can also do this later, in the tab *Loop*.
+7. Set up the backup, as the next section tells.
+
+## Set up the backup
+
+1. In the tab *Loop*, tap *Backup*. Then tap *Choose a place*.
+2. Android shows its file screen. Select a place that is not on the phone, for example Google Drive. Keep the new file name, and tap
+   *Save*.
+3. Set a password of 10 or more characters. Write it down at a safe place that is not on this phone.
+4. Tap *Start the backup*. The screen shows *The backup is on* when the app has read the file back and checked it.
+
+You do nothing more. The app makes the backup again approximately one time each day. When it needs you, the tab *Loop* shows this.
+
+## Move to a new phone
+
+1. Install the app on the new phone.
+2. On the first screen, tap *Restore a backup*. Select the file, and give the password.
+3. Tap *Continue*, and do the other steps of the setup.
+4. Set up the backup again. The new phone makes a new file. It never writes to the file of the earlier phone.
+
+An app that you use already can also take in a file: in the tab *Loop*, tap *Backup*, and then *Choose a file*. It adds what is not
+on the phone yet, and replaces nothing.
 
 ## Update on the phone
 
@@ -66,7 +87,7 @@ update.
 | | App of `phone-setup` | APK of a release |
 |---|---|---|
 | Settings | In the APK | Not in the APK. The app keeps the settings that it has. A new install gets them in the app |
-| Storage | Your bucket and the phone | A new install: only the phone |
+| Storage | Your bucket and the phone | A new install: the phone, and a backup file at a place that you choose |
 | Cleanup of the band | Yes, after the upload | Not without a bucket |
 | Share the APK | Never: it holds your token | Permitted |
 | Debug build | Yes | No. A computer cannot read the files of the app through `adb` (`run-as`) |

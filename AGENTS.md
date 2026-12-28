@@ -93,8 +93,9 @@ Open work:
 6. A limit for reads that fail on the same day each time. A read with an error does not move the start
    of the next read (`lastCompleteRead`). Thus each read can go back up to 60 days. Only the errors that
    the SDK hides have a limit (docs/phone-app.md, "Hidden read errors").
-7. A backup and a restore for the app without a bucket, and an import of an earlier history. Until then, the band cleanup is
-   off for this app, and the band can become full (docs/phone-app.md, "Without a laptop").
+7. The app without a bucket: a test of the backup file with Google Drive on a real phone, a backup file from the data of the
+   laptop (`data/raw`), and the band cleanup for days that are in a backup. Until then, the cleanup is off for this app, and
+   the band can become full (docs/phone-app.md, "The backup file").
 
 ## Rules for agents
 
@@ -178,6 +179,10 @@ Open work:
   An unpacked file goes away only after the app read the packed file back and compared all bytes. The screens, the
   scores and the band cleanup do not see the archive. `LocalStore.put` merges a later read with it. Each step has a
   test in `ArchiveTest.kt` that stops it. Keep this so.
+- The backup file (`BackupFile.kt`, `Backup.kt`, `Backups.kt`) holds only the names that `BackupTest` lists: never a setting, a
+  key or a log. Data that only the phone has must be in it: add a new store there. An import only adds
+  (`LocalStore.restore`, `ScoreStore.restore`), and it holds `SyncWorker.readLock`. Never write to a file that the app did
+  not make. Never log or store the password.
 - The scores Sleep and Readiness are in `scores.py` (table `scores`) and in `Scores.kt` on the
   phone. Load and Energy are in `energy.py` and `Energy.kt`, with their columns in the same table.
   The stress while still is in `stress.py` and `Stress.kt` (method version 6). The phone reads the

@@ -6,8 +6,11 @@ import com.google.gson.JsonParser
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonToken
 import java.io.File
+import java.io.FileNotFoundException
+import java.io.InputStream
 import java.time.Instant
 import java.time.LocalDate
+import java.util.zip.GZIPInputStream
 
 /** What the phone holds: the number of [days] with band data, and the size of all records. [low]: little free space. */
 data class Stored(val days: Int, val bytes: Long, val low: Boolean = false)
@@ -56,9 +59,56 @@ class LocalStore(
         runCatching { archive.disk.syncDir(target.parentFile!!) }
     }
 
+    /** What [restore] did with a record. */
+    enum class Restored { ADDED, SAME, DAMAGED }
+
+    /**
+     * Take in a record from a backup: [gz] is the gzip of the file. It never replaces data: the record that is here, on
+     * these days or in the archive, stays, and the backup only adds what it lacks. An old date goes directly to the
+     * archive. An error is an exception, and then nothing changes. The caller holds the lock of the band read, because
+     * that read merges outside this class.
+     */
+    @Synchronized
+    fun restore(kind: String, key: String, gz: ByteArray): Restored = orNoMemory {
+        val old = key.take(10).let { DATE.matches(it) && it < today().minusDays(KEEP_DAYS).toString() }
+        val here = data(kind, key) ?: archive.data(kind, key, log)
+        if (here == null) {
+            if (!readable { GZIPInputStream(gz.inputStream()) }) return Restored.DAMAGED
+            if (old) archive.add(kind, key, gz) else {
+                val target = file(kind, key)
+                if (archive.disk.exists(target)) archive.take(target, kind, key) // unreadable, as in [put]
+                target.parentFile?.mkdirs()
+                archive.disk.replace(target) { out -> GZIPInputStream(gz.inputStream()).use { it.copyTo(out) } }
+                runCatching { archive.disk.syncDir(target.parentFile!!) }
+            }
+            return Restored.ADDED
+        }
+        val (source, theirs) = readOrDamaged {
+            GZIPInputStream(gz.inputStream()).bufferedReader().use { JsonParser.parseReader(it).asJsonObject }.let { it["source"].asString to it["data"]!! }
+        }.getOrElse { return Restored.DAMAGED }
+        // The record that is here counts as the later read.
+        val all = if (kind == "ble_nightly_recharge") MergeCheck.recharge(data("ble_sleep", key) ?: archive.data("ble_sleep", key), theirs, here)
+        else MergeCheck.combine(kind, theirs, here)
+        if (all == here) return Restored.SAME
+        val now = Instant.now().toString()
+        if (old) archive.add(kind, key, Sealer.gzip(Records.envelope(kind, key, source, now, now, all))) else put(kind, key, source, all)
+        Restored.ADDED
+    }
+
+    /** The gzip of the record, for the backup; null when it is not here any more: then the [archive] has it. */
+    fun gz(kind: String, key: String): ByteArray? = try {
+        Sealer.gzip(archive.disk.read(file(kind, key)).use { it.readBytes() })
+    } catch (e: FileNotFoundException) {
+        null
+    }
+
+    fun kinds(): List<String> = dir.listFiles { f -> f.isDirectory }.orEmpty().map { it.name }.sorted()
+
     /** [data] can read [f]. As a stream, because a record can be large. */
-    private fun readable(f: File): Boolean = readOrDamaged {
-        JsonReader(archive.disk.read(f).bufferedReader()).use { r ->
+    private fun readable(f: File): Boolean = readable { archive.disk.read(f) }
+
+    private fun readable(open: () -> InputStream): Boolean = readOrDamaged {
+        JsonReader(open().bufferedReader()).use { r ->
             r.isLenient = true // as JsonParser
             var data = false
             r.beginObject()

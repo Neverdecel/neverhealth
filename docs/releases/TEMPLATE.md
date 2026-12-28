@@ -2,8 +2,8 @@
 
 This is a **pre-release**. You need only an Android phone (Android 13 or later) and a Polar Loop.
 
-> **There is no backup yet.** On a new install, only the phone has your data. If you uninstall the app or lose the phone, the
-> data is gone.
+> **Set up the backup.** A new install keeps your data only on the phone. If you uninstall the app or lose the phone without a
+> backup, the data is gone. In the tab *Loop*, tap *Backup*. Keep the password in a safe place: nobody can reset it.
 
 > **Never uninstall the app to update it.** This deletes the data on the phone. If Android refuses the update, stop. A
 > refused update changes nothing. Your app has another key, or it is newer than this APK. The app from

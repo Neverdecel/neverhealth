@@ -62,6 +62,7 @@ class LookScreenshotTest {
         val empty = (6 downTo 0).map { DayView(day.minusDays(it.toLong()), null, null, null, emptyList(), null) }
         val periods = DemoPeriods.state(scores.all(), day)
         val cold = periods.periods.first { periods.notesOf(it).isNotEmpty() }
+        val kept = BackupView("neverhealth-2026-11-10.nhb", "14:05", 12_300_000)
         return listOf(
             Page("unusual", 1300, 2600) { PeriodsScreen(periods, null, onDraft = {}, onSave = {}) {} },
             Page("unusual-note", 1500, 3400) { PeriodsScreen(periods, NoteDraft.of(cold, periods.notesOf(cold)), failed = true, onDraft = {}, onSave = {}) {} },
@@ -84,6 +85,14 @@ class LookScreenshotTest {
             } },
             Page("loop-first", 860, 1500) { WithTabs(Tab.LOOP) { LoopScreen(loop.copy(about = aboutLine(DemoBody.none))) {} } },
             Page("loop-phone-only", 900, 1700) { WithTabs(Tab.LOOP) { LoopScreen(loop.copy(bucket = false)) {} } },
+            Page("loop-backup", 900, 1700) { WithTabs(Tab.LOOP) { LoopScreen(loop.copy(bucket = false, backup = kept)) {} } },
+            Page("backup-none", 700, 1400) { BackupScreen(BackupView(), ImportView.None, null, PasswordForm(), BackupActions()) },
+            Page("backup-on", 700, 1400) { BackupScreen(kept, ImportView.Done(Imported(1240, 0, day.minusDays(210), day.minusDays(3))), null, PasswordForm(), BackupActions()) },
+            Page("backup-first", 700, 1400) { BackupScreen(kept.copy(last = null, saving = 0.3f, onPhone = true), ImportView.Running(0.6f), null, PasswordForm(), BackupActions()) },
+            Page("backup-gone", 700, 1400) { BackupScreen(kept.copy(problem = "The app can no longer use this file. Choose a new place.", gone = true), ImportView.Failed("This is not a neverhealth backup file."), null, PasswordForm(), BackupActions()) },
+            Page("backup-password", 760, 1600) { BackupScreen(BackupView(), ImportView.None, PasswordAsk(true, "neverhealth-2026-11-10.nhb", onPhone = true), PasswordForm("short", "other", tried = true), BackupActions()) },
+            Page("backup-restore", 700, 1400) { BackupScreen(BackupView(), ImportView.None, PasswordAsk(false, "neverhealth-2026-11-10.nhb", failed = "The password is not correct for this file."), PasswordForm("example", show = true), BackupActions(), setup = true) },
+            Page("backup-restore-first", 700, 1400) { BackupScreen(BackupView(), ImportView.None, null, PasswordForm(), BackupActions(), setup = true) },
             Page("setup-intro-phone-only", 1000, 2000) { SetupScreen(wizard(Step.INTRO).copy(deviceId = null, storage = false), WizardActions()) },
             Page("setup-choose", 1000, 2000) { SetupScreen(chooseLoop, WizardActions()) },
             Page("setup-search", 1000, 2000) { SetupScreen(chooseLoop.copy(find = FindView(null, true, null, null, false)), WizardActions()) },
