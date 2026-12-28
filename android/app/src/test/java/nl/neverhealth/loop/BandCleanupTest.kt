@@ -116,6 +116,79 @@ class BandCleanupTest {
         assertEquals(listOf(day(10)), band.deletions)
     }
 
+    // ── Without a bucket: a backup outside the phone ────────────────────────
+
+    private val noBucket by lazy { Outbox(File(tmp.root, "outbox-local"), null) }
+    private fun proof(place: String = "drive") = BackupProof(File(tmp.root, "proof.json"), place)
+    private fun at(day: Int, hour: Int = 12): java.time.Instant = day(day).atTime(hour, 0).toInstant(java.time.ZoneOffset.UTC)
+
+    /** A good backup of all that the phone has now. */
+    private fun backUp(day: Int, hour: Int = 12, skip: String = "-") = proof().good(at(day, hour), local.kinds().flatMap { kind ->
+        local.keys(kind).filter { "$kind/$it" != skip }.map { BackupProof.id(kind, it, local.gz(kind, it)!!) }
+    }.toSet())
+
+    private fun runWith(band: Band, proof: BackupProof? = proof()) = runBlocking {
+        BandCleaner(band, local, CleanupState(stateFile), { faults }, noBucket, index, { battery }, { busy }, { connected }, log::add, proof, now = { at(today.dayOfMonth) })
+            .run(today.atTime(12, 0), SyncSummary())
+    }
+
+    @Test
+    fun aDayInTwoGoodBackupsCanGo() {
+        val band = full(18)
+        backUp(23)
+        backUp(24, hour = 11)
+        runWith(band)
+        assertEquals(log.toString(), listOf(day(18)), band.deletions)
+        assertEquals(1, state.clean)
+    }
+
+    /** Each line breaks one rule, and then nothing goes. */
+    @Test
+    fun aBackupThatIsNotCertainKeepsTheDay() {
+        val cases = mapOf<String, () -> BackupProof?>(
+            "no backup" to { null },
+            "never a good one" to { proof() },
+            "only one" to { backUp(23); proof() },
+            "the first one is too young" to { backUp(23, 13); backUp(24, 11); proof() },
+            "the last one is too old" to { backUp(18); backUp(21); proof() },
+            "a different place" to { backUp(23); backUp(24, 11); proof("other") },
+            "a record is not in it" to { backUp(22); backUp(23, skip = "ble_ppi247/${day(18)}"); proof() },
+            "a clock that was ahead" to { backUp(25); backUp(26); proof() },
+            "damaged" to { backUp(23); backUp(24, 11); File(tmp.root, "proof.json").writeText("{"); proof() },
+            "the record changed after it" to { backUp(23); backUp(24, 11); store(day(18), hr + B(12, 3)); proof() },
+        )
+        for ((what, make) in cases) {
+            for (f in listOf("proof.json", "cleanup.json")) File(tmp.root, f).delete()
+            log.clear()
+            val band = full(18)
+            runWith(band, make())
+            assertEquals(what, emptyList<LocalDate>(), band.deletions)
+            assertEquals("$what $log", 1, log.size)
+        }
+    }
+
+    @Test
+    fun withoutABucketTheRawFileOfADifferentDayGoesInTheBackupFirst() {
+        val band = full(18)
+        store(day(18), hr.drop(1))
+        backUp(23)
+        backUp(24, 11)
+        runWith(band)
+        assertEquals(emptyList<LocalDate>(), band.deletions)
+        val key = local.keys("ble_auto_raw").single()
+        val data = local.data("ble_auto_raw", key)!!.asJsonObject
+        assertTrue(java.util.Base64.getDecoder().decode(data["file"].asString).contentEquals(bytes(day(18), hr, ppi)))
+        backUp(24, 13)
+        today = day(25)
+        runWith(band)
+        assertEquals("only one backup has it", emptyList<LocalDate>(), band.deletions)
+        backUp(25, 13)
+        today = day(26)
+        runWith(band)
+        assertEquals(log.toString(), listOf(day(18)), band.deletions)
+        assertEquals("one copy", listOf(key), local.keys("ble_auto_raw"))
+    }
+
     /** The band and the phone hold [from]..today. */
     private fun full(from: Int): Band {
         val days = (from..today.dayOfMonth).map(::day)
@@ -655,7 +728,10 @@ class BandCleanupTest {
         assertEquals(1, Regex("""BandCleaner\(""").findAll(all.replace("class BandCleaner(", "")).count())
         assertTrue("val bandBusy = { gate.busy(openExercise, waiting.value, TrainingState.running.value, LiveBand.wanted) }" in loop)
         assertTrue("retries::ids, outbox, index, gate::level," in loop)
-        assertTrue(Regex("""gate::level,\s+bandBusy, \{ connected\.value }, log,\s+\)\.run\(started, summary\)""").containsMatchIn(loop))
+        assertTrue(Regex("""gate::level,\s+bandBusy, \{ connected\.value }, log, openBackup\(\),\s+\)\.run\(started, summary\)""").containsMatchIn(loop))
+        // Without a bucket, only a backup outside the phone counts.
+        assertTrue("openBackup = { if (cfg.hasStorage) null else Backups.safe(ctx) }," in sources.getValue("SyncWorker.kt"))
+        assertTrue("uri?.takeIf { !gone && !onPhone(it) }" in sources.getValue("Backups.kt"))
         // The firmware version: one call, of this file, as the last step after the data and the cleanup.
         assertEquals("/DEVICE.BPB", BandFirmware.PATH)
         assertEquals(1, Regex("""BandFirmware\.read\(""").findAll(all).count())

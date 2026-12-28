@@ -257,6 +257,8 @@ object Loop {
         openCleanup: () -> CleanupState,
         retries: Retries,
         openIndex: () -> AutoIndex,
+        /** The records in the backup of an app without a bucket, for the cleanup. */
+        openBackup: () -> BackupProof?,
         onData: (SyncSummary) -> Unit,
     ): SyncSummary {
         val steps = Steps()
@@ -315,7 +317,7 @@ object Loop {
                     withTimeoutOrNull(CLEANUP_MAX_MS) {
                         BandCleaner(
                             SdkAutoFiles(deviceId), local, cleanup, retries::ids, outbox, index, gate::level,
-                            bandBusy, { connected.value }, log,
+                            bandBusy, { connected.value }, log, openBackup(),
                         ).run(started, summary)
                     } ?: log("Opruimen: duurde te lang, afgebroken")
                     val seconds = (System.nanoTime() - clock) / 1_000_000_000

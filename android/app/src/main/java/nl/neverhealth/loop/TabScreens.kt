@@ -373,7 +373,8 @@ fun LoopScreen(state: LoopState, onAbout: () -> Unit = {}, onShareLog: () -> Uni
                 Text("The Loop is almost full", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Dk.amber)
                 Text("A full Loop cannot store new data. " + if (state.bucket) "The app could not delete enough old data from it. On your laptop, run: " +
                     "uv run neverhealth phone-log. The lines with \"Opruimen\" give the reason."
-                    else "The app does not delete data from the Loop yet when there is no bucket.",
+                    else if (state.backup.file == null || state.backup.onPhone) "The app deletes old data from the Loop only when it is in a backup outside this phone. To set this up, tap Backup."
+                    else "The app deletes old data from the Loop when it is in your backup for more than one day. It tries this again by itself.",
                     fontSize = 12.sp, lineHeight = 17.sp, color = Dk.ink2, modifier = Modifier.padding(top = 6.dp))
             }
         }

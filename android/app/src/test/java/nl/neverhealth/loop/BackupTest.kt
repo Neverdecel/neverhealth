@@ -299,6 +299,16 @@ class BackupTest {
         assertTrue(Backup.gone(SecurityException(), known = true))
     }
 
+    /** The cleanup of the band asks for these records with the bytes that are on the phone. */
+    @Test
+    fun aGoodBackupNamesTheRecordsForTheCleanup() {
+        val a = Phone("a").apply { fill() }
+        val got = a.backup.save(key, Place(), "test").records
+        assertEquals(2, got.size)
+        assertTrue(BackupProof.id("ble_hr247", "$today", a.local.gz("ble_hr247", "$today")!!) in got)
+        assertTrue(BackupProof.id("ble_hr247", "$old", a.archive.gz(a.archive.versions().single())!!) in got)
+    }
+
     /** During a backup, the app can move a record to the archive, and pack it. */
     @Test
     fun aRecordThatMovesMeanwhileIsInTheFile() {

@@ -181,8 +181,8 @@ device ID of the band.
 - The search stops after 2 minutes. *Search again* starts a new one. When the connection fails, the user can select a
   different Loop.
 - There is no storage. The outbox keeps only hashes (`outbox-local/`), no job uploads, and the app makes no diagnostic records.
-- The phone has the only copy. Thus the cleanup deletes nothing from the band (see "Clean the band"). The band can become full
-  after some weeks. A backup file does not change this yet: open work.
+- The phone has the only copy. Thus the cleanup deletes nothing from the band until the user turns on a backup outside the phone (see
+  "Clean the band"). Without it, the band can become full after some weeks.
 - *Share the app log* gives the app log of the last two days to an app that the user selects (`LogShare`). It removes the device
   ID, each Bluetooth address and the lines of the live data test.
 - The choice never replaces the settings of `phone-setup`. Settings of a later `phone-setup` replace the choice, but Android
@@ -368,7 +368,7 @@ Recharge, skin temperature or training files.
 The rules are in `BandCleanup.kt`. The unit tests are in `BandCleanupTest.kt`. `Loop.kt` has only the
 calls of the SDK (`SdkAutoFiles`).
 
-**When.** One time each day, after a read, on the same connection. The app has a bucket. Polar Flow is not installed. When no
+**When.** One time each day, after a read, on the same connection. The app has a bucket, or a backup file outside the phone. Polar Flow is not installed. When no
 day is old enough, the app downloads nothing.
 
 **A day can go only when all these conditions are true:**
@@ -378,7 +378,7 @@ day is old enough, the app downloads nothing.
 3. `retries.json` has no read error for the day, also not one that the app gave up. An error in a 24/7
    file, or in a list of files, has no day. It counts for each day. A kind that stayed empty
    (`leeg/…`) is not a read error.
-4. No record of the day or of an earlier day waits for its upload.
+4. No record of the day or of an earlier day waits for its upload. Without a bucket, see "Without a bucket" below.
 5. The phone holds each block of the band, for the heart rate and for the beat-to-beat data: the same start
    time, the same trigger and the same values. The app can also explain each byte of the file. If not, see
    "A day that is different".
@@ -413,6 +413,17 @@ The app looks at more days than it can delete, so these uploads cost no extra da
 later, decode the field `file` as `PbAutomaticSampleSessions`.
 
 This occurs in practice: a file of a band can have some bytes that the stored data does not explain.
+
+**Without a bucket** (`BackupProof.kt`, version 0.21.0). The backup file takes the place of the bucket. Google Drive can give the
+app a local copy before its upload is complete. Thus one good backup is no proof. The heart rate record, the beat-to-beat record and,
+for a different day, the raw file must each pass these rules:
+
+- The same bytes were in at least 2 good backups at the present place.
+- The first of these backups is at least 24 hours old.
+- The last good backup is less than 72 hours old.
+
+A backup on the phone itself does not count, because the phone would then have the only copies. The app stores the hashes of the
+records in `files/backup_proof.json`. A raw file (`ble_auto_raw`) goes to the days on the phone, and from there to the next backup.
 
 **How many.** One day for each cleanup, until 3 clean results. Then a maximum of 3 days. The band gets
 one new day each day. Thus the first 3 cleanups keep the number of days the same, and each later one

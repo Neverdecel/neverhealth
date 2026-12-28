@@ -92,7 +92,7 @@ update.
 |---|---|---|
 | Settings | In the APK | Not in the APK. The app keeps the settings that it has. A new install gets them in the app |
 | Storage | Your bucket and the phone | A new install: the phone, and a backup file at a place that you choose |
-| Cleanup of the band | Yes, after the upload | Not without a bucket |
+| Cleanup of the band | Yes, after the upload | After two good backups at a place outside the phone |
 | Share the APK | Never: it holds your token | Permitted |
 | Debug build | Yes | No. A computer cannot read the files of the app through `adb` (`run-as`) |
 | App log | `neverhealth phone-log` | *Share the app log* in the tab *Loop*. With a bucket: `neverhealth phone-log` |

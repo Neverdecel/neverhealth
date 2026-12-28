@@ -93,8 +93,8 @@ Open work:
 6. A limit for reads that fail on the same day each time. A read with an error does not move the start
    of the next read (`lastCompleteRead`). Thus each read can go back up to 60 days. Only the errors that
    the SDK hides have a limit (docs/phone-app.md, "Hidden read errors").
-7. The app without a bucket: a test of the backup file with Google Drive on a real phone, and the band cleanup for days that are in a backup. Until then, the cleanup is off for this app, and
-   the band can become full (docs/phone-app.md, "The backup file").
+7. The app without a bucket: a test of the backup file with Google Drive on a real phone, and of the band cleanup that uses it
+   (docs/phone-app.md, "The backup file" and "Clean the band").
 
 ## Rules for agents
 
@@ -225,6 +225,7 @@ Open work:
   unread only when its date is known and outside the read (docs/phone-app.md, "One download for each 24/7 file").
 - Only `BandCleaner` (`BandCleanup.kt`) deletes data from the band, and only `AUTO_SAMPLE`. A deletion is
   permanent. Each rule has a test in `BandCleanupTest.kt` that fails without the rule. Keep this so.
+  Without a bucket, `BackupProof` tells which records are safe.
 - `ble_auto_raw` holds raw 24/7 files of the band that differ from the phone copy. It is the only copy of that
   difference. Never merge or delete it. `build.py` does not use it.
 - Never give a job that calls `setForeground` a constraint: WorkManager can start it in a loop. The body of each job
