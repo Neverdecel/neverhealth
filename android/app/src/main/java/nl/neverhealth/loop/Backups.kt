@@ -135,6 +135,14 @@ object Backups {
         BackupWorker.runNow(ctx)
     }
 
+    private fun proof(ctx: Context, uri: Uri) = BackupProof(File(ctx.applicationContext.filesDir, "backup_proof.json"), "$uri")
+
+    /**
+     * For the cleanup of the band. Null without a backup, and also for a file on the phone itself: the phone would then have
+     * the only copies of a day.
+     */
+    fun safe(ctx: Context): BackupProof? = BackupState(ctx).run { uri?.takeIf { !gone && !onPhone(it) } }?.let { proof(ctx, it) }
+
     /** One backup. Returns false after a failure; the next job tries again. [stop] throws when Android stops the job. */
     fun save(ctx: Context, stop: () -> Unit): Boolean {
         val state = BackupState(ctx)
@@ -144,10 +152,13 @@ object Backups {
         val now = Instant.now()
         saving.value = 0f
         try {
-            val size = orNoMemory { backup(ctx).save(key, UriPlace(ctx, uri), BuildConfig.VERSION_NAME, now) { stop(); saving.value = it } }
+            val saved = orNoMemory { backup(ctx).save(key, UriPlace(ctx, uri), BuildConfig.VERSION_NAME, now) { stop(); saving.value = it } }
             // The user can choose a new place while this runs.
-            if (state.uri == uri) state.good(now, size)
-            status.log("Back-up klaar en gecontroleerd: ${size / 1000} kB")
+            if (state.uri == uri) {
+                state.good(now, saved.size)
+                proof(ctx, uri).good(now, saved.records)
+            }
+            status.log("Back-up klaar en gecontroleerd: ${saved.size / 1000} kB")
             return true
         } catch (e: Exception) {
             if (e is CancellationException) throw e // Android stopped the job: no failure

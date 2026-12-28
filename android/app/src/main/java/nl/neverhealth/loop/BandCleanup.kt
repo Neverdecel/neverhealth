@@ -8,6 +8,7 @@ import kotlinx.coroutines.ensureActive
 import java.io.File
 import java.io.IOException
 import java.io.Reader
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -37,8 +38,8 @@ class AutoDay(val date: LocalDate, val blocks: List<Block>, val extra: String?, 
     operator fun plus(o: AutoDay) = AutoDay(date, blocks + o.blocks, listOfNotNull(extra, o.extra).joinToString().ifEmpty { null }, files + o.files)
 
     companion object {
-        private const val HR = "ble_hr247"
-        private const val PPI = "ble_ppi247"
+        const val HR = "ble_hr247"
+        const val PPI = "ble_ppi247"
 
         /** The fields of a message: each one a [Shape], or null for a number. [many]: they can come more than one time. */
         private class Shape(val fields: Map<Int, Shape?>, val many: Set<Int> = emptySet())
@@ -192,6 +193,8 @@ object BandCleanup {
     const val STUCK_DAYS = 3
     /** The kind of a raw 24/7 file. Its key is the date and the hash of the file. */
     const val RAW = "ble_auto_raw"
+    /** The records that the phone must have in a safe copy before the band can lose a day. */
+    val KINDS = setOf(AutoDay.HR, AutoDay.PPI, RAW)
     /** The Loop screen asks the user for help when less than this part of the storage is free. */
     const val ALMOST_FULL = 0.2
 
@@ -373,6 +376,9 @@ class BandCleaner(
     private val busy: () -> Boolean,
     private val connected: () -> Boolean,
     private val log: (String) -> Unit,
+    /** Without a bucket: what is in a backup outside this phone. Null: there is no such backup. */
+    private val backup: BackupProof? = null,
+    private val now: () -> Instant = Instant::now,
 ) {
     private open class Wait(why: String) : Exception(why)
     /** A file that the app cannot read: it stays so, thus it counts for the screen. */
@@ -394,12 +400,14 @@ class BandCleaner(
 
     private suspend fun clean(started: LocalDateTime, today: LocalDate, read: SyncSummary) {
         // The phone would have the only copy of a deleted day.
-        if (!outbox.uploads) return say(today, "Opruimen staat uit: er is geen opslag, de Loop houdt zijn gegevens")
+        if (!outbox.uploads && backup == null) return say(today, "Opruimen staat uit: er is geen opslag en geen back-up buiten de telefoon, de Loop houdt zijn gegevens")
         state.data.stopped?.let { return say(today, "Automatisch opruimen staat uit: $it") }
         val open = state.data.open
         // Nothing to do: no count of the band, thus no longer read.
         if (open == null && (state.data.ran == "$today" || state.data.oldest?.let { LocalDate.parse(it).isAfter(BandCleanup.old(today)) } == true)) return
         if (!read.complete) throw Wait("de uitlezing is niet compleet")
+        // Before the count: that downloads all files.
+        if (!outbox.uploads && !backup!!.recent(now())) throw Wait("er is geen recente back-up")
         val until = BandCleanup.until(today, started) ?: return
         ready()
         val tries = if (state.data.triesOn == "$today") state.data.tries else 0
@@ -479,6 +487,9 @@ class BandCleaner(
             if (BandCleanup.waits(outbox.pending().map { it.first }, day)) {
                 return days to (blocked ?: (day to "er wachten nog gegevens op de upload"))
             }
+            if (!outbox.uploads && listOf(AutoDay.HR, AutoDay.PPI).any { kind -> local.gz(kind, "$day")?.let { !backup!!.holds(kind, "$day", it, now()) } == true }) {
+                return days to (blocked ?: (day to "nog niet lang genoeg in de back-up"))
+            }
             val file = band.getValue(day)
             val different = BandCleanup.difference(file, AutoDay.onPhone(local, day))
             if (different != null && !stored(file)) {
@@ -491,13 +502,23 @@ class BandCleaner(
         return days to blocked
     }
 
-    /** The storage has these exact files of the band. If not, they go to the outbox now. */
+    /** The storage has these exact files of the band. If not, they go to the outbox now. Without a bucket: the backup has them. */
     private fun stored(day: AutoDay): Boolean = day.files.map { bytes ->
         val sha = sha256Hex(bytes)
         val key = "${day.date}_$sha"
-        outbox.record(BandCleanup.RAW, key, Loop.SDK, mapOf("date" to day.date, "sha256" to sha, "file" to Base64.getEncoder().encodeToString(bytes)))
+        val raw = mapOf("date" to day.date, "sha256" to sha, "file" to Base64.getEncoder().encodeToString(bytes))
+        if (!outbox.uploads) return@map inBackup(key, raw)
+        outbox.record(BandCleanup.RAW, key, Loop.SDK, raw)
         outbox.uploaded(BandCleanup.RAW, key)
     }.all { it }
+
+    /** The backup has the raw file [key]. If the phone does not have it, it goes to the days or the archive now, for the next backup. */
+    private fun inBackup(key: String, raw: Any): Boolean {
+        val here = listOfNotNull(local.gz(BandCleanup.RAW, key)) +
+            local.archive.versions().filter { it.kind == BandCleanup.RAW && it.key == key }.mapNotNull(local.archive::gz)
+        if (here.isEmpty()) local.put(BandCleanup.RAW, key, Loop.SDK, raw)
+        return here.any { backup!!.holds(BandCleanup.RAW, key, it, now()) }
+    }
 
     /** The same [day] cannot go again. */
     private fun stuck(day: String, today: LocalDate) {

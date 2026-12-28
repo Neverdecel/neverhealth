@@ -292,7 +292,8 @@ earlier phone. The app adds what is not there yet, and replaces nothing. See [re
 - With less than 1 GB of free space on the phone, the app shows a line. It continues to pack, because this gives space.
   When a day does not fit for the packing, it stays as it is. The app deletes nothing.
 - Nobody can open a backup without its password. The app cannot reset it.
-- Without a bucket, the app deletes nothing from the band. The band can become full after some weeks.
+- Without a bucket, the app deletes old data from the band only when it is in a backup outside the phone. Without such a backup, the
+  band can become full after some weeks.
 - Without Polar Flow, the app deletes old files from the band after the upload. This part has no test with a real band
   yet. See [phone-app.md](phone-app.md), "Clean the band".
 - Polar Flow on the same phone deletes data from the band after it reads it. Then this app does not get everything.

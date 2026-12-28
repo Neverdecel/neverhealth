@@ -252,6 +252,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                         stopExercise = status.bandExerciseOpen, liveTest = status.liveTestBuild == null,
                         restoreLocation = status.bandLocationRestore, openCleanup = { CleanupState.get(ctx) },
                         retries = Retries(File(ctx.filesDir, "retries.json")), openIndex = { AutoIndex.get(ctx, cfg.deviceId) },
+                        openBackup = { if (cfg.hasStorage) null else Backups.safe(ctx) },
                         // Before the cleanup, which can take minutes and which Android can stop.
                         onData = { afterData(); if (it.read) status.lastLoopSync = Instant.now().toString() })
                     if (summary.exerciseStopped) status.bandExerciseOpen = false

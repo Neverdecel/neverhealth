@@ -147,7 +147,7 @@ fun BackupScreen(v: BackupView, import: ImportView, ask: PasswordAsk?, form: Pas
                         Heading(if (v.problem != null) "The backup needs attention" else if (v.last == null) "The first backup is running" else "The backup is on")
                         v.problem?.let { Line(it, warn = true) }
                         Line(v.file + (v.last?.let { "\nLast backup $it, ${size(v.size)}. The app opened the file again and checked it." } ?: ""))
-                        if (v.onPhone) Line("This file is on the phone itself. If you lose the phone, you also lose the backup. A place such as Google Drive is safer.")
+                        if (v.onPhone) Line("This file is on the phone itself. If you lose the phone, you also lose the backup. The app also deletes nothing from the Loop, and the Loop can become full. Google Drive is a better place.")
                         v.saving?.let { Bar(it) }
                         if (v.gone) Main("Choose a new place", a.choosePlace)
                         else {

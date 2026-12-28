@@ -19,6 +19,9 @@ interface BackupPlace {
 
 class NoSpace : IOException("te weinig vrije ruimte op de telefoon")
 
+/** A good backup: its size, and the records in it that the cleanup of the band asks for ([BackupProof.id]). */
+class Saved(val size: Long, val records: Set<String>)
+
 /** What an import did. [added]: records and rows that were not here. [first], [last]: the days in the file. */
 data class Imported(val added: Int, val damaged: Int, val first: LocalDate?, val last: LocalDate?)
 
@@ -43,14 +46,15 @@ class Backup(
 
     /**
      * Make a new file, open it again, copy it to [place], and compare what [place] gives back. The present file at [place]
-     * goes away only when the new one is complete and correct on this phone. Returns the size. [step] comes before each part of
+     * goes away only when the new one is complete and correct on this phone. [step] comes before each part of
      * the work, with the progress from 0 to 1: an exception from it stops the work.
      */
     @Synchronized
-    fun save(key: BackupKey, place: BackupPlace, app: String, now: Instant = Instant.now(), step: (Float) -> Unit = {}): Long {
+    fun save(key: BackupKey, place: BackupPlace, app: String, now: Instant = Instant.now(), step: (Float) -> Unit = {}): Saved {
         val file = fresh("out.tmp")
+        val records = mutableSetOf<String>()
         try {
-            val made = file.outputStream().buffered(BUFFER).use { write(it, key, app, now) { p -> step(p * 0.6f) } }
+            val made = file.outputStream().buffered(BUFFER).use { write(it, key, app, now, records) { p -> step(p * 0.6f) } }
             val read = file.inputStream().buffered(BUFFER).use { s -> BackupFile.Reader(s, crypto) { _, _, _ -> key }.entries { _, _ -> step(0.65f) } }
             if (made != read) throw IOException("de back-up is niet compleet")
             file.inputStream().use { from -> place.write().use { copy(from, it, file.length()) { p -> step(0.7f + p * 0.2f) } } }
@@ -59,7 +63,7 @@ class Backup(
             repeat(READS) { n ->
                 step(0.9f)
                 val error = try {
-                    place.read().buffered(BUFFER).use { back -> file.inputStream().buffered(BUFFER).use { if (same(it, back)) return file.length() } }
+                    place.read().buffered(BUFFER).use { back -> file.inputStream().buffered(BUFFER).use { if (same(it, back)) return Saved(file.length(), records) } }
                     IOException("het bestand op de gekozen plek is anders dan de back-up")
                 } catch (e: IOException) {
                     e
@@ -78,23 +82,27 @@ class Backup(
         it.delete() // of a stop
     }
 
-    private fun write(out: OutputStream, key: BackupKey, app: String, now: Instant, step: (Float) -> Unit): Int {
+    private fun write(out: OutputStream, key: BackupKey, app: String, now: Instant, records: MutableSet<String>, step: (Float) -> Unit): Int {
         val w = BackupFile.Writer(out, key, crypto)
         w.entry(BackupFile.INFO, Sealer.gzip(Records.gson.toJson(mapOf("format" to FORMAT, "made" to "$now", "app" to app)).toByteArray()))
         // The days first, then the archive: a record that moves meanwhile is in the second list.
         val days = local.kinds().flatMap { kind -> local.keys(kind).map { kind to it } }.sortedWith(compareBy({ it.first != "ble_sleep" }, { it.first }, { it.second }))
+        fun record(kind: String, key: String, gz: ByteArray) {
+            w.entry("raw/$kind/$key", gz)
+            if (kind in BandCleanup.KINDS) records += BackupProof.id(kind, key, gz)
+        }
         var done = 0
         for ((kind, key2) in days) {
             room()
             step(0.3f * done++ / days.size)
-            local.gz(kind, key2)?.let { w.entry("raw/$kind/$key2", it) }
+            local.gz(kind, key2)?.let { record(kind, key2, it) }
         }
         val old = local.archive.versions().sortedBy { it.kind != "ble_sleep" }
         done = 0
         for (v in old) {
             room()
             step(0.3f + 0.6f * done++ / old.size)
-            local.archive.gz(v)?.let { w.entry("raw/${v.kind}/${v.key}", it) }
+            local.archive.gz(v)?.let { record(v.kind, v.key, it) }
         }
         for ((name, dir) in listOf("body" to body, "notes" to notes, "scores" to scores.dir)) {
             step(0.95f)
