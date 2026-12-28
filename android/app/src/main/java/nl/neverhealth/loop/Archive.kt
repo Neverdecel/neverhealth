@@ -250,6 +250,41 @@ class Archive(val dir: File, val disk: Disk = Disk()) {
         return true
     }
 
+    /** A version of a record in this archive. */
+    data class Version(val kind: String, val key: String, val n: Int)
+
+    /** Each version, for the backup. List the [LocalStore] first: a record moves only from there to here. */
+    fun versions(): List<Version> = files().map {
+        val name = it.name.removeSuffix(".gz").removeSuffix(".json")
+        Version(it.parentFile!!.name, name.substringBefore('~'), name.substringAfter('~', "1").toInt())
+    }.distinct().sortedWith(compareBy({ it.kind }, { it.key }, { it.n })).toList()
+
+    /** The gzip of [v], as it is; null when [pack] removed it, because the version before it has the same data. */
+    fun gz(v: Version): ByteArray? = try {
+        Sealer.gzip(disk.read(waiting(v.kind, v.key, v.n)).use { it.readBytes() })
+    } catch (e: FileNotFoundException) {
+        try {
+            disk.read(packed(v.kind, v.key, v.n)).use { it.readBytes() }
+        } catch (e: FileNotFoundException) {
+            null
+        }
+    }
+
+    /** Add [gz], the gzip of a complete record from a backup, as the newest version. It is on the disk when this returns. */
+    fun add(kind: String, key: String, gz: ByteArray) {
+        packing.lock() // [pack] removes the half files here
+        try {
+            synchronized(this) {
+                val target = packed(kind, key, count(kind, key) + 1)
+                target.parentFile?.mkdirs()
+                disk.replace(target) { it.write(gz) }
+                syncDirs(target)
+            }
+        } finally {
+            packing.unlock()
+        }
+    }
+
     /** All records, for the days and the size on the screen. */
     fun files(): Sequence<File> = sequenceOf(waiting, packed).flatMap { it.walkTopDown() }.filter { it.isFile && !it.name.endsWith(".tmp") }
 

@@ -182,13 +182,70 @@ device ID of the band.
   different Loop.
 - There is no storage. The outbox keeps only hashes (`outbox-local/`), no job uploads, and the app makes no diagnostic records.
 - The phone has the only copy. Thus the cleanup deletes nothing from the band (see "Clean the band"). The band can become full
-  after some weeks. This needs a backup first: open work.
+  after some weeks. A backup file does not change this yet: open work.
 - *Share the app log* gives the app log of the last two days to an app that the user selects (`LogShare`). It removes the device
   ID, each Bluetooth address and the lines of the live data test.
 - The choice never replaces the settings of `phone-setup`. Settings of a later `phone-setup` replace the choice, but Android
   permits this only for an app with the same key. Then only new and changed records go to the bucket.
 
 This part has no test with a real band yet.
+
+### The backup file
+
+Version 0.21.0, for an app without a bucket. The user chooses a place with the file screen of Android, and sets a password. The app keeps one
+file there. Thus Google Drive needs no key, no account and no permission in the app.
+
+**Content.** All that only this phone has: the band records with the archive, the body values, the notes and the score rows. The file
+never holds a setting, a key or a log. The score rows are necessary, because the phone cannot calculate the rows of old days
+again.
+
+**Format** (`BackupFile.kt`). All numbers are big-endian.
+
+| Part | Bytes |
+|---|---|
+| `NHB1` | 4 |
+| Passes and memory in KiB of Argon2id | 4 + 4 |
+| Salt | 16 |
+| Start of the nonce | 16 |
+| Parts of 1 MiB, each with 16 bytes more for the check | the remainder |
+
+- Argon2id makes the key from the password (NFC, UTF-8), with 3 passes and 64 MiB. A reader refuses more than 16 passes or 256 MiB.
+- XChaCha20-Poly1305 encrypts each part. The nonce is the start, the number of the part (7 bytes) and 1 for the last part or 0
+  for a different one. The header is the additional data. Thus a changed, missing or moved part and an early end give an error.
+- The content is a list of entries: the length of the name (2), the name, the length of the data (4), and the data as gzip. An empty
+  name ends the list, and then the number of entries follows (4).
+- The names are `backup.json` (first; it holds the version of the format), `raw/<kind>/<key>`, `body/<file>`, `notes/<file>` and
+  `scores/<file>`. A key can come more than one time, because the archive keeps each version.
+
+**Make a backup** (`Backup.save`). The app makes the new file in its own storage, opens it again and counts the entries. Only then it
+writes to the chosen place. After this, it reads the file back and compares all bytes. Only a file that passes this counts as the last
+good backup.
+
+- A job runs every 6 hours, and makes a backup when the last one is 20 hours old. For a place that is not on the phone, it waits
+  for Wi-Fi, but not longer than 72 hours.
+- The app shows one failure only when there is no good backup of the last 72 hours, or when the file is gone.
+- The app stores the key in its private storage, next to the data that the key protects. It never stores the password.
+- The app refuses a chosen file that has content: it can be the backup of an earlier phone.
+
+**Take in a file** (`Backup.load`). The app copies the full file and opens all of it first. Thus a wrong password or a damaged file
+changes nothing. Then each entry goes in:
+
+- A band record merges with the record that is here (`LocalStore.restore`). The record that is here counts as the later read. Older
+  days go directly to the archive.
+- A change of the body values or of a note comes in when its file name is not there yet.
+- A score row comes in when the day has no row, or when the row of the backup knows more nights before it. After this, a read does not
+  calculate the rows before the last day of the backup again: the phone has a shorter history. A new method version still
+  calculates the days of the local copy again.
+
+**A file from the laptop** (`backup.py`). `uv run neverhealth phone-backup <file>` writes the history of the laptop in the same format.
+The app takes it in like each other file. This is optional. The file holds the `ble_*` and `phone_training` records, the score rows,
+the notes and the body values. The values of the Polar snapshots become changes of the body values, because this app has no snapshots.
+The AccessLink records are not in it: the app cannot read them. Their days are in the score rows, thus in *Trends*. The app and the
+laptop read the same two files in `tests/fixtures/backup/`.
+
+**Limits.** The app writes the full file each time. If the phone breaks during the write to the chosen place, that file can be
+incomplete. Android gives the job 10 minutes, and this can be too short for a history of some years. Google Drive can give the app a
+local copy before the upload is complete. No one used this with a real phone yet.
 
 ### Settings
 

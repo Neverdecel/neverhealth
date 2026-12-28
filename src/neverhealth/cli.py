@@ -252,6 +252,44 @@ def cmd_phone_pair(settings: Settings, args: argparse.Namespace) -> None:
     print("aanstaat en laptop en telefoon op hetzelfde wifi zitten.")
 
 
+def cmd_phone_backup(settings: Settings, args: argparse.Namespace) -> None:
+    import getpass
+    from pathlib import Path
+
+    import duckdb
+
+    from . import __version__, backup
+
+    target = Path(args.file).expanduser()
+    if target.exists():
+        raise SystemExit(f"{target} bestaat al. Kies een nieuwe naam: dit commando overschrijft niets.")
+    if not target.parent.is_dir():
+        raise SystemExit(f"De map {target.parent} bestaat niet.")
+    if settings.remote_configured and not args.no_sync:
+        _sync_remote(settings)
+    password = getpass.getpass(f"Nieuw wachtwoord voor dit bestand (minstens {backup.MIN_PASSWORD} tekens): ")
+    if len(password) < backup.MIN_PASSWORD:
+        raise SystemExit("Het wachtwoord is te kort.")
+    if getpass.getpass("Nog een keer: ") != password:
+        raise SystemExit("De twee wachtwoorden zijn niet gelijk.")
+    with _lock(settings.data_dir, wait_s=LOCK_WAIT_S):
+        _build(settings, quiet=True)  # the score rows of all days, with the present method
+        con = duckdb.connect(str(settings.db_path), read_only=True)
+        try:
+            made = backup.write(target, password, RawStore(settings.raw_dir), settings.notes_path, con, __version__,
+                                progress=lambda kind: print(f"  {kind}"))
+        except (backup.BackupError, OSError) as exc:
+            raise SystemExit(f"Back-up mislukt: {exc}") from None
+        finally:
+            con.close()
+    span = f", {made.first} t/m {made.last}" if made.first else ""
+    print(f"✓ {target}: {made.records} records{span}, {made.scores} dagen met scores, {made.notes} notities "
+          f"({target.stat().st_size / 1e6:.1f} MB)")
+    if made.skipped:
+        print(f"  {made.skipped} onleesbare bestanden overgeslagen; ze blijven staan in {settings.raw_dir}.")
+    print("Zet dit bestand op de telefoon of in Google Drive. In de app: Loop → Backup → Choose a file.")
+
+
 def cmd_phone_log(settings: Settings, args: argparse.Namespace) -> None:
     from .phone import LOG_KINDS, latest_state, log_lines
 
@@ -594,6 +632,11 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--no-polar", action="store_true", help=argparse.SUPPRESS)  # old option: AccessLink is now off by default
     p.add_argument("--no-remote", action="store_true", help="eigen opslag overslaan")
     p.set_defaults(func=cmd_sync)
+
+    p = sub.add_parser("phone-backup", help="maak van je geschiedenis een versleuteld bestand dat de telefoon-app kan inlezen")
+    p.add_argument("file", metavar="BESTAND", help="het nieuwe bestand, bv. ~/neverhealth-laptop.nhb")
+    p.add_argument("--no-sync", action="store_true", help="niet eerst ophalen uit de opslag")
+    p.set_defaults(func=cmd_phone_backup)
 
     p = sub.add_parser("phone-log", help="status en logs van de telefoon-app (haalt eerst nieuwe op)")
     p.add_argument("--sdk", action="store_true", help="het Bluetooth-log van de Polar SDK in plaats van het app-log")

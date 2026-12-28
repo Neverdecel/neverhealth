@@ -90,7 +90,7 @@ one Android phone.
 
 - The phone app needs Android 13 or later. There is no app in a store, no service and no iPhone app.
 - An APK on the [release page](https://github.com/Neverdecel/neverhealth/releases) operates without a laptop. All data then
-  stays on the phone, and there is no backup yet. It cannot update the app that you build yourself. See
+  stays on the phone, and in an encrypted backup file at a place that you choose. It cannot update the app that you build yourself. See
   [docs/release.md](docs/release.md).
 - Development and use are on Linux. The tool does not run on Windows. macOS is not tested.
 - The messages of the command line are in Dutch. The phone app and the documentation are in English.

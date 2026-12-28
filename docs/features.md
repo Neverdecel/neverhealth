@@ -1,6 +1,6 @@
 # What the app does
 
-This document shows each feature of the neverhealth phone app (version 0.20.0). For each feature, it tells what you
+This document shows each feature of the neverhealth phone app (version 0.21.0). For each feature, it tells what you
 see, which question it answers, and what its limits are.
 
 All images show one invented person on one invented day. The screens are the real screens of the app. A test makes the
@@ -276,8 +276,13 @@ ride.
 
 The app shows a button only when it needs you, for example when Bluetooth is off.
 
-Without a bucket, all data stays on the phone. The tab then shows only the way from the band to the phone, a warning that there
-is no backup, and *Share the app log*. The shared log holds no device ID, no Bluetooth address and no measured value.
+Without a bucket, all data stays on the phone. The tab then shows the way from the band to the phone, the card *Backup*, and *Share
+the app log*. The shared log holds no device ID, no Bluetooth address and no measured value.
+
+The card *Backup* is for an app without a bucket. You choose a place one time, for example Google Drive, and you set a password. The
+app then keeps one encrypted file at that place, and makes it again approximately one time each day. It reads the file back and
+compares it. The card shows the time of the last good backup. On the same screen, you can bring in a backup file, for example from an
+earlier phone. The app adds what is not there yet, and replaces nothing. See [release.md](release.md), "Set up the backup".
 
 **Limits:**
 
@@ -286,6 +291,7 @@ is no backup, and *Share the app log*. The shared log holds no device ID, no Blu
 - An app before this function deleted its days after 30 days. The history on the phone does not get these days back.
 - With less than 1 GB of free space on the phone, the app shows a line. It continues to pack, because this gives space.
   When a day does not fit for the packing, it stays as it is. The app deletes nothing.
+- Nobody can open a backup without its password. The app cannot reset it.
 - Without a bucket, the app deletes nothing from the band. The band can become full after some weeks.
 - Without Polar Flow, the app deletes old files from the band after the upload. This part has no test with a real band
   yet. See [phone-app.md](phone-app.md), "Clean the band".

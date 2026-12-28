@@ -423,6 +423,33 @@ class LargeTextTest {
         assertEquals(2, shared)
     }
 
+    /** The backup: each state with large text, and the password goes to the right action. */
+    @Test
+    fun theBackup() {
+        val did = mutableListOf<String>()
+        val a = BackupActions({ did += "place" }, { did += "file" }, {}, { did += "confirm" }, { did += "again" }, { did += "back" })
+        val on = BackupView("neverhealth-2026-11-10.nhb", "14:05", 12_300_000)
+        for (font in listOf(1f, 2f)) {
+            did.clear()
+            show(font) { LoopScreen(LoopState("DEMO", sync, 72, emptyList(), 3, 0, null, false, "", bucket = false), onBackup = { did += "open" }) {} }
+            text("No backup yet. If you uninstall the app or lose the phone, the data is gone.").performScrollTo().performClick()
+            show(font) { BackupScreen(BackupView(), ImportView.None, null, PasswordForm(), a) }
+            assertAllWhole()
+            for (t in listOf("Choose a place", "Choose a file")) { text(t).performScrollTo().performClick() }
+            show(font) { BackupScreen(on.copy(problem = "The last backup did not work."), ImportView.Failed("The file is damaged."), null, PasswordForm(), a) }
+            assertAllWhole()
+            text("Try again").performScrollTo().performClick()
+            show(font) { BackupScreen(on, ImportView.None, PasswordAsk(true, "x.nhb"), PasswordForm("short", "other", tried = true), a) }
+            assertAllWhole()
+            compose.onAllNodes(hasText("short"), useUnmergedTree = true).assertCountEquals(0)
+            text("Start the backup").performScrollTo().performClick()
+            assertEquals(listOf("open", "place", "file", "again", "confirm"), did)
+        }
+        // With a bucket, there is no backup file.
+        show(1f) { LoopScreen(LoopState("DEMO", sync, 72, emptyList(), 3, 0, null, false, "")) {} }
+        compose.onAllNodes(hasText("Backup")).assertCountEquals(0)
+    }
+
     /** The word "estimated" with Load, Energy and the zones, and nowhere when each value is given. */
     @Test
     fun theWordEstimated() {

@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.lifecycleScope
 import androidx.work.WorkManager
 import com.polar.sdk.api.PolarCompanionDeviceApi
 import kotlinx.coroutines.Dispatchers
@@ -91,6 +92,7 @@ class App : Application() {
         Thread {
             runCatching { BodyStore.queueAtStart(this) }
             runCatching { NoteStore.queueAtStart(this) }
+            runCatching { BackupWorker.schedule(this) }
         }.start()
         Loop.init(this)
         // A training that Android stopped: save what its journal holds.
@@ -149,6 +151,20 @@ class MainActivity : ComponentActivity() {
     private val association = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
         if (it.resultCode != Activity.RESULT_OK) associationMessage = "Not allowed."
     }
+
+    /** The document that the user chose for the backup, and true for a new one. The password comes next ([Backup]). */
+    private var backupFile by mutableStateOf<Pair<Uri, Boolean>?>(null)
+    private var backupNotice by mutableStateOf<String?>(null)
+    private val newBackup = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        if (uri != null) lifecycleScope.launch {
+            // The user can also tap a file that is there. It can be the backup of an earlier phone.
+            val taken = withContext(Dispatchers.IO) { runCatching { Backups.taken(this@MainActivity, uri) } }
+            if (taken.getOrDefault(true)) backupNotice = if (taken.isSuccess) "This file has content. The app never writes over it. Choose a place again and keep the new name."
+                else "The app cannot use this place. Choose a different one."
+            else backupFile = uri to true
+        }
+    }
+    private val oldBackup = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) backupFile = uri to false }
 
     override fun onResume() {
         super.onResume()
@@ -258,6 +274,97 @@ class MainActivity : ComponentActivity() {
                 else -> failed = true
             }
         })
+    }
+
+    /** The present state of the backup, for the screens. */
+    @Composable
+    private fun backupView(tick: Int): BackupView {
+        val saving by Backups.saving.collectAsState()
+        val state = remember { BackupState(this) }
+        return remember(tick, saving) {
+            if (state.uri == null) return@remember BackupView()
+            // One failure says nothing: the app tries again by itself. Without any good backup, the user must know.
+            val late = state.last == null || olderThan("${state.last}", Backup.LATE_HOURS * 60)
+            val problem = when {
+                saving != null -> null
+                state.gone -> "The app can no longer use this file. Choose a new place."
+                state.failure != null && late -> state.failure + " The app tries again by itself."
+                state.last != null && late -> "The last backup is more than ${Backup.LATE_HOURS / 24} days old."
+                else -> null
+            }
+            BackupView(state.name, state.last?.let { updatedEn("$it") }, state.size, Backups.onPhone(state.uri), saving, problem, state.gone)
+        }
+    }
+
+    /** The screen "Backup" with its state. The typed password goes away when Android recreates the activity. */
+    @Composable
+    private fun BackupPage(tick: Int, setup: Boolean = false, close: () -> Unit) {
+        val import by Backups.importing.collectAsState()
+        val scope = rememberCoroutineScope()
+        var form by remember { mutableStateOf(PasswordForm()) }
+        var busy by remember { mutableStateOf(false) }
+        var failed by remember { mutableStateOf<String?>(null) }
+        /** The file that comes in now: after a wrong password, the app asks again for the same one. */
+        var tried by remember { mutableStateOf<Uri?>(null) }
+        val chosen = backupFile
+        LaunchedEffect(import) {
+            val f = import as? ImportView.Failed ?: return@LaunchedEffect
+            val file = tried
+            if (f.password && file != null) {
+                failed = f.why
+                backupFile = file to false
+                Backups.importing.value = ImportView.None
+            }
+        }
+        val back = {
+            if (chosen == null) {
+                if (import !is ImportView.Running) Backups.importing.value = ImportView.None
+                backupNotice = null
+                close()
+            } else if (!busy) {
+                if (chosen.second) scope.launch(Dispatchers.IO) { Backups.discard(this@MainActivity, chosen.first) }
+                backupFile = null
+                form = PasswordForm()
+                failed = null
+            }
+        }
+        BackHandler { back() }
+        val ask = chosen?.let { (uri, new) ->
+            PasswordAsk(new, remember(uri) { Backups.nameOf(this, uri) } ?: "The chosen file", onPhone = new && Backups.onPhone(uri), failed = failed, busy = busy)
+        }
+        BackupScreen(backupView(tick), import, ask, form, setup = setup, notice = backupNotice, a = BackupActions(
+            choosePlace = { backupNotice = null; pick { newBackup.launch("neverhealth-${LocalDate.now()}.nhb") } },
+            chooseFile = { backupNotice = null; Backups.importing.value = ImportView.None; pick { oldBackup.launch(arrayOf("*/*")) } },
+            form = { form = it; failed = null },
+            confirm = {
+                val (uri, new) = chosen!!
+                if (!new) {
+                    if (form.password.isNotEmpty()) {
+                        tried = uri
+                        backupFile = null
+                        Backups.load(this, uri, form.password)
+                        form = PasswordForm()
+                    }
+                } else if (form.errors() != (null to null)) form = form.copy(tried = true)
+                else scope.launch {
+                    busy = true
+                    runCatching { Backups.start(this@MainActivity, uri, form.password) }
+                        .onSuccess { backupFile = null; form = PasswordForm() }
+                        .onFailure {
+                            failed = "The app cannot use this place. Go back and choose a different one."
+                            Status(this@MainActivity).log("Back-up instellen mislukt: ${it.javaClass.simpleName} ${it.message}")
+                        }
+                    busy = false
+                }
+            },
+            again = { BackupWorker.runNow(this) },
+            back = back,
+        ))
+    }
+
+    /** Open the file screen of Android. A phone without one gives an error. */
+    private fun pick(open: () -> Unit) {
+        runCatching(open).onFailure { backupNotice = "This phone cannot open the file screen of Android." }
     }
 
     /** Store the note of a period and send it to the bucket. */
@@ -497,6 +604,11 @@ class MainActivity : ComponentActivity() {
             AboutYou(cfg) { about = false }
             return
         }
+        var restore by rememberSaveable { mutableStateOf(false) }
+        if (restore) {
+            BackupPage(tick, setup = true) { restore = false; bodyChanges++ }
+            return
+        }
         SetupScreen(
             WizardState(
                 deviceId = cfg?.deviceId,
@@ -542,6 +654,7 @@ class MainActivity : ComponentActivity() {
                     round++
                 },
                 shareLog = { shareLog(cfg?.deviceId) },
+                restore = { restore = true },
             ),
         )
     }
@@ -581,6 +694,9 @@ class MainActivity : ComponentActivity() {
         val body = remember(cfg) { cfg.scoreBody() }
         val last = remember(tick) { status.lastLoopSync }
         val failure = remember(tick) { status.lastFailure }
+        // A backup that came in: load the days, the rows and the body values again.
+        val imports by Backups.imports.collectAsState()
+        LaunchedEffect(imports) { if (imports > 0) bodyChanges++ }
         val now = remember(tick / 60) { LocalDateTime.now() }
         val nightRead = remember(tick) { status.nightReadAt?.takeIf { it.toLocalDate() == LocalDate.now() } }
         // Opening the app is the sync button: at the start and at each return to the app.
@@ -591,7 +707,7 @@ class MainActivity : ComponentActivity() {
         val liveRaw by LiveBand.raw.collectAsState()
         val liveNow = remember(liveRaw, tick) { LiveNow.of(liveRaw, SystemClock.elapsedRealtime()) }
         // Read again after each sync and at midnight; the old picture stays until the new one is ready.
-        val week by produceState<List<DayView>?>(null, last, running, now.toLocalDate(), body) {
+        val week by produceState<List<DayView>?>(null, last, running, now.toLocalDate(), body, imports) {
             value = withContext(Dispatchers.IO) {
                 runCatching {
                     val local = SharedLocal.get(this@MainActivity)
@@ -628,11 +744,12 @@ class MainActivity : ComponentActivity() {
         var open by rememberSaveable { mutableStateOf<String?>(null) }
         var about by rememberSaveable { mutableStateOf(false) }
         var unusual by rememberSaveable { mutableStateOf(false) }
+        var backup by rememberSaveable { mutableStateOf(false) }
         // Here and not with the tabs: after a detail screen, the same tab comes back.
         var tab by rememberSaveable { mutableStateOf(Tab.TODAY.name) }
         val current = runCatching { Tab.valueOf(tab) }.getOrDefault(Tab.TODAY)
         var noteChanges by remember { mutableIntStateOf(0) }
-        val periods by produceState<PeriodsState?>(null, last, running, noteChanges, current, now.toLocalDate()) {
+        val periods by produceState<PeriodsState?>(null, last, running, listOf(noteChanges, imports), current, now.toLocalDate()) {
             if (current == Tab.TRENDS) withContext(Dispatchers.IO) {
                 runCatching { PeriodsState.of(now.toLocalDate(), SharedScores.get(this@MainActivity).all(), NoteStore.of(this@MainActivity).all()) }
                     .onFailure { status.log("Opvallende periodes laden mislukt: ${it.javaClass.simpleName} ${it.message}") }.getOrNull()
@@ -661,6 +778,8 @@ class MainActivity : ComponentActivity() {
             DetailScreen(score, detail, now, usual = usual) { open = null }
         } else if (about) {
             AboutYou(cfg) { about = false }
+        } else if (backup) {
+            BackupPage(tick) { backup = false }
         } else if (unusual) {
             UnusualPeriods(cfg, periods, onSaved = { noteChanges++ }) { unusual = false }
         } else {
@@ -674,7 +793,7 @@ class MainActivity : ComponentActivity() {
                             day = day?.let(LocalDate::parse), onDay = { day = it.toString() },
                         )
                         Tab.TRENDS -> {
-                            val rows by produceState<Map<LocalDate, ScoreRow>?>(null, last, running) {
+                            val rows by produceState<Map<LocalDate, ScoreRow>?>(null, last, running, imports) {
                                 value = withContext(Dispatchers.IO) { runCatching { SharedScores.get(this@MainActivity).all() }.getOrDefault(emptyMap()) }
                             }
                             TrendsScreen(TrendsState(now.toLocalDate(), rows), unusual = periods?.let(::periodsLine), onUnusual = { unusual = true })
@@ -706,7 +825,7 @@ class MainActivity : ComponentActivity() {
                             val storage = remember(last, tick / 10) { status.bandStorage }
                             val firmware = remember(last, tick / 10) { status.bandFirmware }
                             // It looks at each file of the history, thus only after a read.
-                            val history by produceState<Stored?>(null, last, running) {
+                            val history by produceState<Stored?>(null, last, running, imports) {
                                 value = withContext(Dispatchers.IO) { runCatching { SharedLocal.get(this@MainActivity).stored() }.getOrNull() }
                             }
                             val files by produceState(emptyList<SyncMark>() to 0, last, running, tick / 10) {
@@ -718,7 +837,8 @@ class MainActivity : ComponentActivity() {
                             }
                             val cleanup = remember(last, tick / 10) { runCatching { BandCleanup.notice(CleanupState.get(this@MainActivity).data) }.getOrNull() }
                             LoopScreen(LoopState(cfg.deviceId, sync, battery, files.first, history?.days, files.second, storage, flow, footer, cleanup, firmware, history,
-                                about = aboutLine(cfg.bodyNow(LocalDate.now())), bucket = cfg.hasStorage), onAbout = { about = true }, onShareLog = { shareLog(cfg.deviceId) }) { fixBluetooth() }
+                                about = aboutLine(cfg.bodyNow(LocalDate.now())), bucket = cfg.hasStorage, backup = backupView(tick)),
+                                onAbout = { about = true }, onShareLog = { shareLog(cfg.deviceId) }, onBackup = { backup = true }) { fixBluetooth() }
                         }
                     }
                 }

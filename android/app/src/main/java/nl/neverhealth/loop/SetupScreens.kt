@@ -90,6 +90,7 @@ class WizardActions(
     val choose: (FoundBand) -> Unit = {},
     val chooseAgain: () -> Unit = {},
     val shareLog: () -> Unit = {},
+    val restore: () -> Unit = {},
 )
 
 private val TITLES = mapOf(
@@ -137,13 +138,14 @@ private fun Intro(s: WizardState, a: WizardActions) {
     if (s.storage) Para("neverhealth reads your Loop directly and keeps the data encrypted in your own storage. Only your laptop can read it.")
     else {
         Para("neverhealth reads your Loop directly and keeps all data on this phone. You need no account and no computer.")
-        Warning("There is no backup yet. If you uninstall the app or lose the phone, the data is gone.")
+        Para("After the setup, you can turn on an encrypted backup in the Loop tab.")
     }
     Para("The app looks after the Loop by itself. It reads the Loop, sets its clock, and sets it up again after a reset. You do not need Polar Flow.")
     if (s.flowInstalled) FlowWarning(a)
     Warning("Never remove the Loop from the Bluetooth settings of Android. The Loop can then need a factory reset, and a reset deletes the data on the Loop.")
     Para("Put the Loop next to the phone.")
     Primary("Start", a.start)
+    if (!s.storage) Secondary("Restore a backup", a.restore)
 }
 
 @Composable

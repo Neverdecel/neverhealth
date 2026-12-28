@@ -243,6 +243,8 @@ data class LoopState(
     val about: String = "",
     /** False: the data stays on this phone, and there is no upload. */
     val bucket: Boolean = true,
+    /** The backup file of an app without a bucket. */
+    val backup: BackupView = BackupView(),
 ) {
     companion object {
         private val SYNC = Regex("""^(\d{2}:\d{2}):\d{2} (Sync vanaf .*: \d+ nieuw.*?(\d+) fouten|Uitlezen mislukt)""")
@@ -260,7 +262,7 @@ data class LoopState(
 }
 
 @Composable
-fun LoopScreen(state: LoopState, onAbout: () -> Unit = {}, onShareLog: () -> Unit = {}, onFix: () -> Unit) {
+fun LoopScreen(state: LoopState, onAbout: () -> Unit = {}, onShareLog: () -> Unit = {}, onBackup: () -> Unit = {}, onFix: () -> Unit) {
     GrownText { Column(Modifier.fillMaxSize().background(Dk.bg).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
         Title("Loop")
         Card(top = 8) {
@@ -328,9 +330,7 @@ fun LoopScreen(state: LoopState, onAbout: () -> Unit = {}, onShareLog: () -> Uni
                     Stop("Bucket", "all", Modifier.weight(1f))
                 }
             }
-            if (!state.bucket) Text("Only this phone has your data. If you uninstall the app or lose the phone, the data is gone.",
-                fontSize = 12.sp, lineHeight = 17.sp, color = Dk.amber, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
-            else Row(Modifier.fillMaxWidth().padding(top = 14.dp)) {
+            if (state.bucket) Row(Modifier.fillMaxWidth().padding(top = 14.dp)) {
                 Text("Waiting to upload", fontSize = 13.sp, color = Dk.ink2, modifier = Modifier.weight(1f))
                 Text(if (state.pending == 0) "nothing" else "${state.pending} files", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Dk.ink,
                     modifier = Modifier.padding(start = 10.dp))
@@ -362,6 +362,7 @@ fun LoopScreen(state: LoopState, onAbout: () -> Unit = {}, onShareLog: () -> Uni
                 }
             }
         }
+        if (!state.bucket) BackupCard(state.backup, onBackup)
         AboutCard(state.about, onAbout)
         // The card below says more, when the band is almost full.
         state.cleanup?.takeIf { !BandCleanup.almostFull(state.storage) }?.let {
@@ -372,7 +373,7 @@ fun LoopScreen(state: LoopState, onAbout: () -> Unit = {}, onShareLog: () -> Uni
                 Text("The Loop is almost full", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Dk.amber)
                 Text("A full Loop cannot store new data. " + if (state.bucket) "The app could not delete enough old data from it. On your laptop, run: " +
                     "uv run neverhealth phone-log. The lines with \"Opruimen\" give the reason."
-                    else "The app deletes nothing from the Loop while there is no backup, because then only this phone has the data.",
+                    else "The app does not delete data from the Loop yet when there is no bucket.",
                     fontSize = 12.sp, lineHeight = 17.sp, color = Dk.ink2, modifier = Modifier.padding(top = 6.dp))
             }
         }

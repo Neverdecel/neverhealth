@@ -81,7 +81,7 @@ data class ScoreRow(
  * The score rows of all dates. They stay for all time: the local band copy keeps only 30 days, and the
  * arc and the trends need the history of the scores.
  */
-class ScoreStore(private val dir: File, private val disk: Disk = Disk()) {
+class ScoreStore(val dir: File, private val disk: Disk = Disk()) {
     private val gson: Gson = GsonBuilder().setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES).create()
 
     /** All rows, without a damaged one. Throws [NotRead]: a row that is there never looks absent. */
@@ -99,6 +99,37 @@ class ScoreStore(private val dir: File, private val disk: Disk = Disk()) {
         disk.replace(File(dir, name)) { it.write(text.toByteArray()) }
         disk.syncDir(dir)
     }
+
+    /** A row of a backup, or null when it is damaged. */
+    fun parse(text: String): ScoreRow? =
+        readOrDamaged { gson.fromJson(text, ScoreRow::class.java)!!.also { LocalDate.parse(it.date) } }.getOrNull()
+
+    /**
+     * Take in the [rows] of a backup, with the [method] version and the body [key] that they use. [last]: the last day with
+     * band data in the backup, which can be a part of a day. A row that is here stays, unless the row of the backup knows
+     * more nights before it: a new app calculates its first rows with a short history. Returns the number of rows that came in.
+     */
+    @Synchronized
+    fun restore(rows: List<ScoreRow>, method: Int, key: List<String>, last: LocalDate?): Int {
+        val here = all()
+        val take = rows.filter { r ->
+            val own = here[LocalDate.parse(r.date)] ?: return@filter true
+            last != null && LocalDate.parse(r.date) < last && (r.readinessNights ?: 0) > (own.readinessNights ?: 0)
+        }
+        if (take.isEmpty()) return 0
+        // The marks first: after a stop, the next update calculates too much and not too little.
+        if (here.isEmpty()) {
+            bodyKey = key
+            this.method = method
+        } else if (method < this.method) this.method = method
+        if (last != null) write("restored", maxOf(last, restored ?: last).toString())
+        take.forEach(::put)
+        return take.size
+    }
+
+    /** The rows before this date came from a backup, with more history than this phone has. Null: no backup came in. */
+    val restored: LocalDate?
+        get() = File(dir, "restored").takeIf(disk::exists)?.readText()?.trim()?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
 
     /** The JSON tree with the column names, for the outbox. */
     fun tree(row: ScoreRow): JsonObject = gson.toJsonTree(row).asJsonObject
@@ -291,6 +322,8 @@ object ScoreRows {
      * A day with too little memory or a disk error, or with a row that the disk refuses, keeps its row, and the other days go on. At the
      * end this gives a [ScoresOpen], and the body key and the method version do not change.
      *
+     * A row from before the end of a backup that came in ([ScoreStore.restored]) also stays: the local copy has a shorter history.
+     *
      * One update at a time: it reads all rows and writes them later, and the screen and the sync worker can call it
      * at the same time. It waits, thus do not call it on the main thread.
      */
@@ -347,8 +380,9 @@ object ScoreRows {
             }
         }
         var d = start
+        val restored = if (all) null else scores.restored
         while (!d.isAfter(today)) {
-            save(d) { row(store, d, body, rows, energy, peaks) }
+            if (restored == null || !d.isBefore(restored) || rows[d] == null) save(d) { row(store, d, body, rows, energy, peaks) }
             d = d.plusDays(1)
         }
         open?.let { throw it }
