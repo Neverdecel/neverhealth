@@ -233,6 +233,26 @@ class BackupTest {
         assertNotNull(b.all("ble_hr247", "$old"))
     }
 
+    /** tests/fixtures/backup/laptop.nhb: made with backup.py, from invented data (tests/test_backup.py). */
+    @Test
+    fun aFileOfTheLaptopComesIn() {
+        val content = File("../../tests/fixtures/backup/laptop.nhb").readBytes()
+        val b = Phone("b")
+        val done = b.load(Place(content))
+        assertEquals(old to LocalDate.of(2026, 11, 9), done.first to done.last)
+        assertEquals(0, done.damaged)
+        assertEquals(listOf(1), hours(b.archive.data("ble_hr247", "$old")))
+        assertEquals(listOf(2), hours(b.local.data("ble_hr247", "2026-11-09")))
+        val body = BodyStore(b.body).all()
+        assertEquals(listOf(BodySetting(Body.OLDEST, "FEMALE", "1995-02-03", 170f, 64.5f, 187, 58, 41, written = "2026-10-01T00:00:00Z")), body)
+        val note = NoteStore(b.notes).all().single()
+        assertEquals(listOf("late concert", listOf("laat"), LocalDate.of(2026, 11, 2)), listOf(note.text, note.tags, note.from))
+        val row = b.scores.all().getValue(LocalDate.of(2026, 11, 9))
+        assertNotNull(row.load)
+        assertEquals(Scores.METHOD_VERSION, b.scores.method)
+        assertEquals("a second time", 0, b.load(Place(content)).added)
+    }
+
     // ── The place ───────────────────────────────────────────────────────────
 
     @Test

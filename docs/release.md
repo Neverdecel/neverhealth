@@ -51,6 +51,10 @@ You do nothing more. The app makes the backup again approximately one time each 
 An app that you use already can also take in a file: in the tab *Loop*, tap *Backup*, and then *Choose a file*. It adds what is not
 on the phone yet, and replaces nothing.
 
+If you used neverhealth with a laptop before, you can move that history one time. On the laptop, run
+`uv run neverhealth phone-backup ~/neverhealth-laptop.nhb`, and set a password. Put the file in Google Drive or on the phone. Then
+take it in with the steps above. This is optional.
+
 ## Update on the phone
 
 These steps update an app that came from an earlier release.

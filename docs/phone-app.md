@@ -237,6 +237,12 @@ changes nothing. Then each entry goes in:
   calculate the rows before the last day of the backup again: the phone has a shorter history. A new method version still
   calculates the days of the local copy again.
 
+**A file from the laptop** (`backup.py`). `uv run neverhealth phone-backup <file>` writes the history of the laptop in the same format.
+The app takes it in like each other file. This is optional. The file holds the `ble_*` and `phone_training` records, the score rows,
+the notes and the body values. The values of the Polar snapshots become changes of the body values, because this app has no snapshots.
+The AccessLink records are not in it: the app cannot read them. Their days are in the score rows, thus in *Trends*. The app and the
+laptop read the same two files in `tests/fixtures/backup/`.
+
 **Limits.** The app writes the full file each time. If the phone breaks during the write to the chosen place, that file can be
 incomplete. Android gives the job 10 minutes, and this can be too short for a history of some years. Google Drive can give the app a
 local copy before the upload is complete. No one used this with a real phone yet.
